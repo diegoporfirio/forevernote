@@ -1164,7 +1164,6 @@ class AppDatabase extends _$AppDatabase {
     final conflict = await (select(
       noteConflicts,
     )..where((row) => row.id.equals(conflictId))).getSingle();
-    await recordNoteVersion(conflict.noteId);
     await updateNoteFields(
       conflict.noteId,
       title: local ? conflict.localTitle : conflict.remoteTitle,
