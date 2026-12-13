@@ -27,6 +27,9 @@ Keep commits focused. A feature branch may contain several commits, but each com
 
 ## Development workflow
 
+> This repository uses Git's SHA-256 object format (GitHub preview). Use a
+> recent Git client (2.41 or newer) and a recent `actions/checkout` in CI.
+
 ```bash
 fvm use 3.47.9
 fvm flutter pub get
