@@ -222,6 +222,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       });
     }
     await _persist(content, title);
+    if (mounted) {
+      unawaited(
+        ref
+            .read(searchIndexServiceProvider)
+            .indexInlineImagesForNote(widget.noteId),
+      );
+    }
     _saveInFlight = false;
     if (_pendingSave) {
       _pendingSave = false;
@@ -287,13 +294,6 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       );
       _scheduleSave();
       await _save();
-      if (mounted) {
-        unawaited(
-          ref
-              .read(searchIndexServiceProvider)
-              .indexInlineImagesForNote(widget.noteId),
-        );
-      }
     } on Exception catch (error) {
       if (mounted) {
         showAppSnack(context, error.toString(), error: true);

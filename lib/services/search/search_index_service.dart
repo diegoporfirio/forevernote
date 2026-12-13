@@ -15,6 +15,7 @@ class SearchIndexService {
 
   bool _initialized = false;
   bool _processing = false;
+  bool _processingInlineImages = false;
 
   Future<void> initialize() async {
     if (_initialized) {
@@ -199,6 +200,18 @@ class SearchIndexService {
   }
 
   Future<void> processPendingInlineImages() async {
+    if (_processingInlineImages) {
+      return;
+    }
+    _processingInlineImages = true;
+    try {
+      await _processPendingInlineImages();
+    } finally {
+      _processingInlineImages = false;
+    }
+  }
+
+  Future<void> _processPendingInlineImages() async {
     final pending = await database.pendingNoteImageTexts();
     for (final row in pending) {
       final note = await database.getNote(row.noteId);
