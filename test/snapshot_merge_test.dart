@@ -1,0 +1,254 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
+import 'package:forevernote/services/sync/snapshot_merge_service.dart';
+
+String _delta(String text) {
+  return jsonEncode([
+    {'insert': '$text\n'},
+  ]);
+}
+
+Future<Note> _noteByTitle(AppDatabase db, String title) async {
+  final notes = await db.allNotes();
+  return notes.firstWhere((note) => note.title == title);
+}
+
+void main() {
+  test('mescla notas, cadernos, tags e anexos entre dois aparelhos', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final notebookId = await a.createNotebook('Projetos');
+    final noteId = await a.createNote(
+      notebookId: notebookId,
+      title: 'Nota sincronizada',
+      content: _delta('conteúdo original'),
+    );
+    final tag = await a.ensureTag('trabalho');
+    await a.setNoteTags(noteId, [tag.id]);
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'anexo-sync',
+        noteId: noteId,
+        name: 'doc.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256: 'abc',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+
+    final snapshotA = await SnapshotDocument.capture(a);
+    final result = await SnapshotMergeService(b).merge(snapshotA);
+
+    expect(result.notesAdded, 1);
+    expect(result.notebooksAdded, 1);
+    expect(result.tagsAdded, 1);
+    expect(result.conflicts, 0);
+
+    final bNotes = await b.allNotes();
+    expect(bNotes.where((note) => note.title == 'Nota sincronizada').length, 1);
+    expect(bNotes.length, 2); // boas-vindas + importada
+    expect((await b.allNotebooks()).length, 2);
+    expect((await b.allTags()).length, 1);
+    final bAttachments = await b.allAttachments();
+    expect(bAttachments.single.bytes, [1, 2, 3]);
+  });
+
+  test('cria cópia de conflito quando os dois lados editaram', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final aNoteId = await a.createNote(
+      title: 'Editada nos dois',
+      content: _delta('original'),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final bNote = await _noteByTitle(b, 'Editada nos dois');
+
+    final aNote = await a.getNote(aNoteId);
+    expect(aNote, isNotNull);
+
+    final lastSync = DateTime.now()
+        .subtract(const Duration(minutes: 1))
+        .toUtc()
+        .toIso8601String();
+    await a.setSetting('lastSyncAt', lastSync);
+    await b.setSetting('lastSyncAt', lastSync);
+
+    await a.updateNoteContent(aNoteId, _delta('editado no aparelho A'));
+    await b.updateNoteContent(bNote.id, _delta('editado no aparelho B'));
+
+    final snapshotB = await SnapshotDocument.capture(b);
+    final result = await SnapshotMergeService(a).merge(snapshotB);
+
+    expect(result.conflicts, 1);
+    final notes = await a.allNotes();
+    final contents = notes.map((note) => note.content).join('\n');
+    expect(contents, contains('editado no aparelho A'));
+    expect(contents, contains('editado no aparelho B'));
+    expect(notes.any((note) => note.title.contains('conflito')), isTrue);
+  });
+
+  test('snapshot remoto parcial não apaga notas locais', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    await a.createNote(title: 'Só no aparelho A', content: _delta('local'));
+    await b.createNote(title: 'Só no aparelho B', content: _delta('local'));
+
+    final snapshotA = await SnapshotDocument.capture(a);
+    await SnapshotMergeService(b).merge(snapshotA);
+
+    final titles = (await b.allNotes()).map((note) => note.title);
+    expect(titles, contains('Só no aparelho A'));
+    expect(titles, contains('Só no aparelho B'));
+  });
+
+  test('não apaga anexos quando o snapshot remoto não os traz', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final noteId = await a.createNote(
+      title: 'Com anexo',
+      content: _delta('v1'),
+    );
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'anexo-preservado',
+        noteId: noteId,
+        name: 'doc.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256: 'abc',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final bNote = await _noteByTitle(b, 'Com anexo');
+    expect(
+      (await b.allAttachments()).where((row) => row.noteId == bNote.id),
+      hasLength(1),
+    );
+
+    await a.updateNoteContent(
+      noteId,
+      _delta('v2'),
+      updatedAt: DateTime.now().add(const Duration(seconds: 2)),
+    );
+    final base = await SnapshotDocument.capture(a);
+    final withoutAttachments = SnapshotDocument(
+      schemaVersion: base.schemaVersion,
+      createdAt: base.createdAt,
+      deviceId: base.deviceId,
+      appVersion: base.appVersion,
+      notebooks: base.notebooks,
+      notes: base.notes,
+      tags: base.tags,
+      noteTags: base.noteTags,
+      attachments: const [],
+      settings: base.settings,
+      syncIds: base.syncIds,
+      tombstones: base.tombstones,
+      templates: base.templates,
+      noteVersions: base.noteVersions,
+    );
+
+    await SnapshotMergeService(b).merge(withoutAttachments);
+
+    final attachments = (await b.allAttachments())
+        .where((row) => row.noteId == bNote.id)
+        .toList();
+    expect(attachments, hasLength(1));
+    expect(attachments.single.name, 'doc.bin');
+    expect((await b.getNote(bNote.id))?.plainText, contains('v2'));
+  });
+
+  test('preserva edição local feita no mesmo segundo da exclusão', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    await a.createNote(title: 'Quase apagada', content: _delta('original'));
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final bNote = await _noteByTitle(b, 'Quase apagada');
+    final syncId = await b.ensureSyncId('note', bNote.id);
+    final moment = DateTime.now();
+    await b.updateNoteContent(
+      bNote.id,
+      _delta('edição local no mesmo segundo'),
+      updatedAt: moment,
+    );
+
+    final tombstone = SnapshotDocument(
+      schemaVersion: SnapshotDocument.currentSchemaVersion,
+      createdAt: moment,
+      deviceId: 'a',
+      appVersion: 'test',
+      notebooks: const [],
+      notes: const [],
+      tags: const [],
+      noteTags: const [],
+      attachments: const [],
+      settings: const [],
+      syncIds: const [],
+      tombstones: [
+        {
+          'entity': 'note',
+          'syncId': syncId,
+          'deletedAt': moment.toUtc().toIso8601String(),
+        },
+      ],
+    );
+
+    final result = await SnapshotMergeService(b).merge(tombstone);
+    expect(result.conflicts, 1);
+    final notes = await b.allNotes();
+    expect(
+      notes.where(
+        (note) => note.title.contains('preservada antes da exclusão'),
+      ),
+      hasLength(1),
+    );
+    expect(notes.firstWhere((note) => note.id == bNote.id).isTrashed, isTrue);
+  });
+
+  test('propaga exclusão permanente por lápide', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    await a.createNote(title: 'Vai sumir', content: _delta('temporária'));
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final bNote = await _noteByTitle(b, 'Vai sumir');
+
+    await b.deleteNotePermanently(bNote.id);
+    final snapshotB = await SnapshotDocument.capture(b);
+    await SnapshotMergeService(a).merge(snapshotB);
+
+    final aNotes = await a.allNotes();
+    final trashed = aNotes.where((note) => note.title == 'Vai sumir').toList();
+    expect(trashed, hasLength(1));
+    expect(trashed.single.isTrashed, isTrue);
+    expect(trashed.single.plainText, contains('temporária'));
+    expect(
+      (await a.allTombstones()).any((row) => row.entity == 'note'),
+      isTrue,
+    );
+  });
+}

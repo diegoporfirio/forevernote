@@ -1,0 +1,54 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/app_theme.dart';
+import '../notes/notes_area.dart';
+import 'sidebar.dart';
+
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final width = MediaQuery.sizeOf(context).width;
+    final showSidebar = width >= 1080;
+    return Scaffold(
+      key: _scaffoldKey,
+      backgroundColor: palette.paper,
+      drawer: showSidebar
+          ? null
+          : Drawer(
+              width: 296,
+              backgroundColor: palette.sidebar,
+              shape: const RoundedRectangleBorder(),
+              child: Sidebar(
+                onNavigated: () {
+                  _scaffoldKey.currentState?.closeDrawer();
+                },
+              ),
+            ),
+      body: Row(
+        children: [
+          if (showSidebar) ...[
+            const SizedBox(width: 272, child: Sidebar()),
+            VerticalDivider(width: 1, thickness: 1, color: palette.divider),
+          ],
+          Expanded(
+            child: NotesArea(
+              showSidebarButton: !showSidebar,
+              onOpenSidebar: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

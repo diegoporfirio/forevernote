@@ -1,0 +1,1052 @@
+import 'dart:typed_data';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:file_saver/file_saver.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/app_config.dart';
+import '../../core/app_theme.dart';
+import '../../core/formatting.dart';
+import '../../providers.dart';
+import '../../security/vault_controller.dart';
+import '../../security/vault_models.dart';
+import '../../services/backup/google_drive_service.dart';
+import '../../services/backup/snapshot_file.dart';
+import '../../widgets/dialogs.dart';
+import '../notes/notes_providers.dart';
+import 'widgets/google_sign_in_button.dart';
+
+class BackupScreen extends ConsumerStatefulWidget {
+  const BackupScreen({super.key});
+
+  @override
+  ConsumerState<BackupScreen> createState() => _BackupScreenState();
+}
+
+class _BackupScreenState extends ConsumerState<BackupScreen> {
+  bool _restoring = false;
+  bool _exporting = false;
+
+  VaultSession? _session() {
+    final session = ref.read(vaultControllerProvider).session;
+    if (session == null) {
+      showAppSnack(context, 'Desbloqueie o cofre primeiro.', error: true);
+    }
+    return session;
+  }
+
+  Future<void> _createBackup() async {
+    final session = _session();
+    if (session == null) {
+      return;
+    }
+    await ref.read(backupControllerProvider.notifier).createBackup(session);
+  }
+
+  Future<void> _syncNow() async {
+    final session = _session();
+    if (session == null) {
+      return;
+    }
+    await ref.read(backupControllerProvider.notifier).syncNow(session);
+  }
+
+  Future<void> _exportLocal() async {
+    final session = _session();
+    if (session == null) {
+      return;
+    }
+    setState(() => _exporting = true);
+    try {
+      final bytes = await ref
+          .read(backupControllerProvider.notifier)
+          .buildBackupBytes(session);
+      final location = await FileSaver.instance.saveAs(
+        name:
+            '${AppConfig.backupFilePrefix}-${timestampForFile(DateTime.now())}',
+        bytes: bytes,
+        fileExtension: 'fnec',
+        mimeType: MimeType.custom,
+        customMimeType: 'application/octet-stream',
+      );
+      if (location != null) {
+        await ref
+            .read(backupControllerProvider.notifier)
+            .markLocalBackup(bytes.length);
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(context, 'Não foi possível salvar: $error', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _exporting = false);
+      }
+    }
+  }
+
+  Future<void> _importLocal() async {
+    const typeGroup = XTypeGroup(
+      label: 'Backup ForeverNote',
+      extensions: ['fnec'],
+      mimeTypes: ['application/octet-stream'],
+    );
+    final file = await openFile(acceptedTypeGroups: const [typeGroup]);
+    if (file == null || !mounted) {
+      return;
+    }
+    final bytes = await file.readAsBytes();
+    await _restoreBytes(bytes, source: file.name);
+  }
+
+  Future<void> _restoreRemote(DriveBackupFile file) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Restaurar este backup?',
+      message:
+          'O conteúdo atual deste aparelho será substituído pelas notas do '
+          'backup "${file.name}".',
+      confirmLabel: 'Restaurar',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _restoring = true);
+    try {
+      final bytes = await ref
+          .read(backupControllerProvider.notifier)
+          .downloadBackup(file.id);
+      await _restoreBytes(bytes, source: file.name, askConfirmation: false);
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(context, 'Falha ao baixar o backup: $error', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _restoring = false);
+      }
+    }
+  }
+
+  Future<void> _restoreBytes(
+    Uint8List bytes, {
+    required String source,
+    bool askConfirmation = true,
+  }) async {
+    SnapshotFile parsed;
+    try {
+      parsed = SnapshotFile.parse(bytes);
+    } on FormatException catch (error) {
+      if (mounted) {
+        showAppSnack(context, error.message, error: true);
+      }
+      return;
+    }
+
+    if (askConfirmation) {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'Restaurar backup?',
+        message:
+            'Todas as notas, cadernos, tags, anexos e ajustes deste aparelho '
+            'serão substituídos pelo conteúdo de "$source".',
+        confirmLabel: 'Restaurar',
+        destructive: true,
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
+    }
+
+    final currentSession = ref.read(vaultControllerProvider).session;
+    setState(() => _restoring = true);
+    try {
+      var outcome = await _tryRestore(
+        bytes,
+        parsed.metadata,
+        session: currentSession,
+      );
+      if (outcome == null && mounted) {
+        final credentials = await showDialog<_RestoreCredentials>(
+          context: context,
+          builder: (context) => const _RestoreCredentialsDialog(),
+        );
+        if (credentials == null) {
+          return;
+        }
+        outcome = await _tryRestore(
+          bytes,
+          parsed.metadata,
+          session: currentSession,
+          password: credentials.password,
+          recoveryKey: credentials.recoveryKey,
+        );
+      }
+      if (outcome != null && mounted) {
+        showAppSnack(
+          context,
+          'Backup restaurado: ${outcome.document.noteCount} nota(s), '
+          '${outcome.document.attachmentCount} anexo(s).',
+        );
+        ref.read(selectedNoteIdProvider.notifier).clear();
+        context.go('/');
+      }
+    } on RestoreNeedsCredentials {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'Este backup pertence a outro cofre. Informe a senha ou a chave.',
+          error: true,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'Não foi possível restaurar: $error',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _restoring = false);
+      }
+    }
+  }
+
+  Future<RestoreOutcome?> _tryRestore(
+    Uint8List bytes,
+    VaultMetadata metadata, {
+    VaultSession? session,
+    String? password,
+    String? recoveryKey,
+  }) async {
+    final sameVault =
+        session != null && session.metadata.vaultId == metadata.vaultId;
+    if (!sameVault && password == null && recoveryKey == null) {
+      return null;
+    }
+    return ref
+        .read(backupControllerProvider.notifier)
+        .restoreBytes(
+          bytes: bytes,
+          session: sameVault ? session : null,
+          password: password,
+          recoveryKey: recoveryKey,
+        );
+  }
+
+  Future<void> _deleteRemote(DriveBackupFile file) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Apagar backup do Drive?',
+      message: '"${file.name}" será removido permanentemente do Google Drive.',
+      confirmLabel: 'Apagar',
+      destructive: true,
+    );
+    if (!confirmed) {
+      return;
+    }
+    await ref.read(backupControllerProvider.notifier).deleteBackup(file.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final state = ref.watch(backupControllerProvider);
+    final drive = ref.watch(googleDriveServiceProvider);
+    final session = ref.watch(vaultControllerProvider).session;
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.pop(),
+          tooltip: 'Voltar',
+        ),
+        title: Text(
+          'Backup',
+          style: context.texts.titleLarge?.copyWith(fontSize: 20),
+        ),
+        actions: [
+          if (state.connected)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: TextButton.icon(
+                onPressed: state.busy ? null : _createBackup,
+                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                label: const Text('Fazer backup'),
+              ),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
+              children: [
+                _BackupHero(
+                  connected: state.connected,
+                  configured: state.configured,
+                  lastBackupAt: state.lastBackupAt,
+                  lastSyncAt: state.lastSyncAt,
+                ),
+                if (state.busy || _restoring || _exporting) ...[
+                  const SizedBox(height: 14),
+                  const LinearProgressIndicator(minHeight: 2),
+                ],
+                if (state.error != null) ...[
+                  const SizedBox(height: 14),
+                  _MessageBanner(
+                    message: state.error!,
+                    error: true,
+                    onDismiss: () => ref
+                        .read(backupControllerProvider.notifier)
+                        .clearMessages(),
+                  ),
+                ],
+                if (state.message != null) ...[
+                  const SizedBox(height: 14),
+                  _MessageBanner(
+                    message: state.message!,
+                    onDismiss: () => ref
+                        .read(backupControllerProvider.notifier)
+                        .clearMessages(),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                _SectionCard(
+                  title: 'Google Drive',
+                  subtitle:
+                      'O ForeverNote cria a pasta "ForeverNote" e só acessa os '
+                      'arquivos que ele mesmo criou (escopo drive.file).',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!state.configured)
+                        _DriveSetupHint()
+                      else if (state.connected)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: palette.highlight,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.cloud_done_outlined,
+                                    size: 20,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        state.accountEmail?.isNotEmpty == true
+                                            ? state.accountEmail!
+                                            : 'Conta Google conectada',
+                                        style: context.texts.titleSmall,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${state.backups.length} backup(s) na nuvem',
+                                        style: context.texts.bodySmall
+                                            ?.copyWith(color: palette.inkMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: state.busy
+                                      ? null
+                                      : () => ref
+                                            .read(
+                                              backupControllerProvider.notifier,
+                                            )
+                                            .refresh(),
+                                  child: const Text('Atualizar'),
+                                ),
+                                TextButton(
+                                  onPressed: state.busy
+                                      ? null
+                                      : () => ref
+                                            .read(
+                                              backupControllerProvider.notifier,
+                                            )
+                                            .disconnect(),
+                                  child: const Text('Desconectar'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        )
+                      else ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Conecte a conta que vai guardar os backups. '
+                                'Nada é enviado antes de ser criptografado.',
+                                style: context.texts.bodySmall?.copyWith(
+                                  color: palette.inkMuted,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        if (drive.requiresWebButton)
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              googleSignInButton(
+                                onPressed: () {},
+                                label: 'Continuar com Google',
+                              ),
+                              OutlinedButton(
+                                onPressed: state.busy
+                                    ? null
+                                    : () => ref
+                                          .read(
+                                            backupControllerProvider.notifier,
+                                          )
+                                          .connect(),
+                                child: const Text('Autorizar Drive'),
+                              ),
+                            ],
+                          )
+                        else
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: googleSignInButton(
+                              onPressed: state.busy
+                                  ? () {}
+                                  : () => ref
+                                        .read(backupControllerProvider.notifier)
+                                        .connect(),
+                              label: 'Conectar Google Drive',
+                            ),
+                          ),
+                        if (drive.requiresWebButton) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'No navegador, entre pelo botão do Google e depois '
+                            'autorize o acesso ao Drive.',
+                            style: context.texts.bodySmall?.copyWith(
+                              fontSize: 11,
+                              color: palette.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ],
+                      if (state.connected) ...[
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: state.busy || session == null
+                                  ? null
+                                  : _syncNow,
+                              icon: const Icon(Icons.sync, size: 18),
+                              label: const Text('Sincronizar agora'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: state.busy || session == null
+                                  ? null
+                                  : _createBackup,
+                              icon: const Icon(
+                                Icons.cloud_upload_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Só enviar backup'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Sincronizar baixa os deltas dos outros aparelhos, '
+                          'mescla as notas e envia só o que mudou. Um snapshot '
+                          'completo é mantido a cada 24h para restauração.',
+                          style: context.texts.bodySmall?.copyWith(
+                            fontSize: 11,
+                            color: palette.inkMuted,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (state.connected) ...[
+                  const SizedBox(height: 20),
+                  _SectionCard(
+                    title: 'Backups no Drive',
+                    subtitle:
+                        'Arquivos .fnec selados com AES-256-GCM. O Google não '
+                        'consegue abrir o conteúdo.',
+                    child: state.backups.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Text(
+                              'Nenhum backup ainda. Faça o primeiro acima.',
+                              style: context.texts.bodySmall?.copyWith(
+                                color: palette.inkMuted,
+                              ),
+                            ),
+                          )
+                        : Column(
+                            children: [
+                              for (final file in state.backups)
+                                _RemoteBackupTile(
+                                  file: file,
+                                  busy: state.busy || _restoring,
+                                  onRestore: () => _restoreRemote(file),
+                                  onDelete: () => _deleteRemote(file),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                _SectionCard(
+                  title: 'Backup em arquivo',
+                  subtitle:
+                      'Guarde uma cópia local ou leve para outro aparelho. O '
+                      'arquivo também é criptografado e precisa da senha do cofre.',
+                  child: Column(
+                    children: [
+                      _ActionTile(
+                        icon: Icons.download_outlined,
+                        title: 'Salvar backup em arquivo',
+                        subtitle: _exporting
+                            ? 'Gerando arquivo…'
+                            : 'Extensão .fnec',
+                        onTap: _exporting || session == null
+                            ? null
+                            : _exportLocal,
+                      ),
+                      Divider(height: 1, color: palette.divider),
+                      _ActionTile(
+                        icon: Icons.upload_outlined,
+                        title: 'Restaurar de arquivo',
+                        subtitle: 'Substitui os dados deste aparelho',
+                        onTap: _restoring ? null : _importLocal,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: palette.divider),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.lock_outline,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Cada backup carrega os metadados do cofre (parâmetros '
+                          'Argon2id e a chave mestra embrulhada) e o snapshot '
+                          'comprimido. Sem a senha ou a chave de recuperação, o '
+                          'arquivo é inútil — inclusive para nós.',
+                          style: context.texts.bodySmall?.copyWith(
+                            color: palette.inkMuted,
+                            height: 1.55,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BackupHero extends StatelessWidget {
+  const _BackupHero({
+    required this.connected,
+    required this.configured,
+    required this.lastBackupAt,
+    required this.lastSyncAt,
+  });
+
+  final bool connected;
+  final bool configured;
+  final DateTime? lastBackupAt;
+  final DateTime? lastSyncAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [palette.highlight, palette.surface],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: palette.divider),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: palette.divider),
+            ),
+            child: Icon(
+              Icons.shield_outlined,
+              size: 26,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Backup criptografado',
+                  style: context.texts.titleLarge?.copyWith(
+                    fontFamily: 'Lora',
+                    fontSize: 24,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  connected
+                      ? 'Sincronize com o Google Drive ou salve um arquivo.'
+                      : configured
+                      ? 'Conecte o Google Drive ou use um arquivo local.'
+                      : 'Você pode usar backups locais agora mesmo.',
+                  style: context.texts.bodySmall?.copyWith(
+                    color: palette.inkMuted,
+                  ),
+                ),
+                if (lastBackupAt != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Último backup: ${formatFullDate(lastBackupAt!)}',
+                    style: context.texts.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: palette.inkMuted,
+                    ),
+                  ),
+                ],
+                if (lastSyncAt != null)
+                  Text(
+                    'Última sincronização: ${formatFullDate(lastSyncAt!)}',
+                    style: context.texts.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: palette.inkMuted,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: palette.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: context.texts.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: context.texts.bodySmall?.copyWith(
+              color: palette.inkMuted,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _RemoteBackupTile extends StatelessWidget {
+  const _RemoteBackupTile({
+    required this.file,
+    required this.busy,
+    required this.onRestore,
+    required this.onDelete,
+  });
+
+  final DriveBackupFile file;
+  final bool busy;
+  final VoidCallback onRestore;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(Icons.description_outlined, size: 18, color: palette.inkMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  file.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.texts.bodyMedium?.copyWith(fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${file.createdAt == null ? '' : formatFullDate(file.createdAt!)}'
+                  '${file.createdAt == null ? '' : ' • '}${formatBytes(file.size)}',
+                  style: context.texts.bodySmall?.copyWith(
+                    fontSize: 11,
+                    color: palette.inkMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Restaurar',
+            onPressed: busy ? null : onRestore,
+            icon: const Icon(Icons.settings_backup_restore, size: 18),
+          ),
+          IconButton(
+            tooltip: 'Apagar',
+            onPressed: busy ? null : onDelete,
+            icon: const Icon(Icons.delete_outline, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: palette.inkMuted),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: context.texts.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: context.texts.bodySmall?.copyWith(
+                      color: palette.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right, size: 18, color: palette.inkMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageBanner extends StatelessWidget {
+  const _MessageBanner({
+    required this.message,
+    this.error = false,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final bool error;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final scheme = Theme.of(context).colorScheme;
+    final background = error
+        ? scheme.errorContainer.withValues(alpha: 0.45)
+        : palette.highlight;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: error ? scheme.error.withValues(alpha: 0.35) : palette.divider,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            error ? Icons.error_outline : Icons.check_circle_outline,
+            size: 17,
+            color: error ? scheme.error : scheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: context.texts.bodySmall?.copyWith(
+                color: error ? scheme.onErrorContainer : palette.ink,
+                height: 1.4,
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed: onDismiss,
+            icon: const Icon(Icons.close, size: 15),
+            tooltip: 'Fechar',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DriveSetupHint extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Este build não tem os IDs OAuth do Google Cloud. O backup local já '
+          'funciona; para ativar o Drive, configure:',
+          style: context.texts.bodySmall?.copyWith(
+            color: palette.inkMuted,
+            height: 1.45,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: palette.surfaceMuted,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: palette.divider),
+          ),
+          child: const SelectableText(
+            'flutter run \\\n'
+            '  --dart-define=GOOGLE_WEB_CLIENT_ID=... \\\n'
+            '  --dart-define=GOOGLE_ANDROID_CLIENT_ID=... \\\n'
+            '  --dart-define=GOOGLE_IOS_CLIENT_ID=... \\\n'
+            '  --dart-define=GOOGLE_MACOS_CLIENT_ID=... \\\n'
+            '  --dart-define=GOOGLE_DESKTOP_CLIENT_ID=... \\\n'
+            '  --dart-define=GOOGLE_DESKTOP_CLIENT_SECRET=...',
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11,
+              height: 1.6,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Passo a passo em docs/GOOGLE_DRIVE_SETUP.md.',
+          style: context.texts.bodySmall?.copyWith(
+            fontSize: 11,
+            color: palette.inkMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RestoreCredentials {
+  const _RestoreCredentials({this.password, this.recoveryKey});
+
+  final String? password;
+  final String? recoveryKey;
+}
+
+class _RestoreCredentialsDialog extends StatefulWidget {
+  const _RestoreCredentialsDialog();
+
+  @override
+  State<_RestoreCredentialsDialog> createState() =>
+      _RestoreCredentialsDialogState();
+}
+
+class _RestoreCredentialsDialogState extends State<_RestoreCredentialsDialog> {
+  final _secret = TextEditingController();
+  bool _useRecovery = false;
+
+  @override
+  void dispose() {
+    _secret.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _secret.text.trim();
+    if (value.isEmpty) {
+      return;
+    }
+    Navigator.of(context).pop(
+      _RestoreCredentials(
+        password: _useRecovery ? null : value,
+        recoveryKey: _useRecovery ? value : null,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Backup de outro cofre'),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Informe a senha desse backup ou a chave de recuperação que o '
+              'acompanha.',
+              style: context.texts.bodyMedium?.copyWith(
+                color: context.palette.inkMuted,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Senha')),
+                ButtonSegment(value: true, label: Text('Chave de recuperação')),
+              ],
+              selected: {_useRecovery},
+              onSelectionChanged: (selection) =>
+                  setState(() => _useRecovery = selection.first),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _secret,
+              autofocus: true,
+              obscureText: !_useRecovery,
+              maxLines: _useRecovery ? 3 : 1,
+              minLines: 1,
+              style: _useRecovery
+                  ? const TextStyle(fontFamily: 'monospace', fontSize: 13)
+                  : null,
+              decoration: InputDecoration(
+                labelText: _useRecovery
+                    ? 'Chave de recuperação'
+                    : 'Senha do cofre',
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Continuar')),
+      ],
+    );
+  }
+}

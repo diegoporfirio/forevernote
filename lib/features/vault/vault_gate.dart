@@ -1,0 +1,140 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/app_config.dart';
+import '../../core/platform_support.dart';
+import '../../data/database_maintenance.dart';
+import '../../providers.dart';
+import '../../widgets/app_logo.dart';
+import '../../security/vault_controller.dart';
+import '../../widgets/dialogs.dart';
+import 'create_vault_screen.dart';
+import 'unlock_screen.dart';
+
+/// Decide o que mostrar antes de liberar o app: onboarding, desbloqueio ou
+/// o conteúdo da rota atual.
+class VaultGate extends ConsumerWidget {
+  const VaultGate({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vault = ref.watch(vaultControllerProvider);
+    final database = ref.watch(databaseReadyProvider);
+    final content = switch (vault.status) {
+      VaultStatus.loading => const _VaultSplash(),
+      VaultStatus.absent => const CreateVaultScreen(),
+      VaultStatus.locked => const UnlockScreen(),
+      VaultStatus.unlocked => switch (database) {
+        AsyncLoading() => const _VaultSplash(),
+        AsyncError(:final error) => _DatabaseFailure(error: error),
+        _ => child,
+      },
+    };
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: KeyedSubtree(key: ValueKey(vault.status), child: content),
+    );
+  }
+}
+
+class _DatabaseFailure extends StatelessWidget {
+  const _DatabaseFailure({required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline, size: 40),
+                const SizedBox(height: 16),
+                Text(
+                  'Não foi possível abrir o cofre local',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 10),
+                SelectableText(
+                  '$error',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Nenhum dado foi apagado. Verifique a senha do cofre ou '
+                  'restaure um backup criptografado.',
+                  textAlign: TextAlign.center,
+                ),
+                if (isWeb) ...[
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: () => _reset(context),
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Apagar banco local e recarregar'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reset(BuildContext context) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Apagar o banco local?',
+      message:
+          'As notas armazenadas neste navegador serão apagadas. Os backups no '
+          'Google Drive não são afetados. Depois de recarregar, você pode '
+          'restaurar um backup.',
+      confirmLabel: 'Apagar',
+      destructive: true,
+    );
+    if (confirmed) {
+      await resetLocalDatabaseAndReload();
+    }
+  }
+}
+
+class _VaultSplash extends StatelessWidget {
+  const _VaultSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppMark(size: 64, radius: 18),
+            const SizedBox(height: 22),
+            Text(
+              AppConfig.appName,
+              style: Theme.of(context).textTheme.headlineMedium
+                  ?.copyWith(fontFamily: 'Lora', fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 18),
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

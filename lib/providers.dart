@@ -1,0 +1,712 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'core/formatting.dart';
+import 'data/app_database.dart';
+import 'security/vault_controller.dart';
+import 'security/vault_crypto.dart';
+import 'security/vault_models.dart';
+import 'services/backup/google_auth.dart';
+import 'services/backup/google_auth_sign_in.dart';
+import 'services/backup/google_drive_service.dart';
+import 'services/backup/recovery_point_service.dart';
+import 'services/backup/snapshot_document.dart';
+import 'services/backup/snapshot_file.dart';
+import 'services/sync/snapshot_merge_service.dart';
+
+// -----------------------------------------------------------------------------
+// Banco local
+// -----------------------------------------------------------------------------
+
+final databaseProvider = Provider<AppDatabase>((ref) {
+  final database = AppDatabase.defaults();
+  ref.onDispose(() {
+    database.close();
+  });
+  return database;
+});
+
+/// Confirma que o banco local abriu de verdade.
+///
+/// No web o banco só abre depois que o cofre é desbloqueado, então a interface
+/// espera este provider antes de mostrar as notas.
+final databaseReadyProvider = FutureProvider<void>((ref) async {
+  final database = ref.watch(databaseProvider);
+  await database.customSelect('SELECT 1').get();
+});
+
+/// Pontos de recuperação locais (snapshots internos antes de sync/restore).
+final recoveryPointsProvider = StreamProvider<List<RecoveryPoint>>((ref) {
+  return ref.watch(databaseProvider).watchRecoveryPoints();
+});
+
+// -----------------------------------------------------------------------------
+// Tema
+// -----------------------------------------------------------------------------
+
+class ThemeModeController extends Notifier<ThemeMode> {
+  bool _loaded = false;
+
+  @override
+  ThemeMode build() {
+    Future<void>.microtask(_load);
+    return ThemeMode.system;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(databaseProvider).getSetting('themeMode');
+    if (_loaded) {
+      return;
+    }
+    state = switch (raw) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    _loaded = true;
+  }
+
+  Future<void> setMode(ThemeMode mode) async {
+    _loaded = true;
+    state = mode;
+    await ref.read(databaseProvider).setSetting('themeMode', mode.name);
+  }
+}
+
+final themeModeProvider = NotifierProvider<ThemeModeController, ThemeMode>(
+  ThemeModeController.new,
+);
+
+// -----------------------------------------------------------------------------
+// Bloqueio automático
+// -----------------------------------------------------------------------------
+
+class AutoLockSettings {
+  const AutoLockSettings({this.minutes = 10, this.lockOnBackground = true});
+
+  final int minutes;
+  final bool lockOnBackground;
+
+  AutoLockSettings copyWith({int? minutes, bool? lockOnBackground}) {
+    return AutoLockSettings(
+      minutes: minutes ?? this.minutes,
+      lockOnBackground: lockOnBackground ?? this.lockOnBackground,
+    );
+  }
+}
+
+class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
+  static const int defaultMinutes = 10;
+
+  @override
+  Future<AutoLockSettings> build() async {
+    final database = ref.watch(databaseProvider);
+    final minutes =
+        int.tryParse(await database.getSetting('autoLockMinutes') ?? '') ??
+        defaultMinutes;
+    final lockOnBackground =
+        (await database.getSetting('autoLockOnBackground') ?? 'true') !=
+        'false';
+    return AutoLockSettings(
+      minutes: minutes.clamp(0, 240).toInt(),
+      lockOnBackground: lockOnBackground,
+    );
+  }
+
+  Future<void> setMinutes(int minutes) async {
+    final current = state.value ?? const AutoLockSettings();
+    final normalized = minutes.clamp(0, 240).toInt();
+    state = AsyncData(current.copyWith(minutes: normalized));
+    await ref
+        .read(databaseProvider)
+        .setSetting('autoLockMinutes', '$normalized');
+  }
+
+  Future<void> setLockOnBackground(bool value) async {
+    final current = state.value ?? const AutoLockSettings();
+    state = AsyncData(current.copyWith(lockOnBackground: value));
+    await ref
+        .read(databaseProvider)
+        .setSetting('autoLockOnBackground', value ? 'true' : 'false');
+  }
+}
+
+final autoLockSettingsProvider =
+    AsyncNotifierProvider<AutoLockSettingsController, AutoLockSettings>(
+      AutoLockSettingsController.new,
+    );
+
+class SyncSettings {
+  const SyncSettings({this.autoSyncOnOpen = true, this.backupRetention = 20});
+
+  final bool autoSyncOnOpen;
+  final int backupRetention;
+
+  SyncSettings copyWith({bool? autoSyncOnOpen, int? backupRetention}) {
+    return SyncSettings(
+      autoSyncOnOpen: autoSyncOnOpen ?? this.autoSyncOnOpen,
+      backupRetention: backupRetention ?? this.backupRetention,
+    );
+  }
+}
+
+class SyncSettingsController extends AsyncNotifier<SyncSettings> {
+  @override
+  Future<SyncSettings> build() async {
+    final database = ref.watch(databaseProvider);
+    final auto =
+        (await database.getSetting('autoSyncOnOpen') ?? 'true') != 'false';
+    final retention =
+        int.tryParse(await database.getSetting('backupRetentionCount') ?? '') ??
+        20;
+    return SyncSettings(
+      autoSyncOnOpen: auto,
+      backupRetention: retention.clamp(0, 500).toInt(),
+    );
+  }
+
+  Future<void> setAutoSyncOnOpen(bool value) async {
+    final current = state.value ?? const SyncSettings();
+    state = AsyncData(current.copyWith(autoSyncOnOpen: value));
+    await ref
+        .read(databaseProvider)
+        .setSetting('autoSyncOnOpen', value ? 'true' : 'false');
+  }
+
+  Future<void> setBackupRetention(int value) async {
+    final current = state.value ?? const SyncSettings();
+    final normalized = value.clamp(0, 500).toInt();
+    state = AsyncData(current.copyWith(backupRetention: normalized));
+    await ref
+        .read(databaseProvider)
+        .setSetting('backupRetentionCount', '$normalized');
+  }
+}
+
+final syncSettingsProvider =
+    AsyncNotifierProvider<SyncSettingsController, SyncSettings>(
+      SyncSettingsController.new,
+    );
+
+class OperationFlagController extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+/// Indica que uma operação longa (OAuth, backup, sync) está em andamento para
+/// evitar que o bloqueio ao sair do app interrompa o fluxo.
+final operationInProgressProvider =
+    NotifierProvider<OperationFlagController, bool>(
+      OperationFlagController.new,
+    );
+
+// -----------------------------------------------------------------------------
+// Google Drive
+// -----------------------------------------------------------------------------
+
+final googleAuthServiceProvider = Provider<GoogleAuthService>((ref) {
+  final service = createGoogleAuthService();
+  ref.onDispose(() {
+    if (service is GoogleSignInAuthService) {
+      service.dispose();
+    }
+  });
+  return service;
+});
+
+final googleDriveServiceProvider = Provider<GoogleDriveService>((ref) {
+  return GoogleDriveService(ref.watch(googleAuthServiceProvider));
+});
+
+class BackupState {
+  const BackupState({
+    required this.configured,
+    this.connected = false,
+    this.busy = false,
+    this.accountEmail,
+    this.message,
+    this.error,
+    this.backups = const [],
+    this.lastBackupAt,
+    this.lastSyncAt,
+  });
+
+  final bool configured;
+  final bool connected;
+  final bool busy;
+  final String? accountEmail;
+  final String? message;
+  final String? error;
+  final List<DriveBackupFile> backups;
+  final DateTime? lastBackupAt;
+  final DateTime? lastSyncAt;
+
+  BackupState copyWith({
+    bool? configured,
+    bool? connected,
+    bool? busy,
+    String? accountEmail,
+    String? message,
+    String? error,
+    List<DriveBackupFile>? backups,
+    DateTime? lastBackupAt,
+    DateTime? lastSyncAt,
+    bool clearMessage = false,
+    bool clearError = false,
+    bool clearAccount = false,
+  }) {
+    return BackupState(
+      configured: configured ?? this.configured,
+      connected: connected ?? this.connected,
+      busy: busy ?? this.busy,
+      accountEmail: clearAccount ? null : (accountEmail ?? this.accountEmail),
+      message: clearMessage ? null : (message ?? this.message),
+      error: clearError ? null : (error ?? this.error),
+      backups: backups ?? this.backups,
+      lastBackupAt: lastBackupAt ?? this.lastBackupAt,
+      lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+    );
+  }
+}
+
+class RestoreNeedsCredentials implements Exception {
+  const RestoreNeedsCredentials(this.metadata);
+
+  final VaultMetadata metadata;
+
+  String get message =>
+      'Este backup pertence a outro cofre. Informe a senha ou a chave de '
+      'recuperação.';
+}
+
+class RestoreOutcome {
+  const RestoreOutcome({
+    required this.document,
+    required this.metadata,
+    required this.adoptedVault,
+  });
+
+  final SnapshotDocument document;
+  final VaultMetadata metadata;
+  final bool adoptedVault;
+}
+
+class BackupController extends Notifier<BackupState> {
+  final VaultCrypto _crypto = VaultCrypto();
+
+  GoogleDriveService get _drive => ref.read(googleDriveServiceProvider);
+  AppDatabase get _db => ref.read(databaseProvider);
+
+  @override
+  BackupState build() {
+    Future<void>.microtask(_restoreSession);
+    return BackupState(configured: _drive.isConfigured);
+  }
+
+  Future<void> _restoreSession() async {
+    final last = await _db.getSetting('lastBackupAt');
+    final lastSync = await _db.getSetting('lastSyncAt');
+    state = state.copyWith(
+      lastBackupAt: last == null ? null : DateTime.tryParse(last),
+      lastSyncAt: lastSync == null ? null : DateTime.tryParse(lastSync),
+      configured: _drive.isConfigured,
+    );
+    if (!_drive.isConfigured) {
+      return;
+    }
+    final saved = await _drive.hasSavedSession();
+    state = state.copyWith(connected: saved, accountEmail: _drive.accountEmail);
+    if (saved) {
+      await refresh(silent: true);
+    }
+  }
+
+  Future<bool> connect() async {
+    return _run(() async {
+      await _drive.connect();
+      final saved = await _drive.hasSavedSession();
+      final backups = saved
+          ? await _drive.listSnapshots()
+          : const <DriveBackupFile>[];
+      state = state.copyWith(
+        connected: saved,
+        accountEmail: _drive.accountEmail,
+        backups: backups,
+        message: 'Conta Google conectada.',
+      );
+    });
+  }
+
+  Future<void> disconnect() async {
+    await _drive.disconnect();
+    state = state.copyWith(
+      connected: false,
+      accountEmail: null,
+      backups: const [],
+      clearAccount: true,
+      message: 'Conta desconectada.',
+    );
+  }
+
+  Future<void> refresh({bool silent = false}) async {
+    if (!_drive.isConfigured) {
+      return;
+    }
+    await _run(() async {
+      final backups = await _drive.listSnapshots();
+      state = state.copyWith(backups: backups, connected: true);
+      if (!silent) {
+        state = state.copyWith(message: 'Lista de backups atualizada.');
+      }
+    });
+  }
+
+  Future<bool> createBackup(VaultSession session) async {
+    return _run(() async {
+      final document = await SnapshotDocument.capture(_db);
+      final bytes = await _sealSnapshot(document, session);
+      await _drive.uploadVaultMetadata(session.metadata);
+      final file = await _drive.uploadSnapshot(
+        fileName: SnapshotFile.fileNameFor(DateTime.now()),
+        bytes: bytes,
+      );
+      final now = DateTime.now();
+      await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
+      final backups = await _pruneBackups();
+      state = state.copyWith(
+        backups: backups,
+        connected: true,
+        accountEmail: _drive.accountEmail,
+        lastBackupAt: now,
+        message:
+            'Backup enviado: ${document.noteCount} nota(s), '
+            '${formatBytes(file.size)}.',
+      );
+    });
+  }
+
+  Future<bool> syncNow(VaultSession session) async {
+    return _run(() async {
+      final now = DateTime.now();
+      final deviceId = await _db.getOrCreateDeviceId();
+      final lastSyncAt = DateTime.tryParse(
+        await _db.getSetting('lastSyncAt') ?? '',
+      );
+      final applied = await _readAppliedDeltas();
+      final backups = await _drive.listSnapshots();
+      final deltas = await _drive.listDeltas();
+      final pendingDeltas = deltas
+          .where(
+            (delta) =>
+                !applied.contains(delta.name) &&
+                !delta.name.startsWith('${deviceId}_'),
+          )
+          .toList();
+      final mergeResult = SnapshotMergeResult();
+
+      // Antes de substituir qualquer dado local, guarda um ponto de
+      // recuperação cifrado dentro do próprio banco.
+      if ((lastSyncAt == null && backups.isNotEmpty) ||
+          pendingDeltas.isNotEmpty) {
+        await RecoveryPointService(_db).capture('Antes de sincronizar');
+      }
+
+      // Aparelho novo: parte do snapshot completo mais recente.
+      if (lastSyncAt == null && backups.isNotEmpty) {
+        final latest = backups.first;
+        final remoteBytes = await _drive.downloadSnapshot(
+          latest.id,
+          expectedSize: latest.size,
+        );
+        final remoteFile = SnapshotFile.parse(remoteBytes);
+        if (remoteFile.metadata.vaultId != session.metadata.vaultId) {
+          throw const DriveException(
+            'O backup mais recente no Drive pertence a outro cofre.',
+          );
+        }
+        final remoteDocument = await remoteFile.decrypt(session.masterKey);
+        mergeResult.add(await SnapshotMergeService(_db).merge(remoteDocument));
+      }
+
+      // Aplica os deltas de outros aparelhos que ainda não foram vistos.
+      var appliedDeltas = 0;
+      for (final delta in pendingDeltas) {
+        final bytes = await _drive.downloadDelta(
+          delta.id,
+          expectedSize: delta.size,
+        );
+        final file = SnapshotFile.parse(bytes);
+        if (file.metadata.vaultId != session.metadata.vaultId) {
+          throw const DriveException(
+            'Um delta de sincronização pertence a outro cofre.',
+          );
+        }
+        final document = await file.decrypt(session.masterKey);
+        mergeResult.add(await SnapshotMergeService(_db).merge(document));
+        applied.add(delta.name);
+        appliedDeltas++;
+        await _writeAppliedDeltas(applied);
+      }
+
+      // Mantém o vault.json (metadados públicos do cofre) atualizado.
+      await _drive.uploadVaultMetadata(session.metadata);
+
+      // Envia apenas o que mudou neste aparelho desde o último sync.
+      final deltaDocument = await SnapshotDocument.captureDelta(
+        _db,
+        // Pequena sobreposição para não perder edições feitas no mesmo
+        // milissegundo do sync anterior. Duplicatas são idempotentes.
+        since: lastSyncAt?.subtract(const Duration(seconds: 2)),
+      );
+      DriveBackupFile? uploadedDelta;
+      if (deltaDocument != null) {
+        final bytes = await _sealSnapshot(deltaDocument, session);
+        uploadedDelta = await _drive.uploadDelta(
+          fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
+          bytes: bytes,
+        );
+        applied.add(uploadedDelta.name);
+      }
+
+      // Mantém um snapshot completo recente para restauração em aparelho novo.
+      final lastBackupAt = DateTime.tryParse(
+        await _db.getSetting('lastBackupAt') ?? '',
+      );
+      DriveBackupFile? uploadedBackup;
+      if (backups.isEmpty ||
+          lastBackupAt == null ||
+          now.difference(lastBackupAt) > const Duration(hours: 24)) {
+        final full = await SnapshotDocument.capture(_db);
+        final bytes = await _sealSnapshot(full, session);
+        await _drive.uploadVaultMetadata(session.metadata);
+        uploadedBackup = await _drive.uploadSnapshot(
+          fileName: SnapshotFile.fileNameFor(now),
+          bytes: bytes,
+        );
+        await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
+      }
+
+      await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
+      await _writeAppliedDeltas(applied);
+      final list = await _pruneBackups();
+      final summary = mergeResult.totalChanges == 0
+          ? 'Sincronização concluída. ${deltaDocument?.noteCount ?? 0} nota(s) '
+                'alterada(s) neste aparelho.'
+          : 'Sincronização: +${mergeResult.notesAdded} nota(s), '
+                '${mergeResult.notesUpdated} atualizada(s), '
+                '${mergeResult.notesDeleted} removida(s), '
+                '${mergeResult.conflicts} conflito(s).';
+      final parts = <String>[
+        summary,
+        if (appliedDeltas > 0) '$appliedDeltas delta(s) remoto(s) aplicado(s)',
+        if (uploadedDelta != null) 'delta local enviado',
+        if (uploadedBackup != null)
+          'backup completo atualizado (${formatBytes(uploadedBackup.size)})',
+      ];
+      state = state.copyWith(
+        backups: list,
+        connected: true,
+        accountEmail: _drive.accountEmail,
+        lastBackupAt: uploadedBackup != null ? now : state.lastBackupAt,
+        lastSyncAt: now,
+        message: '${parts.join(' • ')}.',
+      );
+    });
+  }
+
+  Future<List<DriveBackupFile>> _pruneBackups() async {
+    final raw = await _db.getSetting('backupRetentionCount');
+    final keep = int.tryParse(raw ?? '') ?? 20;
+    final backups = await _drive.listSnapshots();
+    if (keep <= 0 || backups.length <= keep) {
+      return backups;
+    }
+    backups.sort(
+      (a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
+    );
+    for (final file in backups.skip(keep)) {
+      await _drive.deleteSnapshot(file.id);
+    }
+    return _drive.listSnapshots();
+  }
+
+  Future<Set<String>> _readAppliedDeltas() async {
+    final raw = await _db.getSetting('appliedDeltaFiles');
+    if (raw == null || raw.isEmpty) {
+      return {};
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.whereType<String>().toSet();
+      }
+    } catch (_) {
+      // Ignora valor corrompido e recomeça a lista.
+    }
+    return {};
+  }
+
+  Future<void> _writeAppliedDeltas(Set<String> applied) async {
+    final values = applied.toList();
+    final trimmed = values.length > 1000
+        ? values.sublist(values.length - 1000)
+        : values;
+    await _db.setSetting('appliedDeltaFiles', jsonEncode(trimmed));
+  }
+
+  Future<Uint8List> buildBackupBytes(VaultSession session) async {
+    final document = await SnapshotDocument.capture(_db);
+    return _sealSnapshot(document, session);
+  }
+
+  Future<void> markLocalBackup(int bytes) async {
+    final now = DateTime.now();
+    await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
+    state = state.copyWith(
+      lastBackupAt: now,
+      message: 'Backup criptografado salvo (${formatBytes(bytes)}).',
+    );
+  }
+
+  Future<Uint8List> _sealSnapshot(
+    SnapshotDocument document,
+    VaultSession session,
+  ) {
+    return SnapshotFile.seal(
+      document: document,
+      metadata: session.metadata,
+      masterKey: session.masterKey,
+    );
+  }
+
+  Future<bool> deleteBackup(String fileId) async {
+    return _run(() async {
+      await _drive.deleteSnapshot(fileId);
+      final backups = await _drive.listSnapshots();
+      state = state.copyWith(
+        backups: backups,
+        message: 'Backup apagado do Drive.',
+      );
+    });
+  }
+
+  Future<Uint8List> downloadBackup(String fileId) {
+    return _drive.downloadSnapshot(fileId);
+  }
+
+  Future<RestoreOutcome> restoreBytes({
+    required Uint8List bytes,
+    VaultSession? session,
+    String? password,
+    String? recoveryKey,
+  }) async {
+    state = state.copyWith(busy: true, clearError: true, clearMessage: true);
+    try {
+      final file = SnapshotFile.parse(bytes);
+      Uint8List? masterKey;
+
+      if (session != null &&
+          session.metadata.vaultId == file.metadata.vaultId) {
+        masterKey = session.masterKey;
+      } else if (password != null && password.isNotEmpty) {
+        masterKey = await _crypto.unlockWithPassword(file.metadata, password);
+      } else if (recoveryKey != null && recoveryKey.isNotEmpty) {
+        masterKey = await _crypto.unlockWithRecoveryKey(
+          file.metadata,
+          recoveryKey,
+        );
+      }
+
+      if (masterKey == null) {
+        throw RestoreNeedsCredentials(file.metadata);
+      }
+
+      final document = await file.decrypt(masterKey);
+      final adopted =
+          session == null || session.metadata.vaultId != file.metadata.vaultId;
+      if (adopted) {
+        // No web o banco só abre depois que o cofre é adotado, então a
+        // adoção precisa acontecer antes da restauração.
+        await ref
+            .read(vaultControllerProvider.notifier)
+            .adoptVault(metadata: file.metadata, masterKey: masterKey);
+      }
+      await RecoveryPointService(_db).capture('Antes de restaurar backup');
+      await document.restoreInto(_db);
+
+      state = state.copyWith(
+        busy: false,
+        message:
+            'Backup restaurado: ${document.noteCount} nota(s), '
+            '${document.attachmentCount} anexo(s).',
+      );
+      return RestoreOutcome(
+        document: document,
+        metadata: file.metadata,
+        adoptedVault: adopted,
+      );
+    } catch (error) {
+      state = state.copyWith(busy: false, error: _describe(error));
+      rethrow;
+    }
+  }
+
+  Future<RestoreOutcome> restoreRemote({
+    required String fileId,
+    VaultSession? session,
+    String? password,
+    String? recoveryKey,
+  }) async {
+    final bytes = await downloadBackup(fileId);
+    return restoreBytes(
+      bytes: bytes,
+      session: session,
+      password: password,
+      recoveryKey: recoveryKey,
+    );
+  }
+
+  void clearMessages() {
+    state = state.copyWith(clearError: true, clearMessage: true);
+  }
+
+  Future<bool> _run(Future<void> Function() action) async {
+    if (state.busy) {
+      return false;
+    }
+    state = state.copyWith(busy: true, clearError: true, clearMessage: true);
+    final operation = ref.read(operationInProgressProvider.notifier);
+    operation.set(true);
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      state = state.copyWith(error: _describe(error));
+      return false;
+    } finally {
+      state = state.copyWith(busy: false);
+      operation.set(false);
+    }
+  }
+
+  String _describe(Object error) {
+    return switch (error) {
+      GoogleAuthException(:final message) => message,
+      DriveException(:final message) => message,
+      VaultUnlockException(:final message) => message,
+      RestoreNeedsCredentials(:final message) => message,
+      SnapshotMergeException(:final message) => message,
+      FormatException(:final message) => message,
+      _ => 'Não foi possível concluir a operação: $error',
+    };
+  }
+}
+
+final backupControllerProvider =
+    NotifierProvider<BackupController, BackupState>(BackupController.new);

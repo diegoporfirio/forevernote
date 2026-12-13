@@ -1,0 +1,153 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/app_database.dart';
+import '../../providers.dart';
+import 'notes_providers.dart';
+
+Future<void> showTagPickerDialog(
+  BuildContext context,
+  WidgetRef ref,
+  int noteId,
+  List<Tag> currentTags,
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (context) => _TagPickerDialog(
+      noteId: noteId,
+      initialTagIds: currentTags.map((tag) => tag.id).toSet(),
+    ),
+  );
+}
+
+class _TagPickerDialog extends ConsumerStatefulWidget {
+  const _TagPickerDialog({required this.noteId, required this.initialTagIds});
+
+  final int noteId;
+  final Set<int> initialTagIds;
+
+  @override
+  ConsumerState<_TagPickerDialog> createState() => _TagPickerDialogState();
+}
+
+class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
+  late Set<int> _selected;
+  final _newTagController = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = {...widget.initialTagIds};
+  }
+
+  @override
+  void dispose() {
+    _newTagController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addTag() async {
+    final name = _newTagController.text.trim();
+    if (name.isEmpty) {
+      return;
+    }
+    final tag = await ref.read(databaseProvider).ensureTag(name);
+    setState(() {
+      _selected.add(tag.id);
+      _newTagController.clear();
+    });
+  }
+
+  Future<void> _apply() async {
+    setState(() => _saving = true);
+    await ref
+        .read(databaseProvider)
+        .setNoteTags(widget.noteId, _selected.toList());
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tags = ref.watch(tagsProvider).value ?? const <Tag>[];
+    return AlertDialog(
+      title: const Text('Tags da nota'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (tags.isEmpty)
+              const Text('Nenhuma tag ainda. Crie a primeira abaixo.')
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final tag in tags)
+                        FilterChip(
+                          label: Text('# ${tag.name}'),
+                          selected: _selected.contains(tag.id),
+                          onSelected: (selected) {
+                            setState(() {
+                              if (selected) {
+                                _selected.add(tag.id);
+                              } else {
+                                _selected.remove(tag.id);
+                              }
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _newTagController,
+                    decoration: const InputDecoration(
+                      labelText: 'Criar tag',
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _addTag(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: _addTag,
+                  tooltip: 'Adicionar tag',
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _apply,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Aplicar'),
+        ),
+      ],
+    );
+  }
+}
