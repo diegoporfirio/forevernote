@@ -1,83 +1,102 @@
-# Configurar o Google Drive
+# Google Drive setup
 
-O ForeverNote usa o escopo **`drive.file`**, que é não sensível: o app só vê e altera os arquivos que ele mesmo criou, dentro de uma pasta visível `ForeverNote`. Não é necessário pedir acesso amplo ao Drive nem passar por auditoria de segurança.
+ForeverNote uses the **`drive.file`** scope, which is non-sensitive: the app can
+only see and modify files it created itself, inside a visible `ForeverNote`
+folder. Broad Drive access and a security audit are not required.
 
-## 1. Criar o projeto no Google Cloud
+## 1. Create the Google Cloud project
 
-1. Acesse <https://console.cloud.google.com/> e crie um projeto (ex.: `ForeverNote`).
-2. Em **APIs e serviços → Biblioteca**, ative **Google Drive API**.
-3. Em **APIs e serviços → Tela de consentimento OAuth**:
-   - Tipo de usuário: **Externo**.
-   - Nome do app: `ForeverNote`.
-   - E-mail de suporte e dados do desenvolvedor.
-   - Escopos: adicione apenas `https://www.googleapis.com/auth/drive.file` (`.../auth/drive.file`).
-   - Usuários de teste: inclua sua conta enquanto estiver testando.
-4. Quando estiver pronto, publique o app em **Produção**. Em modo **Teste**, o refresh token do Google expira em 7 dias; em produção ele permanece válido. Como o escopo é não sensível, a verificação é básica e não exige auditoria de segurança.
+1. Open <https://console.cloud.google.com/> and create a project (for example,
+   `ForeverNote`).
+2. In **APIs & Services → Library**, enable the **Google Drive API**.
+3. In **APIs & Services → OAuth consent screen**:
+   - User type: **External**.
+   - App name: `ForeverNote`.
+   - Support email and developer contact information.
+   - Scopes: add only `https://www.googleapis.com/auth/drive.file`.
+   - Test users: add your account while testing.
+4. When ready, publish the app to **Production**. In **Testing** mode the Google
+   refresh token expires after 7 days; in production it stays valid. Because the
+   scope is non-sensitive, verification is basic and does not require a security
+   audit.
 
-## 2. Criar os clientes OAuth
+## 2. Create the OAuth clients
 
-Crie um cliente para cada plataforma em **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth**.
+Create one client per platform in **APIs & Services → Credentials → Create
+credentials → OAuth client ID**.
 
 ### Web
 
-- Tipo: **Aplicativo da Web**.
-- Origens JavaScript autorizadas:
-  - `http://localhost:8080` (e a porta que você usar no `flutter run -d chrome`);
-  - o domínio de produção, ex.: `https://app.seudominio.com`.
-- Não precisa de URI de redirecionamento.
-- O ID vai em `GOOGLE_WEB_CLIENT_ID`.
+- Type: **Web application**.
+- Authorized JavaScript origins:
+  - `http://localhost:8080` (and the port used by `flutter run -d chrome`);
+  - the production domain, for example `https://app.example.com`.
+- No redirect URI is required.
+- Put the ID in `GOOGLE_WEB_CLIENT_ID`.
 
 ### Android
 
-- Tipo: **Android**.
-- Nome do pacote: `br.com.forevernote.forevernote`.
-- SHA-1 do certificado de debug e do certificado de release (Play App Signing).
-- Opcionalmente, informe o `GOOGLE_ANDROID_CLIENT_ID`. Se você usar `google-services.json`, o plugin pode descobrir o cliente pelo pacote/assinatura.
+- Type: **Android**.
+- Package name: `com.forevernote`.
+- SHA-1 of the debug certificate and of the release certificate (Play App
+  Signing).
+- Optionally set `GOOGLE_ANDROID_CLIENT_ID`. If you use `google-services.json`,
+  the plugin can discover the client from the package/signature.
 
 ### iOS
 
-- Tipo: **iOS**.
+- Type: **iOS**.
 - Bundle ID: `br.com.forevernote.forevernote`.
-- O ID vai em `GOOGLE_IOS_CLIENT_ID`.
-- No Xcode, em **Info → URL Types**, adicione o esquema invertido do client ID:
-  `com.googleusercontent.apps.XXXX` (o mesmo valor do client ID sem o sufixo `.apps.googleusercontent.com`).
-- Adicione também no `Info.plist`:
+- Put the ID in `GOOGLE_IOS_CLIENT_ID`.
+- In Xcode, under **Info → URL Types**, add the reversed client ID scheme:
+  `com.googleusercontent.apps.XXXX` (the client ID without the
+  `.apps.googleusercontent.com` suffix).
+- Also add to `Info.plist`:
   ```xml
   <key>GIDClientID</key>
-  <string>SEU_CLIENT_ID_IOS</string>
+  <string>YOUR_IOS_CLIENT_ID</string>
   ```
-- O URL scheme invertido é obrigatório para o retorno do navegador.
+- The reversed URL scheme is required for the browser to return to the app.
 
 ### macOS
 
-- Tipo: **iOS** (o plugin macOS reaproveita o cliente iOS) ou **Desktop**, conforme a sua configuração.
-- Bundle ID: o definido em `macos/Runner/Configs/AppInfo.xcconfig` (`br.com.forevernote.forevernote`).
-- O ID vai em `GOOGLE_MACOS_CLIENT_ID`.
-- Adicione o esquema invertido em **URL Types** no `Info.plist`.
-- Os entitlements de rede e arquivos escolhidos pelo usuário já estão configurados. Para o Keychain funcionar em builds de distribuição, assine o app com seu time de desenvolvimento e reative o entitlement **Keychain Sharing** (`keychain-access-groups`) nos arquivos `macos/Runner/*.entitlements`. Sem assinatura, o ForeverNote usa um fallback para os metadados públicos e desativa o desbloqueio rápido.
+- Type: **iOS** (the macOS plugin reuses the iOS client) or **Desktop**,
+  depending on your configuration.
+- Bundle ID: the one in `macos/Runner/Configs/AppInfo.xcconfig`
+  (`br.com.forevernote.forevernote`).
+- Put the ID in `GOOGLE_MACOS_CLIENT_ID`.
+- Add the reversed scheme under **URL Types** in `Info.plist`.
+- Network and user-selected file entitlements are already configured. For
+  Keychain to work in distribution builds, sign the app with your development
+  team and re-enable the **Keychain Sharing** entitlement
+  (`keychain-access-groups`) in `macos/Runner/*.entitlements`. Without signing,
+  ForeverNote falls back for public metadata and disables quick unlock.
 
 ### Windows (desktop)
 
-- Tipo: **App para computador (Desktop)**.
-- O fluxo usa o navegador com redirect loopback (`http://localhost:<porta>`), sem depender do plugin `google_sign_in`.
-- Copie **Client ID** e **Client Secret** para `GOOGLE_DESKTOP_CLIENT_ID` e `GOOGLE_DESKTOP_CLIENT_SECRET`.
-- O client secret de um app instalado não é confidencial; ele apenas identifica o cliente OAuth.
+- Type: **Desktop app**.
+- The flow uses the browser with a loopback redirect
+  (`http://localhost:<port>`), without the `google_sign_in` plugin.
+- Copy **Client ID** and **Client Secret** to `GOOGLE_DESKTOP_CLIENT_ID` and
+  `GOOGLE_DESKTOP_CLIENT_SECRET`.
+- The client secret of an installed app is not confidential; it only identifies
+  the OAuth client.
 
-## 3. Preencher os dart-defines
+## 3. Fill in the dart-defines
 
-Copie o exemplo:
+Copy the example:
 
 ```bash
 cp dart_defines.example.json dart_defines.json
 ```
 
-Preencha os valores e rode:
+Fill in the values and run:
 
 ```bash
 fvm flutter run -d macos --dart-define-from-file=dart_defines.json
 ```
 
-Para builds:
+For builds:
 
 ```bash
 fvm flutter build apk --release --dart-define-from-file=dart_defines.json
@@ -87,21 +106,29 @@ fvm flutter build windows --release --dart-define-from-file=dart_defines.json
 fvm flutter build web --release --dart-define-from-file=dart_defines.json
 ```
 
-## 4. Como o backup funciona
+## 4. How backup works
 
-- O app cria a pasta `ForeverNote/` e a subpasta `snapshots/` na raiz do Drive do usuário.
-- `vault.json` contém os metadados públicos do cofre (parâmetros Argon2id e chave mestra embrulhada).
-- Cada backup é um arquivo `forevernote-AAAAMMDD-HHMMSS.fnec`, com cabeçalho autenticado e payload comprimido e selado com AES-256-GCM.
-- A lista de backups é feita por `files.list` na pasta de snapshots. Nada mais do Drive é acessível ao app.
+- The app creates `ForeverNote/` and `ForeverNote/snapshots` at the root of the
+  user's Drive.
+- `vault.json` contains the public vault metadata (Argon2id parameters and the
+  wrapped master key).
+- Each backup is a `forevernote-YYYYMMDD-HHMMSS.fnec` file with an authenticated
+  header and a compressed payload sealed with AES-256-GCM.
+- `sync-manifest.fnmn` is a sealed manifest used to detect rollback. It contains
+  a monotonic sequence and snapshot/delta counts, not note content.
+- Sync deltas are stored in `ForeverNote/deltas`.
+- The backup list uses `files.list` inside the snapshots folder. No other Drive
+  content is accessible to the app.
 
-## 5. Problemas comuns
+## 5. Common problems
 
-| Sintoma | Causa provável |
+| Symptom | Likely cause |
 |---|---|
-| “O Google Drive ainda não foi configurado neste build” | Faltam os dart-defines ou o build foi feito sem eles. |
-| `redirect_uri_mismatch` no Windows | O cliente OAuth não é do tipo Desktop ou a porta loopback foi bloqueada. |
-| Refresh token expira em 7 dias | A tela de consentimento ainda está em **Teste**. Publique em produção. |
-| “Use o botão do Google para entrar” no web | O login no navegador precisa ser iniciado pelo botão oficial do Google Identity Services, e depois o Drive deve ser autorizado. |
-| Aviso “app não verificado” | Normal enquanto a verificação básica não é concluída; o escopo `drive.file` não exige auditoria de segurança. |
-| Lista vazia no Drive em outra conta | Cada conta tem a própria pasta `ForeverNote`; o backup pertence à conta que o criou. |
-| Login no macOS não abre | Confira o URL scheme invertido e o entitlement de Keychain. |
+| “Google Drive is not configured in this build” | Missing dart-defines or the build was made without them. |
+| `redirect_uri_mismatch` on Windows | The OAuth client is not a Desktop client or the loopback port is blocked. |
+| Refresh token expires after 7 days | The consent screen is still in **Testing**. Publish it to production. |
+| “Use the Google button to sign in” on the web | Browser sign-in must start from the official Google Identity Services button, then Drive must be authorized. |
+| “App not verified” warning | Normal until basic verification is complete; the `drive.file` scope does not require a security audit. |
+| Empty list on another account | Each account has its own `ForeverNote` folder; a backup belongs to the account that created it. |
+| macOS sign-in does not open | Check the reversed URL scheme and the Keychain entitlement. |
+| Rollback error after restoring a backup | Create a new backup or sync once with rollback checking disabled to rebuild the manifest. |

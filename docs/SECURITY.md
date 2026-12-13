@@ -1,115 +1,182 @@
-# Segurança e modelo de ameaças
+# Security and threat model
 
-O ForeverNote foi desenhado para que o Google Drive guarde apenas dados cifrados. Este documento descreve o que é protegido, como as chaves funcionam e o que fica fora do escopo.
+ForeverNote is designed so that Google Drive only stores encrypted data. This
+document describes what is protected, how keys work, and what is out of scope.
 
-## Objetivos
+## Goals
 
-- Backups e snapshots ilegíveis para o Google, para provedores de nuvem e para qualquer servidor intermediário.
-- Nenhuma senha ou chave mestra sai do aparelho em texto claro.
-- Restauração em um aparelho novo sem servidor de recuperação.
-- Funcionamento offline e busca local.
+- Backups and sync payloads are unreadable to Google, cloud providers, and any
+  intermediary server.
+- No password or master key leaves the device in plaintext.
+- Restore on a new device without a recovery server.
+- Offline-first operation and local search.
 
-## Não objetivos (nesta versão)
+## Non-goals
 
-- Proteger contra um aparelho comprometido, malware, keylogger ou build adulterado.
-- Esconder metadados observáveis pelo Google Drive: datas, tamanho dos arquivos e a existência da pasta `ForeverNote`.
-- Busca no servidor. Como o conteúdo é cifrado no cliente, toda busca é local.
-- Compartilhamento entre pessoas com troca de chaves. O compartilhamento ainda não existe.
+- Protecting against a compromised device, malware, a keylogger, or a modified
+  build.
+- Hiding metadata observable by Google Drive: file dates, sizes, and the
+  existence of the `ForeverNote` folder.
+- Server-side search. Content is encrypted on the client, so all search is local.
+- Sharing between people with key exchange. Sharing is not implemented yet.
 
-## Hierarquia de chaves
-
-```
-senha do usuário ──Argon2id──► KEK
-                                 │
-                                 ├── AES-256-GCM ──► MK embrulhada (passwordKey)
-                                 │
-chave de recuperação ──HKDF──────┘
-
-MK (256 bits, aleatória, só em memória)
- ├── AES-256-GCM ──► snapshot comprimido (.fnec)
- └── AES-256-GCM ──► anexos embutidos no snapshot
-```
-
-- **MK (master key)**: gerada com `Random.secure` no aparelho, 32 bytes. Nunca é gravada em texto claro.
-- **Chave do banco local no web**: derivada da MK com HKDF-SHA256 (`forevernote:web-database-key:v1`). Não é persistida em lugar nenhum; só existe em memória depois do desbloqueio.
-- **KEK**: derivada da senha com **Argon2id** (`memory = 64 MiB`, `iterations = 3`, `parallelism = 1`, `hashLength = 32`) e salt aleatório de 16 bytes por cofre.
-- **Embrulho da MK**: AES-256-GCM com nonce de 12 bytes e AAD que amarra o embrulho ao `vaultId` e ao tipo de chave. Isso impede trocar embrulhos entre cofres.
-- **Chave de recuperação**: 32 bytes aleatórios (256 bits), exibidos em Crockford Base32 com hífens, além de QR code. A MK é embrulhada também por uma chave HKDF-SHA256 derivada dela.
-- **Troca de senha**: apenas re-deriva a KEK e re-embrulha a MK. Os backups antigos continuam válidos porque a MK não muda.
-- **Nova chave de recuperação**: gera 32 bytes novos e re-embrulha a MK. A chave anterior deixa de abrir o cofre.
-
-## Formato do backup `.fnec`
+## Key hierarchy
 
 ```
-"FNEC" (4 bytes) | versão (1) | tamanho do cabeçalho (uint32 BE)
-cabeçalho JSON (metadados do cofre)
-payload: nonce (12) + ciphertext + tag GCM (16)
+user password ──Argon2id──► KEK
+                              │
+                              ├── AES-256-GCM ──► wrapped MK (passwordKey)
+                              │
+recovery key ──HKDF───────────┘
+
+MK (256 bits, random, memory only)
+ ├── AES-256-GCM ──► compressed snapshot (.fnec)
+ ├── AES-256-GCM ──► attachments embedded in the snapshot
+ ├── HKDF-SHA256 ──► web database key (memory only)
+ └── AES-256-GCM ──► sync manifest (.fnmn)
 ```
 
-- O payload é o JSON do snapshot comprimido com gzip.
-- O AAD é `forevernote:snapshot:v1:<sha256(header JSON) em base64>`. Alterar o cabeçalho, o payload ou a tag invalida a autenticação.
-- O cabeçalho é público de propósito: permite descobrir o `vaultId` e os parâmetros do KDF antes de pedir a senha, e possibilita restaurar em um aparelho novo.
-- `vault.json` no Drive contém os mesmos metadados públicos e é atualizado a cada backup.
+- **MK (master key):** generated with `Random.secure`, 32 bytes. It is never
+  written in plaintext.
+- **KEK:** derived from the password with **Argon2id** (64 MiB, 3 iterations,
+  parallelism 1, 32-byte output) and a random 16-byte salt per vault.
+- **MK wrapping:** AES-256-GCM with a 12-byte nonce and AAD binding the wrapped
+  key to the `vaultId` and key type. This prevents swapping wrapped keys between
+  vaults.
+- **Recovery key:** 32 random bytes (256 bits) shown as Crockford Base32 with
+  hyphens and a QR code. The MK is also wrapped by an HKDF-SHA256 key derived
+  from it.
+- **Password change:** re-derives the KEK and re-wraps the MK. Old backups keep
+  working because the MK does not change.
+- **New recovery key:** generates 32 new bytes and re-wraps the MK. The previous
+  recovery key stops working.
+- **Web database key:** derived from the MK with HKDF-SHA256
+  (`forevernote:web-database-key:v1`). It is never persisted; it exists only in
+  memory after unlock.
 
-## Armazenamento local
+## `.fnec` backup format
 
-- Metadados do cofre e a MK em cache (quando o desbloqueio rápido está ativado) ficam no `flutter_secure_storage`: Keychain no iOS/macOS, Keystore/EncryptedSharedPreferences no Android, DPAPI no Windows e WebCrypto no navegador.
-- Em builds macOS **sem assinatura** (ou sem o entitlement Keychain Sharing), o sistema nega o Keychain com `-34018`. Nesse caso os metadados públicos do cofre (chaves já embrulhadas) vão para `SharedPreferences` e o cache da MK é desativado; a senha continua necessária para abrir o cofre. Builds assinados de distribuição devem reativar o entitlement Keychain Sharing.
-- O cache da MK permite desbloqueio por biometria/Windows Hello. Desativar o recurso apaga o cache; a senha continua funcionando.
-- No **nativo**, o banco SQLite é cifrado com SQLCipher. A chave é aleatória (256 bits) e fica no armazenamento seguro do sistema (Keychain/Keystore/DPAPI). Ela não é derivada da senha do cofre; protege o banco em repouso, mas um app comprometido com acesso ao armazenamento seguro ainda pode abri-lo.
-- Em builds macOS sem assinatura, o Keychain nega acesso (`-34018`) e a chave do banco cai para SharedPreferences em builds de desenvolvimento. Em builds release, a ausência de armazenamento seguro gera erro em vez de gravar a chave em texto claro; distribuição deve ser assinada.
-- No **web**, o banco local usa SQLite3MultipleCiphers (WASM) e só abre depois que o cofre é desbloqueado. A chave é derivada da MK e mantida apenas em memória; nenhuma chave do banco é gravada em IndexedDB ou localStorage. Instalações antigas com chave aleatória são recifradas uma única vez e a chave antiga é apagada.
-- Um banco cifrado com a chave errada **nunca** é apagado: a migração de texto claro só acontece quando o cabeçalho do arquivo é realmente o cabeçalho SQLite.
-- A migração do web cria o banco cifrado com outro nome (`forevernote.encrypted`), restaura e verifica tudo antes de apagar o banco antigo em texto claro. Se algo falhar, o original permanece intacto.
-- No nativo, se a migração for interrompida, o arquivo `.plaintext.bak` volta a ser o banco principal na próxima abertura e a migração é refeita. O backup só é apagado depois do sucesso.
-- Bancos antigos em texto claro são migrados automaticamente para SQLCipher no primeiro uso da versão 0.4.0; se a migração falhar, o arquivo original é restaurado.
-- No Android, o backup automático do sistema foi desativado (`allowBackup=false`) para evitar que o banco local fosse enviado a serviços de backup sem criptografia.
-- O bloqueio automático (padrão: 10 minutos sem atividade e ao minimizar o app) remove a chave mestra da memória e volta para a tela de desbloqueio. A conexão SQLite já aberta mantém a chave do banco até o aplicativo ser encerrado; para proteção total contra despejo de memória, feche o app. O tempo pode ser ajustado ou desativado em Configurações.
+```
+"FNEC" (4 bytes) | version (1) | header length (uint32 BE)
+JSON header (vault metadata)
+payload: nonce (12) + ciphertext + GCM tag (16)
+```
 
-## Modelo de ameaças
+- The payload is the gzip-compressed snapshot JSON.
+- The AAD is `forevernote:snapshot:v1:<base64(sha256(header JSON))>`. Changing
+  the header, payload, or tag invalidates authentication.
+- The header is public on purpose: it lets a new device discover the `vaultId`
+  and KDF parameters before asking for a password.
+- `vault.json` on Drive contains the same public metadata and is updated on
+  backup.
 
-| Ameaça | Protegido? | Observação |
+## Sync manifest
+
+- `sync-manifest.fnmn` is sealed with the MK using AAD
+  `forevernote:sync-manifest:v1`.
+- It contains a monotonic sequence, the last update time, the device ID, and
+  snapshot/delta counts.
+- A remote sequence lower than the last sequence seen on the device is treated
+  as a rollback. The app refuses to merge and shows an error; local data is not
+  touched.
+- A missing manifest with a local sequence greater than zero is also treated as
+  suspicious (the folder may have been deleted or restored). The user can disable
+  rollback checking in Settings if they intentionally reset Drive.
+
+## Local storage
+
+- Vault metadata and the cached MK (when quick unlock is enabled) live in
+  `flutter_secure_storage`: Keychain on iOS/macOS, Keystore/EncryptedSharedPreferences
+  on Android, DPAPI on Windows, and WebCrypto in the browser.
+- On unsigned macOS builds (or without the Keychain Sharing entitlement), macOS
+  denies Keychain access with `-34018`. Public vault metadata (already wrapped
+  keys) falls back to `SharedPreferences`; the cached MK is disabled. Release
+  builds refuse to store the database key outside secure storage. Distribution
+  builds must re-enable the Keychain Sharing entitlement.
+- **Native database:** SQLCipher with a random 256-bit key stored in the system
+  secure storage. The key is independent of the vault password.
+- **Web database:** SQLite3MultipleCiphers (WASM) with the key derived from the
+  MK. The database only opens after the vault is unlocked. No database key is
+  written to IndexedDB or `localStorage`.
+- **Legacy web databases:** an old random key is used once to open the database,
+  then the database is re-encrypted with the derived key and the old key is
+  deleted. A database encrypted with the wrong key is never deleted.
+- **Interrupted migration:** native migrations keep `.plaintext.bak` until the
+  encrypted copy is verified; web migrations create `forevernote.encrypted` and
+  only delete the plaintext database after the encrypted copy opens.
+- **Recovery points:** before sync/restore, the app stores the last five full
+  snapshots inside the encrypted database. They are local-only and never synced.
+- **Note history:** each edit stores the previous title/content (up to 50
+  versions per note) inside the encrypted database.
+- **Delete all data:** requires typing `DELETE` in uppercase. It deletes local
+  rows, vault metadata, cached keys, and (when connected) the entire
+  `ForeverNote` folder on Google Drive, including snapshots, deltas, and
+  `vault.json`.
+- **Auto-lock:** removes the MK from memory and returns to the unlock screen.
+  An already-open SQLite connection keeps the database key until the app exits;
+  close the app for full memory-dump protection.
+- **Reminders:** reminder text is stored in the encrypted database, but a local
+  notification may display the note title or reminder message on the lock
+  screen. Disable notification previews in the operating system if this matters.
+
+## Threat model
+
+| Threat | Protected? | Notes |
 |---|---|---|
-| Google ou funcionário lendo backups | Sim | Apenas ciphertext AES-GCM; chaves nunca são enviadas. |
-| Interceptação de rede | Sim | TLS + payload cifrado; a tag GCM detecta alterações. |
-| Roubo do arquivo `.fnec` | Sim | Precisa da senha ou da chave de recuperação. |
-| Adivinhação de senha offline | Parcial | Argon2id com 64 MiB e 3 iterações encarece o ataque; use senha longa. |
-| Aparelho desbloqueado nas mãos de outra pessoa | Não | O cofre pode estar desbloqueado em memória; use o botão “Trancar” e bloqueio do sistema. |
-| Malware/keylogger no aparelho | Não | Comprometimento do endpoint está fora do escopo. |
-| Roubo do arquivo do banco local | Sim | SQLCipher no nativo; SQLite3MultipleCiphers no web. No web a chave só existe depois do desbloqueio. |
-| Build malicioso do app | Não | Verifique a origem dos binários e assine releases. |
-| XSS no web | Não totalmente | O banco e o backup são cifrados, mas uma página comprometida pode ler a chave em memória enquanto o cofre está desbloqueado. |
-| Perda da senha e da chave de recuperação | Não | Não há recuperação por design. Guarde a chave fora do Drive. |
+| Google or an employee reading backups | Yes | Only AES-GCM ciphertext; keys are never uploaded. |
+| Network interception | Yes | TLS plus encrypted payload; the GCM tag detects tampering. |
+| Theft of a `.fnec` file | Yes | Requires the password or recovery key. |
+| Offline password guessing | Partial | Argon2id with 64 MiB and 3 iterations slows attacks; use a long password. |
+| Unlocked device in someone else's hands | No | The vault may be unlocked in memory; use Lock and the system lock screen. |
+| Malware/keylogger on the device | No | Endpoint compromise is out of scope. |
+| Theft of the local database file | Yes | SQLCipher on native; SQLite3MultipleCiphers on web. On web the key exists only after unlock. |
+| Cloud rollback or manual folder restore | Yes | The authenticated manifest detects a lower sequence and refuses to merge. |
+| XSS on the web | Not fully | The database and backups are encrypted, but a compromised page can read the key while the vault is unlocked. |
+| Loss of both password and recovery key | No | There is no recovery by design. Store the key outside Drive. |
 
-## Boas práticas para o usuário
+## User best practices
 
-- Use uma senha longa e exclusiva para o cofre.
-- Guarde a chave de recuperação impressa ou em um gerenciador de senhas separado.
-- Ative biometria só em aparelhos confiáveis.
-- Faça backups regulares; um snapshot substitui o anterior na restauração, então mantenha mais de um no Drive.
-- Em caso de troca de senha ou da chave de recuperação, faça um novo backup para atualizar o `vault.json`.
+- Use a long, unique vault password.
+- Keep the recovery key printed or in a separate password manager.
+- Enable biometrics only on trusted devices.
+- Make regular backups; keep more than one full snapshot on Drive.
+- After changing the password or recovery key, create a new backup to update
+  `vault.json`.
+- Use **Delete all data** only when you want to remove both local and cloud data.
 
-## Rotação e ciclo de vida
+## Rotation and lifecycle
 
-- **Senha comprometida**: altere a senha no app e gere um novo backup. Backups antigos que você ainda guardar continuam abrindo com a senha antiga ou com a chave de recuperação atual (a MK não muda); apague os antigos se isso for um risco.
-- **Chave de recuperação comprometida**: gere uma nova imediatamente e faça um backup.
-- **Perda do aparelho**: a MK só existe no aparelho e no cache seguro. Sem a senha ou a chave de recuperação, nem o backup em `.fnec` abre.
-- **Perda da chave do banco local** (Keychain/Keystore/SharedPreferences): o banco local não abre, mesmo com a senha do cofre. Restaure um backup `.fnec` com a senha ou a chave de recuperação.
+- **Compromised password:** change it in the app and create a new backup. Old
+  backups still open with the old password or the current recovery key (the MK
+  does not change); delete old backups if that is a risk.
+- **Compromised recovery key:** generate a new one immediately and create a new
+  backup.
+- **Lost device:** the MK exists only on the device and in secure storage.
+  Without the password or recovery key, no `.fnec` backup opens.
+- **Lost local database key (Keychain/Keystore):** the local database does not
+  open, even with the vault password. Restore a `.fnec` backup with the password
+  or recovery key.
 
-## Sincronização
+## Synchronization
 
-- A sincronização usa arquivos `.fnec` de delta cifrados: cada aparelho publica apenas as mudanças desde o último sync; os outros baixam, decifram em memória e mesclam. Um snapshot completo cifrado é mantido a cada 24h para restauração.
-- As lápides de exclusão e os identificadores estáveis (`syncIds`) viajam dentro do snapshot cifrado; o Google não vê quais notas foram editadas ou apagadas.
-- Exclusões vindas de outro aparelho movem a nota para a lixeira local em vez de apagar o conteúdo. Anexos são mesclados e nunca removidos por um snapshot remoto incompleto.
-- Antes de sincronizar ou restaurar, o app grava um **ponto de recuperação** cifrado dentro do banco (últimos 5), disponível em Configurações → Dados.
-- O upload é recusado se o conteúdo não for um `.fnec` selado, e o tamanho recebido pelo Drive é conferido. O download confere o tamanho esperado e a autenticação GCM antes de qualquer mesclagem.
-- O Google vê apenas nomes de arquivos com data/hora e tamanho dos snapshots.
-- Conflitos entre aparelhos são preservados como cópias de nota. Nenhuma edição é descartada silenciosamente.
-- A sincronização pode ser automática ao abrir/retomar. Dois aparelhos sincronizando exatamente ao mesmo tempo podem gerar uma cópia de conflito; o algoritmo é otimista e não usa bloqueio distribuído.
+- Sync uses encrypted `.fnec` deltas: each device publishes only its changes
+  since the last sync; other devices download, decrypt in memory, and merge. A
+  full encrypted snapshot is kept for new-device bootstrap and for devices that
+  missed pruned deltas.
+- Tombstones and stable identifiers (`syncIds`) travel inside the encrypted
+  snapshot; Google cannot see which notes were edited or deleted.
+- Google only sees file names with date/time and snapshot sizes.
+- Conflicts are preserved as note copies. A remote deletion moves the note to
+  the local trash instead of destroying its content. Attachments are merged and
+  are never removed by an incomplete remote snapshot.
+- A remote snapshot newer than the device's `lastSyncAt` is merged before
+  deltas, so a device can recover after old deltas were pruned.
+- The sync manifest detects rollbacks. Two devices syncing at the exact same
+  time can still create a conflict copy; the algorithm is optimistic and does
+  not use a distributed lock.
 
-## Roadmap de segurança
+## Security roadmap
 
-- Detecção de rollback no manifesto de sincronização.
-- Limpeza automática de deltas antigos.
-- Compartilhamento com envelopes de chave por destinatário.
-- Testes com vetores formais e auditoria externa antes de uso em larga escala.
+- External security audit and formal crypto test vectors.
+- Optional hidden notification previews.
+- Sharing with per-recipient key envelopes.

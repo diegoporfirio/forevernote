@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.12.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, and incremental multi-device sync are implemented. Web clipper, reminders, and automatic delta cleanup are next.
+**Status:** MVP `0.13.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync, web clipper, reminders, delta retention, and rollback detection are implemented. An external security audit and formal crypto vectors are next.
 
 ## Features
 
@@ -23,10 +23,14 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Note version history** with restore.
 - **Note templates** (meeting, journal, idea, checklist), create from a template, and save any note as a template.
 - **Share notes** through the system sheet as text, HTML, or PDF.
-- **Automatic sync** when the app opens/resumes, plus periodic sync while the app is open.
+- **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.
+- **Web clipper:** paste a URL and turn the readable page into a note.
+- **Reminders** with local notifications, including while the app is closed.
+- **Delete all data** with an uppercase `DELETE` confirmation; removes local data and, when connected, the entire Drive folder.
+- **Rollback detection** through an authenticated sync manifest.
 - Configurable retention for full snapshots and sync deltas.
 - Light/dark/system themes and responsive layout for desktop, tablet, and mobile.
-- English and Portuguese UI, with the device locale as the default.
+- English and Portuguese UI, with the device locale as the default and a manual override in Settings.
 
 ## Encryption at a glance
 
@@ -134,21 +138,22 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 
 | Phase | Deliverable |
 |---|---|
-| 1 | Web clipper (clip a URL into a note) |
-| 2 | Reminders with local notifications |
-| 3 | Automatic delta cleanup and rollback detection |
-| 4 | External security audit and formal crypto test vectors |
+| 1 | External security audit and formal crypto test vectors |
+| 2 | Real-time push sync and background execution |
+| 3 | Sharing with per-recipient key envelopes |
 
 ## Known limitations
 
-- Sync is incremental but not real-time push; devices sync on open/resume and periodically while the app is open.
+- Sync is incremental but not real-time push; devices sync on open/resume, periodically, and after local changes.
 - Two devices syncing at the exact same time can create a conflict copy. The algorithm is optimistic and does not use a distributed lock.
-- Old deltas are pruned automatically; a full snapshot is kept for new-device restore.
+- Covered deltas are pruned after the configured retention; a full snapshot is kept for new-device restore. A device that missed pruned deltas bootstraps from the latest snapshot.
 - Renaming a tag locally is not propagated to other devices yet.
 - On the **web**, restoring a different vault in a browser that already has an old local database requires clearing site data; the database is encrypted with the previous vault's key. A clean browser restores normally.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
-- The UI is localized in English and Brazilian Portuguese; other locales fall back to English.
+- Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
+- Deleting all data requires typing `DELETE`; if Google Drive is connected, the ForeverNote folder and every cloud backup are deleted too.
+- The UI is localized in English and Brazilian Portuguese; other locales fall back to English. The language can be overridden in Settings.
 
 ## Contributing
 
