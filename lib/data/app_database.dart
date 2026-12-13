@@ -1032,6 +1032,11 @@ class AppDatabase extends _$AppDatabase {
       await delete(reminders).go();
       await delete(attachmentTexts).go();
       await delete(noteImageTexts).go();
+      try {
+        await customStatement('DELETE FROM image_search');
+      } catch (_) {
+        // FTS is optional; the table may not exist.
+      }
     });
   }
 

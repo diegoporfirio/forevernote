@@ -234,4 +234,38 @@ void main() {
       'novo texto',
     );
   });
+
+  test('clears the search index when all data is deleted', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final content = jsonEncode([
+      {'insert': 'texto pesquisável '},
+      {
+        'insert': {'image': 'data:image/png;base64,AQID'},
+      },
+      {'insert': '\n'},
+    ]);
+    await database.createNote(title: 'Índice', content: content);
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor('texto da imagem'),
+    );
+    await service.initialize();
+    await service.processPending();
+    expect(await database.watchNotes(query: 'pesquisável').first, isNotEmpty);
+    expect(await database.watchNotes(query: 'imagem').first, isNotEmpty);
+
+    await database.clearAllData();
+
+    expect(await database.watchNotes(query: 'pesquisável').first, isEmpty);
+    expect(await database.watchNotes(query: 'imagem').first, isEmpty);
+    final noteRows = await database
+        .customSelect('SELECT COUNT(*) AS total FROM note_search')
+        .getSingle();
+    final imageRows = await database
+        .customSelect('SELECT COUNT(*) AS total FROM image_search')
+        .getSingle();
+    expect(noteRows.read<int>('total'), 0);
+    expect(imageRows.read<int>('total'), 0);
+  });
 }
