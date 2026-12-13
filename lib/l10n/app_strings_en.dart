@@ -1162,6 +1162,8 @@ const Map<String, String> englishStrings = <String, String>{
   'Desbloquear com íris': 'Unlock with iris',
   'ou': 'or',
 
+  'Página {page}': 'Page {page}',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
