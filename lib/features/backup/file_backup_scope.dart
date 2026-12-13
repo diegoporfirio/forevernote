@@ -1,0 +1,105 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/app_config.dart';
+import '../../core/formatting.dart';
+import '../../providers.dart';
+import '../../security/vault_controller.dart';
+import 'file_backup_settings.dart';
+
+/// Saves an encrypted `.fnec` snapshot to the chosen folder while the vault is
+/// unlocked, at most once per day when automatic backup is enabled.
+class FileBackupScope extends ConsumerStatefulWidget {
+  const FileBackupScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<FileBackupScope> createState() => _FileBackupScopeState();
+}
+
+class _FileBackupScopeState extends ConsumerState<FileBackupScope> {
+  Timer? _timer;
+  bool _running = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(hours: 6), (_) => _maybeBackup());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeBackup());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _maybeBackup() async {
+    if (_running) {
+      return;
+    }
+    final vault = ref.read(vaultControllerProvider);
+    final session = vault.session;
+    if (!vault.isUnlocked || session == null) {
+      return;
+    }
+    final settings = ref.read(fileBackupSettingsProvider).value;
+    if (settings == null) {
+      return;
+    }
+    final service = ref.read(fileBackupServiceProvider);
+    if (!service.supportsFolder) {
+      return;
+    }
+    final now = DateTime.now();
+    if (!shouldRunAutoBackup(
+      auto: settings.auto,
+      folder: settings.folder,
+      lastBackupAt: settings.lastBackupAt,
+      now: now,
+    )) {
+      return;
+    }
+    _running = true;
+    try {
+      final bytes = await ref
+          .read(backupControllerProvider.notifier)
+          .buildBackupBytes(session);
+      await service.save(
+        folder: settings.folder!,
+        fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
+        bytes: bytes,
+      );
+      await ref.read(fileBackupSettingsProvider.notifier).markBackup(now);
+    } catch (error) {
+      // Automatic backups must never break the app.
+      if (kDebugMode) {
+        debugPrint('Automatic file backup failed: $error');
+      }
+    } finally {
+      _running = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<bool>(
+      vaultControllerProvider.select((state) => state.isUnlocked),
+      (previous, next) {
+        if (next) {
+          _maybeBackup();
+        }
+      },
+    );
+    ref.listen(fileBackupSettingsProvider, (previous, next) {
+      if (next.hasValue) {
+        _maybeBackup();
+      }
+    });
+    return widget.child;
+  }
+}

@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.16.1` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.17.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -16,7 +16,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - File attachments and images (images are optimized before being stored).
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
-- Encrypted local `.fnec` backups and **Google Drive** backups; every byte is sealed before leaving the device.
+- Encrypted local `.fnec` backups, backups to a chosen folder (for example, a Google Drive desktop folder), and **Google Drive** backups; every byte is sealed before leaving the device.
 - Restore on a new device using the password or the recovery key.
 - **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, and attachments. A full encrypted snapshot is kept for new-device bootstrap. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
 - **Conflict review:** when two devices edit the same note, both versions are kept. A banner in the note opens a colored side-by-side comparison with restore actions.
@@ -157,6 +157,8 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
 - OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
 - Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.
+- Folder backups are snapshots, not live sync: the other device must download the `.fnec` and restore it. The folder option is available on macOS, Windows, and Linux; on mobile use “Salvar backup em arquivo”.
+- On sandboxed macOS, the folder permission may need to be granted again after restarting the app.
 - YouTube playback uses an embedded WebView on Android/iOS/macOS and an iframe on the web. On Windows the video opens in the default browser.
 - The conflict comparison is shown on the device that detected the conflict; the preserved copy note syncs to the other devices like any other note.
 - Offline detection uses the operating system/browser connectivity signal; a connected network without internet access may still be reported as online until a sync attempt fails.

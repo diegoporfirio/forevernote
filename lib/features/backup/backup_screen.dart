@@ -17,6 +17,7 @@ import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/snapshot_file.dart';
 import '../../widgets/dialogs.dart';
 import '../notes/notes_providers.dart';
+import 'file_backup_settings.dart';
 import 'widgets/google_sign_in_button.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
@@ -80,6 +81,68 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         await ref
             .read(backupControllerProvider.notifier)
             .markLocalBackup(bytes.length);
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível salvar: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _exporting = false);
+      }
+    }
+  }
+
+  Future<void> _chooseBackupFolder() async {
+    final service = ref.read(fileBackupServiceProvider);
+    final folder = await service.chooseFolder();
+    if (folder != null && mounted) {
+      await ref.read(fileBackupSettingsProvider.notifier).setFolder(folder);
+    }
+  }
+
+  Future<void> _exportToFolder() async {
+    final session = _session();
+    if (session == null) {
+      return;
+    }
+    final service = ref.read(fileBackupServiceProvider);
+    final settingsController = ref.read(fileBackupSettingsProvider.notifier);
+    var settings =
+        ref.read(fileBackupSettingsProvider).value ??
+        const FileBackupSettings();
+    var folder = settings.folder;
+    if (folder == null || folder.trim().isEmpty) {
+      folder = await service.chooseFolder();
+      if (folder == null) {
+        return;
+      }
+      await settingsController.setFolder(folder);
+    }
+    setState(() => _exporting = true);
+    try {
+      final bytes = await ref
+          .read(backupControllerProvider.notifier)
+          .buildBackupBytes(session);
+      final now = DateTime.now();
+      final path = await service.save(
+        folder: folder,
+        fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
+        bytes: bytes,
+      );
+      await settingsController.markBackup(now);
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr('Backup salvo em {path}', args: {'path': path}),
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -293,6 +356,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final state = ref.watch(backupControllerProvider);
     final drive = ref.watch(googleDriveServiceProvider);
     final session = ref.watch(vaultControllerProvider).session;
+    final fileSettings =
+        ref.watch(fileBackupSettingsProvider).value ??
+        const FileBackupSettings();
+    final fileBackup = ref.watch(fileBackupServiceProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -598,6 +665,48 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             ? null
                             : _exportLocal,
                       ),
+                      if (fileBackup.supportsFolder) ...[
+                        Divider(height: 1, color: palette.divider),
+                        _ActionTile(
+                          icon: Icons.folder_outlined,
+                          title: context.tr('Pasta de backup'),
+                          subtitle:
+                              fileSettings.folder ??
+                              context.tr(
+                                'Escolha uma pasta (ex.: Google Drive)',
+                              ),
+                          onTap: _exporting ? null : _chooseBackupFolder,
+                        ),
+                        if (fileSettings.hasFolder) ...[
+                          Divider(height: 1, color: palette.divider),
+                          _ActionTile(
+                            icon: Icons.save_alt_outlined,
+                            title: context.tr('Salvar backup na pasta'),
+                            subtitle: context.tr(
+                              'Cópia cifrada em {path}',
+                              args: {'path': fileSettings.folder!},
+                            ),
+                            onTap: _exporting || session == null
+                                ? null
+                                : _exportToFolder,
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: fileSettings.auto,
+                            onChanged: (value) => ref
+                                .read(fileBackupSettingsProvider.notifier)
+                                .setAuto(value),
+                            title: Text(
+                              context.tr('Backup automático na pasta'),
+                            ),
+                            subtitle: Text(
+                              context.tr(
+                                'Uma vez por dia enquanto o app estiver aberto.',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                       Divider(height: 1, color: palette.divider),
                       _ActionTile(
                         icon: Icons.upload_outlined,

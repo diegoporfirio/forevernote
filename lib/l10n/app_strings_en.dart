@@ -1164,6 +1164,16 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Página {page}': 'Page {page}',
 
+  'Pasta de backup': 'Backup folder',
+  'Escolha uma pasta (ex.: Google Drive)':
+      'Choose a folder (e.g., Google Drive)',
+  'Salvar backup na pasta': 'Save backup to folder',
+  'Cópia cifrada em {path}': 'Encrypted copy at {path}',
+  'Backup automático na pasta': 'Automatic backup to folder',
+  'Uma vez por dia enquanto o app estiver aberto.':
+      'Once a day while the app is open.',
+  'Backup salvo em {path}': 'Backup saved at {path}',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',

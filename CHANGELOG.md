@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
+### Added
+
+- Backup to a chosen folder on macOS, Windows, and Linux, with an optional daily automatic backup.
+- Use a Google Drive (or OneDrive) desktop folder to sync encrypted `.fnec` backups without OAuth.
+- The selected folder and automatic backup setting are persisted.
+
+### Notes
+
+- Folder backups are snapshots, not live sync. On Android/iOS, use “Salvar backup em arquivo” and restore the downloaded `.fnec`.
+- On sandboxed macOS, the folder permission may need to be granted again after restarting the app.
+
 ## [0.16.1] - 2026-12-13
 
 ### Changed
