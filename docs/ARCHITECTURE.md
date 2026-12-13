@@ -52,8 +52,9 @@ lib/
 
 ### Search and OCR
 
-- `AttachmentTexts` and `NoteImageTexts` store extracted PDF/OCR text next to the
-  encrypted database. Inline images are hashed from the note content, so OCR runs
+- `AttachmentTexts` and `NoteImageTexts` store extracted PDF/OCR text next to
+  the encrypted database. PDF rows also store page start offsets so search can
+  report and open the matched page. Inline images are hashed from the note content, so OCR runs
   once per unique image and is cleaned up when the image is removed.
 - `SearchIndexService` creates the `note_search`, `attachment_search`, and
   `image_search` FTS5 tables and triggers when FTS5 is available. If it is not,
