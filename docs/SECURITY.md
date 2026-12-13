@@ -79,8 +79,11 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 - The password is never stored. A wrong password or a modified ciphertext, MAC,
   or hint fails authentication without changing the note.
 - The encrypted payload lives inside the note content, which is already inside
-  the encrypted database and the E2EE backup. The plaintext is never indexed and
-  is not present in exports; a placeholder is used instead.
+  the encrypted database and the E2EE backup. While encrypted, the plaintext is
+  never indexed and is not present in exports; a placeholder is used instead.
+- Decrypting intentionally replaces the block with the plaintext in the note.
+  From then on it is normal note content (still inside the encrypted database)
+  and can be indexed/exported. Read-only notes show a preview dialog instead.
 - Losing the snippet password means losing that snippet. There is no recovery
   path for individual snippets.
 

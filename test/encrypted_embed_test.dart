@@ -174,6 +174,53 @@ void _dialogTests() {
     );
   });
 
+  testWidgets('decrypts into the note instead of the dialog', (tester) async {
+    final crypto = _FakeSnippetCrypto();
+    final payload = await crypto.encrypt(
+      text: 'segredo',
+      password: 'senha-teste-123',
+    );
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'início '},
+        {
+          'insert': {encryptedTextEmbedType: jsonEncode(payload.toJson())},
+        },
+        {'insert': ' fim\n'},
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    final offset = controller.document.toPlainText().indexOf('\uFFFC');
+    expect(offset, greaterThanOrEqualTo(0));
+
+    await _pumpDialogHost(
+      tester,
+      (context) => TextButton(
+        onPressed: () => showDecryptSnippetDialog(
+          context,
+          payload,
+          crypto: crypto,
+          onDecrypted: (text) => controller.replaceText(
+            offset,
+            1,
+            text,
+            TextSelection.collapsed(offset: offset + text.length),
+          ),
+        ),
+        child: const Text('decrypt'),
+      ),
+    );
+    await tester.tap(find.text('decrypt'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'senha-teste-123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Descriptografar'));
+    await tester.pumpAndSettle();
+
+    expect(controller.document.toPlainText(), contains('segredo'));
+    expect(controller.document.toPlainText(), isNot(contains('\uFFFC')));
+    expect(find.text('segredo'), findsNothing);
+  });
+
   testWidgets('decrypts a snippet through the dialog', (tester) async {
     final crypto = _FakeSnippetCrypto();
     final payload = await crypto.encrypt(

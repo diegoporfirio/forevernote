@@ -53,7 +53,21 @@ class EncryptedTextEmbedBuilder extends EmbedBuilder {
       label: hint.isEmpty
           ? AppStrings.tr('Texto criptografado')
           : AppStrings.tr('Texto criptografado • {hint}', args: {'hint': hint}),
-      onTap: () => showDecryptSnippetDialog(context, payload!),
+      onTap: () => showDecryptSnippetDialog(
+        context,
+        payload!,
+        onDecrypted: embedContext.readOnly
+            ? null
+            : (text) {
+                final offset = embedContext.node.documentOffset;
+                embedContext.controller.replaceText(
+                  offset,
+                  1,
+                  text,
+                  TextSelection.collapsed(offset: offset + text.length),
+                );
+              },
+      ),
     );
   }
 }
@@ -161,12 +175,14 @@ Future<void> showDecryptSnippetDialog(
   BuildContext context,
   EncryptedSnippetPayload payload, {
   SnippetCrypto? crypto,
+  void Function(String text)? onDecrypted,
 }) {
   return showDialog<void>(
     context: context,
     builder: (context) => _DecryptSnippetDialog(
       payload: payload,
       crypto: crypto ?? SnippetCrypto(),
+      onDecrypted: onDecrypted,
     ),
   );
 }
@@ -315,10 +331,15 @@ class _EncryptSnippetDialogState extends State<_EncryptSnippetDialog> {
 }
 
 class _DecryptSnippetDialog extends StatefulWidget {
-  const _DecryptSnippetDialog({required this.payload, required this.crypto});
+  const _DecryptSnippetDialog({
+    required this.payload,
+    required this.crypto,
+    this.onDecrypted,
+  });
 
   final EncryptedSnippetPayload payload;
   final SnippetCrypto crypto;
+  final void Function(String text)? onDecrypted;
 
   @override
   State<_DecryptSnippetDialog> createState() => _DecryptSnippetDialogState();
@@ -346,12 +367,19 @@ class _DecryptSnippetDialogState extends State<_DecryptSnippetDialog> {
         payload: widget.payload,
         password: _password.text,
       );
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _decrypted = text;
-        });
+      if (!mounted) {
+        return;
       }
+      final onDecrypted = widget.onDecrypted;
+      if (onDecrypted != null) {
+        onDecrypted(text);
+        Navigator.of(context).pop();
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _decrypted = text;
+      });
     } on SnippetException catch (error) {
       if (mounted) {
         setState(() {

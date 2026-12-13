@@ -91,8 +91,9 @@ lib/
 - `SnippetCrypto` derives a key with Argon2id per snippet and seals the text with
   AES-256-GCM. Each payload stores its own salt, nonce, KDF parameters, and hint.
 - `EncryptedTextEmbedBuilder` renders an inline Quill embed and opens a decrypt
-  dialog on tap. The plaintext is shown only in the dialog; it is never written
-  back to the note or the search index.
+  dialog on tap. In editable notes the plaintext replaces the block inside the
+  note; read-only notes show a preview dialog. While encrypted, the plaintext is
+  never written to the note, search index, or exports.
 - Export functions replace encrypted embeds with a readable placeholder.
 
 ### Domain layer
