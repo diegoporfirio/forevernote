@@ -118,7 +118,7 @@ fvm flutter build apk --release
 
 ### Windows
 
-Flutter cannot build Windows on macOS. The repository includes a GitHub Actions workflow (`windows-latest`). On Windows, Drive sign-in uses the **Desktop** OAuth client and the loopback flow in the browser.
+Flutter cannot build Windows on macOS. The repository includes a GitHub Actions workflow (`windows-latest`). On Windows, Drive sign-in uses the **Desktop** OAuth client and the loopback flow in the browser. Enable Windows **Developer Mode** before building: `pdfrx` uses Dart native assets that create symbolic links.
 
 ## Testing
 
