@@ -1,0 +1,163 @@
+# ForeverNote
+
+> Your notes, forever.
+
+ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
+
+**Status:** MVP `0.12.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, and incremental multi-device sync are implemented. Web clipper, reminders, and automatic delta cleanup are next.
+
+## Features
+
+- Vault protected by a master password, a recovery key (QR code + text file), and optional biometric quick unlock.
+- Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
+- **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
+- Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, links, and images).
+- Notebooks, tags, pinned notes, trash, and search by title or content.
+- File attachments and images (images are optimized before being stored).
+- **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
+- **Markdown and HTML** import/export (with embedded images) and **PDF export**.
+- Encrypted local `.fnec` backups and **Google Drive** backups; every byte is sealed before leaving the device.
+- Restore on a new device using the password or the recovery key.
+- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, and attachments. A full encrypted snapshot is kept for new-device bootstrap.
+- **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot.
+- **Note version history** with restore.
+- **Note templates** (meeting, journal, idea, checklist), create from a template, and save any note as a template.
+- **Share notes** through the system sheet as text, HTML, or PDF.
+- **Automatic sync** when the app opens/resumes, plus periodic sync while the app is open.
+- Configurable retention for full snapshots and sync deltas.
+- Light/dark/system themes and responsive layout for desktop, tablet, and mobile.
+- English and Portuguese UI, with the device locale as the default.
+
+## Encryption at a glance
+
+- A random 256-bit master key (MK) is created on the device.
+- The MK is wrapped by a key derived from the password with **Argon2id** (64 MiB, 3 iterations) and by a recovery key via HKDF.
+- Wrapping and backups use **AES-256-GCM** with a random nonce and AAD.
+- Google Drive only receives unreadable `.fnec` files. Vault metadata (KDF parameters and wrapped keys) travels with the backup so a new device can restore it.
+- Without the password **and** without the recovery key, nobody can recover the data.
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model and limitations.
+
+## Architecture
+
+ForeverNote follows the Flutter architecture recommendations: a feature-first UI layer, a data layer with repositories/services, and an optional domain layer where business rules are complex.
+
+```
+lib/
+  core/          configuration, theme, formatting, platform helpers
+  data/          Drift database, tables, migrations, encrypted bootstrap
+  features/      UI and Riverpod controllers grouped by feature
+  security/      vault, Argon2id, AES-GCM, recovery key
+  services/      attachments, import/export, backup, Google Drive, sync
+  widgets/       shared widgets
+  l10n/          generated localizations and ARB files
+```
+
+More details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Stack
+
+| Layer | Technology |
+|---|---|
+| UI | Flutter 3.47 / Material 3, Lora + Inter fonts |
+| State and routing | Riverpod 3, go_router |
+| Local database | Drift + SQLite; SQLCipher on native, SQLite3MultipleCiphers (WASM/IndexedDB) on web |
+| Editor | flutter_quill 11 (Delta JSON) |
+| Cryptography | `cryptography` (Argon2id, AES-GCM, HKDF) |
+| Secure storage | flutter_secure_storage (Keychain, Keystore, DPAPI, WebCrypto) |
+| Google Drive | google_sign_in + googleapis (Android/iOS/macOS/web) and OAuth loopback (Windows) |
+| Biometrics | local_auth |
+| Localization | flutter_localizations + gen-l10n (ARB) |
+
+## Getting started
+
+Prerequisites: Flutter 3.47.9 (the project uses FVM), Xcode for Apple platforms, and Visual Studio for Windows.
+
+```bash
+fvm use 3.47.9
+fvm flutter pub get
+fvm flutter run -d macos      # or chrome, windows, ios, android
+```
+
+The database is created automatically on first use with a “My notes” notebook and a welcome note.
+
+### Google Drive
+
+Without OAuth IDs the app still works with local encrypted backups. To enable Drive:
+
+1. Follow [docs/GOOGLE_DRIVE_SETUP.md](docs/GOOGLE_DRIVE_SETUP.md).
+2. Copy `dart_defines.example.json` to `dart_defines.json` and fill in the IDs.
+3. Run:
+
+```bash
+fvm flutter run -d macos --dart-define-from-file=dart_defines.json
+```
+
+`dart_defines.json` is ignored by git and must never be committed.
+
+### Web
+
+`web/sqlite3mc.wasm` is required and committed to the repository; it provides the SQLite3MultipleCiphers engine used to encrypt the browser database. The database only opens after the vault is unlocked, and the derived key is not persisted. `web/sqlite3.wasm` and `web/drift_worker.js` remain for Drift's development fallback.
+
+```bash
+fvm flutter build web --release
+```
+
+### Android
+
+The application ID is `com.forevernote`.
+
+```bash
+fvm flutter build apk --release
+```
+
+### Windows
+
+Flutter cannot build Windows on macOS. The repository includes a GitHub Actions workflow (`windows-latest`). On Windows, Drive sign-in uses the **Desktop** OAuth client and the loopback flow in the browser.
+
+## Testing
+
+```bash
+fvm dart format --set-exit-if-changed lib test integration_test
+fvm flutter analyze --no-pub
+fvm flutter test --no-pub
+fvm flutter test integration_test/app_test.dart -d macos
+```
+
+CI also builds web, Android, and Windows.
+
+### macOS signing
+
+Unsigned development builds use a `SharedPreferences` fallback for public vault metadata and disable biometric quick unlock. For distribution, configure signing in Xcode, add your developer account, and re-enable the **Keychain Sharing** entitlement (`keychain-access-groups`) in `macos/Runner/*.entitlements`. Without it, macOS denies Keychain access with `-34018`. Release builds refuse to store the database key outside secure storage.
+
+## Roadmap
+
+| Phase | Deliverable |
+|---|---|
+| 1 | Web clipper (clip a URL into a note) |
+| 2 | Reminders with local notifications |
+| 3 | Automatic delta cleanup and rollback detection |
+| 4 | External security audit and formal crypto test vectors |
+
+## Known limitations
+
+- Sync is incremental but not real-time push; devices sync on open/resume and periodically while the app is open.
+- Two devices syncing at the exact same time can create a conflict copy. The algorithm is optimistic and does not use a distributed lock.
+- Old deltas are pruned automatically; a full snapshot is kept for new-device restore.
+- Renaming a tag locally is not propagated to other devices yet.
+- On the **web**, restoring a different vault in a browser that already has an old local database requires clearing site data; the database is encrypted with the previous vault's key. A clean browser restores normally.
+- Evernote `<en-crypt>` blocks are not decrypted during import.
+- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
+- The UI is localized in English and Brazilian Portuguese; other locales fall back to English.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## Security
+
+Please do not open public issues for security vulnerabilities. See [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

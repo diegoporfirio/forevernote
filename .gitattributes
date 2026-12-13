@@ -1,0 +1,26 @@
+# Normalize line endings
+* text=auto eol=lf
+
+# Dart and Flutter
+*.dart text
+*.yaml text
+*.yml text
+*.json text
+*.arb text
+*.md text
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.wasm binary
+*.pdf binary
+
+# Generated files
+pubspec.lock text
+*.g.dart linguist-generated=true
