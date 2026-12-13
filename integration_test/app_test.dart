@@ -89,6 +89,11 @@ void main() {
     await _pumpUntilFound(tester, find.text('Sem título'));
 
     await tester.pump(const Duration(seconds: 1));
+
+    await _tapVisible(tester, find.text('Backup criptografado'));
+    await _pumpUntilFound(tester, find.text('Pasta de backup'));
+    expect(find.text('Pasta de backup'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 200));
     await tester.runAsync(database.close);
