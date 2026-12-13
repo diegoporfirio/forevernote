@@ -174,18 +174,21 @@ class SyncSettings {
     this.autoSyncOnChange = true,
     this.autoSyncIntervalMinutes = 5,
     this.backupRetention = 20,
+    this.deltaRetentionDays = 30,
   });
 
   final bool autoSyncOnOpen;
   final bool autoSyncOnChange;
   final int autoSyncIntervalMinutes;
   final int backupRetention;
+  final int deltaRetentionDays;
 
   SyncSettings copyWith({
     bool? autoSyncOnOpen,
     bool? autoSyncOnChange,
     int? autoSyncIntervalMinutes,
     int? backupRetention,
+    int? deltaRetentionDays,
   }) {
     return SyncSettings(
       autoSyncOnOpen: autoSyncOnOpen ?? this.autoSyncOnOpen,
@@ -193,6 +196,7 @@ class SyncSettings {
       autoSyncIntervalMinutes:
           autoSyncIntervalMinutes ?? this.autoSyncIntervalMinutes,
       backupRetention: backupRetention ?? this.backupRetention,
+      deltaRetentionDays: deltaRetentionDays ?? this.deltaRetentionDays,
     );
   }
 }
@@ -213,11 +217,15 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     final retention =
         int.tryParse(await database.getSetting('backupRetentionCount') ?? '') ??
         20;
+    final deltaRetention =
+        int.tryParse(await database.getSetting('deltaRetentionDays') ?? '') ??
+        30;
     return SyncSettings(
       autoSyncOnOpen: auto,
       autoSyncOnChange: autoOnChange,
       autoSyncIntervalMinutes: interval.clamp(0, 120).toInt(),
       backupRetention: retention.clamp(0, 500).toInt(),
+      deltaRetentionDays: deltaRetention.clamp(0, 3650).toInt(),
     );
   }
 
@@ -244,6 +252,15 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     await ref
         .read(databaseProvider)
         .setSetting('autoSyncIntervalMinutes', '$normalized');
+  }
+
+  Future<void> setDeltaRetention(int days) async {
+    final current = state.value ?? const SyncSettings();
+    final normalized = days.clamp(0, 3650).toInt();
+    state = AsyncData(current.copyWith(deltaRetentionDays: normalized));
+    await ref
+        .read(databaseProvider)
+        .setSetting('deltaRetentionDays', '$normalized');
   }
 
   Future<void> setBackupRetention(int value) async {
@@ -481,17 +498,23 @@ class BackupController extends Notifier<BackupState> {
           )
           .toList();
       final mergeResult = SnapshotMergeResult();
+      final latestSnapshot = backups.isNotEmpty ? backups.first : null;
+      final snapshotIsNewer =
+          latestSnapshot?.createdAt != null &&
+          (lastSyncAt == null ||
+              latestSnapshot!.createdAt!.isAfter(lastSyncAt));
 
-      // Antes de substituir qualquer dado local, guarda um ponto de
-      // recuperação cifrado dentro do próprio banco.
-      if ((lastSyncAt == null && backups.isNotEmpty) ||
+      // Before replacing any local data, store an encrypted recovery point
+      // inside the database itself.
+      if ((latestSnapshot != null && (lastSyncAt == null || snapshotIsNewer)) ||
           pendingDeltas.isNotEmpty) {
         await RecoveryPointService(_db).capture('Antes de sincronizar');
       }
 
-      // Aparelho novo: parte do snapshot completo mais recente.
-      if (lastSyncAt == null && backups.isNotEmpty) {
-        final latest = backups.first;
+      // New device or a snapshot newer than the last sync: start from the
+      // latest full snapshot before applying deltas.
+      if (latestSnapshot != null && (lastSyncAt == null || snapshotIsNewer)) {
+        final latest = latestSnapshot;
         final remoteBytes = await _drive.downloadSnapshot(
           latest.id,
           expectedSize: latest.size,
@@ -567,6 +590,7 @@ class BackupController extends Notifier<BackupState> {
       await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
       await _writeAppliedDeltas(applied);
       final list = await _pruneBackups();
+      await _pruneDeltas();
       final summary = mergeResult.totalChanges == 0
           ? AppStrings.tr(
               'Sincronização concluída. {count} nota(s) alterada(s) neste aparelho.',
@@ -621,6 +645,35 @@ class BackupController extends Notifier<BackupState> {
       await _drive.deleteSnapshot(file.id);
     }
     return _drive.listSnapshots();
+  }
+
+  Future<void> _pruneDeltas() async {
+    final raw = await _db.getSetting('deltaRetentionDays');
+    final days = int.tryParse(raw ?? '') ?? 30;
+    if (days <= 0) {
+      return;
+    }
+    final snapshots = await _drive.listSnapshots();
+    if (snapshots.isEmpty) {
+      return;
+    }
+    final snapshotAt = snapshots.first.createdAt;
+    if (snapshotAt == null) {
+      return;
+    }
+    final cutoff = DateTime.now().subtract(Duration(days: days));
+    final deltas = await _drive.listDeltas();
+    for (final delta in deltas) {
+      final created = delta.createdAt;
+      if (created == null) {
+        continue;
+      }
+      // Only delete a delta when a later full snapshot covers it and it is
+      // older than the configured retention. Uncovered deltas are never lost.
+      if (created.isBefore(snapshotAt) && created.isBefore(cutoff)) {
+        await _drive.deleteDelta(delta.id);
+      }
+    }
   }
 
   Future<Set<String>> _readAppliedDeltas() async {

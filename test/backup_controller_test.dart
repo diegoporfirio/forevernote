@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -44,6 +45,8 @@ class _FakeDrive extends GoogleDriveService {
 
   final Map<String, Uint8List> snapshots = {};
   final Map<String, Uint8List> deltas = {};
+  final Map<String, DateTime> snapshotDates = {};
+  final Map<String, DateTime> deltaDates = {};
   VaultMetadata? uploadedMetadata;
 
   @override
@@ -78,11 +81,12 @@ class _FakeDrive extends GoogleDriveService {
     required Uint8List bytes,
   }) async {
     snapshots[fileName] = bytes;
+    snapshotDates[fileName] = DateTime.now();
     return DriveBackupFile(
       id: fileName,
       name: fileName,
       size: bytes.length,
-      createdAt: DateTime.now(),
+      createdAt: snapshotDates[fileName],
     );
   }
 
@@ -94,10 +98,14 @@ class _FakeDrive extends GoogleDriveService {
             id: entry.key,
             name: entry.key,
             size: entry.value.length,
-            createdAt: DateTime.now(),
+            createdAt: snapshotDates[entry.key] ?? DateTime.now(),
           ),
         )
-        .toList();
+        .toList()
+      ..sort(
+        (a, b) =>
+            (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)),
+      );
   }
 
   @override
@@ -120,11 +128,12 @@ class _FakeDrive extends GoogleDriveService {
     required Uint8List bytes,
   }) async {
     deltas[fileName] = bytes;
+    deltaDates[fileName] = DateTime.now();
     return DriveBackupFile(
       id: fileName,
       name: fileName,
       size: bytes.length,
-      createdAt: DateTime.now(),
+      createdAt: deltaDates[fileName],
     );
   }
 
@@ -136,10 +145,14 @@ class _FakeDrive extends GoogleDriveService {
             id: entry.key,
             name: entry.key,
             size: entry.value.length,
-            createdAt: DateTime.now(),
+            createdAt: deltaDates[entry.key] ?? DateTime.now(),
           ),
         )
-        .toList();
+        .toList()
+      ..sort(
+        (a, b) =>
+            (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)),
+      );
   }
 
   @override
@@ -302,6 +315,101 @@ void main() {
     final points = await database.allRecoveryPoints();
     expect(points, isNotEmpty);
     expect(points.first.reason, 'Antes de restaurar backup');
+  });
+
+  test('baixa o snapshot quando ele é mais novo que o último sync', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-bootstrap');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await database.createNote(
+      title: 'Local',
+      content: '[{"insert":"local\\n"}]',
+    );
+    await remote.createNote(
+      title: 'Veio do snapshot',
+      content: '[{"insert":"remoto\\n"}]',
+    );
+    drive.snapshots['novo.fnec'] = await SnapshotFile.seal(
+      document: await SnapshotDocument.capture(remote),
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    drive.snapshotDates['novo.fnec'] = DateTime.now();
+    await database.setSetting(
+      'lastSyncAt',
+      DateTime.now()
+          .subtract(const Duration(hours: 2))
+          .toUtc()
+          .toIso8601String(),
+    );
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isTrue,
+    );
+    final titles = (await database.allNotes()).map((note) => note.title);
+    expect(titles, contains('Veio do snapshot'));
+  });
+
+  test('remove apenas deltas antigos cobertos por um snapshot', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-deltas');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    final now = DateTime.now();
+    await database.setSetting('deltaRetentionDays', '30');
+    await database.setSetting('lastSyncAt', now.toUtc().toIso8601String());
+    await database.setSetting(
+      'appliedDeltaFiles',
+      jsonEncode(['old.fnec', 'recent.fnec']),
+    );
+    drive.snapshots['snap.fnec'] = Uint8List(0);
+    drive.snapshotDates['snap.fnec'] = now.subtract(const Duration(days: 40));
+    drive.deltas['old.fnec'] = Uint8List(0);
+    drive.deltaDates['old.fnec'] = now.subtract(const Duration(days: 35));
+    drive.deltas['recent.fnec'] = Uint8List(0);
+    drive.deltaDates['recent.fnec'] = now.subtract(const Duration(days: 1));
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isTrue,
+    );
+
+    expect(drive.deltas.containsKey('old.fnec'), isFalse);
+    expect(drive.deltas.containsKey('recent.fnec'), isTrue);
   });
 
   test('apaga um backup remoto', () async {

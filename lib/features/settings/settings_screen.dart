@@ -340,6 +340,58 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                     _SettingsTile(
+                      icon: Icons.history_outlined,
+                      title: context.tr('Manter deltas de sincronização'),
+                      subtitle: syncSettings.deltaRetentionDays <= 0
+                          ? context.tr('Nunca apagar deltas.')
+                          : context.tr(
+                              'Deltas cobertos por um snapshot e com mais de {days} dias.',
+                              args: {'days': syncSettings.deltaRetentionDays},
+                            ),
+                      trailing: PopupMenuButton<int>(
+                        tooltip: context.tr('Retenção de deltas'),
+                        onSelected: (value) => ref
+                            .read(syncSettingsProvider.notifier)
+                            .setDeltaRetention(value),
+                        itemBuilder: (context) => [
+                          for (final value in const [7, 30, 90, 0])
+                            PopupMenuItem(
+                              value: value,
+                              child: Text(_deltaRetentionLabel(value)),
+                            ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.surfaceMuted,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: palette.divider),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _deltaRetentionLabel(
+                                  syncSettings.deltaRetentionDays,
+                                ),
+                                style: context.texts.bodySmall?.copyWith(
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_drop_down,
+                                size: 16,
+                                color: palette.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    _SettingsTile(
                       icon: Icons.restore_outlined,
                       title: context.tr('Pontos de recuperação'),
                       subtitle: context.tr(
@@ -448,6 +500,13 @@ class SettingsScreen extends ConsumerWidget {
       return AppStrings.tr('Nunca');
     }
     return AppStrings.tr('{count} backups', args: {'count': value});
+  }
+
+  String _deltaRetentionLabel(int days) {
+    if (days <= 0) {
+      return AppStrings.tr('Nunca');
+    }
+    return AppStrings.tr('{count} dias', args: {'count': days});
   }
 
   String _intervalLabel(int minutes) {
