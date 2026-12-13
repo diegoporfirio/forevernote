@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -7,6 +8,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:image/image.dart' as img;
 import 'package:uuid/uuid.dart';
+
+import 'search/search_index_service.dart';
 
 import '../core/delta_utils.dart';
 import '../data/app_database.dart';
@@ -22,9 +25,10 @@ class AttachmentException implements Exception {
 }
 
 class AttachmentService {
-  AttachmentService(this._database);
+  AttachmentService(this._database, {this.searchIndex});
 
   final AppDatabase _database;
+  final SearchIndexService? searchIndex;
 
   static const int maxInlineImageBytes = 12 * 1024 * 1024;
   static const int maxAttachmentBytes = 80 * 1024 * 1024;
@@ -83,6 +87,10 @@ class AttachmentService {
         bytes: bytes,
       ),
     );
+    final index = searchIndex;
+    if (index != null) {
+      unawaited(index.indexAttachment(attachment));
+    }
     return attachment;
   }
 

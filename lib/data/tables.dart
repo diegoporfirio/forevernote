@@ -131,3 +131,31 @@ class Reminders extends Table {
   BoolColumn get done => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
+
+/// Extracted text from an attachment (PDF text layer or OCR), used by search.
+class AttachmentTexts extends Table {
+  TextColumn get attachmentId =>
+      text().references(Attachments, #id, onDelete: KeyAction.cascade)();
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  TextColumn get content => text().withDefault(const Constant(''))();
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+  TextColumn get source => text().withDefault(const Constant(''))();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {attachmentId};
+}
+
+/// OCR text for images embedded directly in a note's rich content.
+class NoteImageTexts extends Table {
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  TextColumn get imageHash => text()();
+  TextColumn get content => text().withDefault(const Constant(''))();
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {noteId, imageHash};
+}

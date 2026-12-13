@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/delta_utils.dart';
+import '../services/search/search_fts_query.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -23,6 +24,8 @@ part 'app_database.g.dart';
     NoteVersions,
     RecoveryPoints,
     Reminders,
+    AttachmentTexts,
+    NoteImageTexts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -45,7 +48,10 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 8;
+
+  /// Set by [SearchIndexService] after FTS5 is verified on this database.
+  bool ftsAvailable = false;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -73,6 +79,12 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 6) {
         await migrator.createTable(reminders);
+      }
+      if (from < 7) {
+        await migrator.createTable(attachmentTexts);
+      }
+      if (from < 8) {
+        await migrator.createTable(noteImageTexts);
       }
     },
     beforeOpen: (details) async {
@@ -514,8 +526,30 @@ class AppDatabase extends _$AppDatabase {
     }
     final trimmed = query.trim();
     if (trimmed.isNotEmpty) {
+      if (ftsAvailable) {
+        final match = SearchFtsQuery.build(trimmed);
+        if (match != null) {
+          return _watchNotesWithFts(
+            match: match,
+            notebookId: notebookId,
+            tagId: tagId,
+            trashed: trashed,
+            pinnedOnly: pinnedOnly,
+          );
+        }
+      }
+      final matchingAttachments = selectOnly(attachmentTexts)
+        ..addColumns([attachmentTexts.noteId])
+        ..where(attachmentTexts.content.like('%$trimmed%'));
+      final matchingImages = selectOnly(noteImageTexts)
+        ..addColumns([noteImageTexts.noteId])
+        ..where(noteImageTexts.content.like('%$trimmed%'));
       statement.where(
-        (t) => t.title.like('%$trimmed%') | t.plainText.like('%$trimmed%'),
+        (t) =>
+            t.title.like('%$trimmed%') |
+            t.plainText.like('%$trimmed%') |
+            t.id.isInQuery(matchingAttachments) |
+            t.id.isInQuery(matchingImages),
       );
     }
     statement.orderBy([
@@ -523,6 +557,49 @@ class AppDatabase extends _$AppDatabase {
       (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
     ]);
     return statement.watch();
+  }
+
+  Stream<List<Note>> _watchNotesWithFts({
+    required String match,
+    required int? notebookId,
+    required int? tagId,
+    required bool trashed,
+    required bool pinnedOnly,
+  }) {
+    final conditions = <String>['n.is_trashed = ?'];
+    final variables = <Variable>[Variable.withBool(trashed)];
+    if (notebookId != null) {
+      conditions.add('n.notebook_id = ?');
+      variables.add(Variable.withInt(notebookId));
+    }
+    if (tagId != null) {
+      conditions.add(
+        'n.id IN (SELECT note_id FROM note_tags WHERE tag_id = ?)',
+      );
+      variables.add(Variable.withInt(tagId));
+    }
+    if (pinnedOnly) {
+      conditions.add('n.is_pinned = 1');
+    }
+    conditions.add(
+      '(n.id IN (SELECT note_id FROM note_search WHERE note_search MATCH ?) '
+      'OR n.id IN (SELECT note_id FROM attachment_search '
+      'WHERE attachment_search MATCH ?) '
+      'OR n.id IN (SELECT note_id FROM image_search '
+      'WHERE image_search MATCH ?))',
+    );
+    variables
+      ..add(Variable.withString(match))
+      ..add(Variable.withString(match))
+      ..add(Variable.withString(match));
+    final sql =
+        'SELECT n.* FROM notes n WHERE ${conditions.join(' AND ')} '
+        'ORDER BY n.is_pinned DESC, n.updated_at DESC';
+    return customSelect(
+      sql,
+      variables: variables,
+      readsFrom: {notes, attachmentTexts, noteImageTexts},
+    ).watch().map((rows) => rows.map((row) => notes.map(row.data)).toList());
   }
 
   Stream<Note?> watchNote(int id) {
@@ -876,7 +953,52 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> insertAttachment(AttachmentsCompanion attachment) async {
     await into(attachments).insert(attachment);
+    await into(attachmentTexts).insert(
+      AttachmentTextsCompanion.insert(
+        attachmentId: attachment.id.value,
+        noteId: attachment.noteId.value,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
     await touchNote(attachment.noteId.value);
+  }
+
+  Future<AttachmentText?> getAttachmentText(String attachmentId) {
+    return (select(
+      attachmentTexts,
+    )..where((row) => row.attachmentId.equals(attachmentId))).getSingleOrNull();
+  }
+
+  Future<List<AttachmentText>> allAttachmentTexts() {
+    return select(attachmentTexts).get();
+  }
+
+  Future<void> upsertAttachmentText({
+    required String attachmentId,
+    required int noteId,
+    required String text,
+    required String status,
+    required String source,
+  }) {
+    return into(attachmentTexts).insertOnConflictUpdate(
+      AttachmentTextsCompanion.insert(
+        attachmentId: attachmentId,
+        noteId: noteId,
+        content: Value(text),
+        status: Value(status),
+        source: Value(source),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<List<Attachment>> attachmentsNeedingText() async {
+    final rows = await (select(
+      attachmentTexts,
+    )..where((row) => row.status.equals('pending'))).get();
+    final ids = rows.map((row) => row.attachmentId).toSet();
+    final all = await allAttachments();
+    return all.where((attachment) => ids.contains(attachment.id)).toList();
   }
 
   Future<void> deleteAttachment(String id) async {
@@ -908,7 +1030,48 @@ class AppDatabase extends _$AppDatabase {
       await delete(settings).go();
       await delete(recoveryPoints).go();
       await delete(reminders).go();
+      await delete(attachmentTexts).go();
+      await delete(noteImageTexts).go();
+      try {
+        await customStatement('DELETE FROM image_search');
+      } catch (_) {
+        // FTS is optional; the table may not exist.
+      }
     });
+  }
+
+  Future<List<NoteImageText>> allNoteImageTexts() {
+    return select(noteImageTexts).get();
+  }
+
+  Future<List<NoteImageText>> pendingNoteImageTexts() {
+    return (select(
+      noteImageTexts,
+    )..where((row) => row.status.equals('pending'))).get();
+  }
+
+  Future<void> upsertNoteImageText({
+    required int noteId,
+    required String imageHash,
+    required String content,
+    required String status,
+  }) {
+    return into(noteImageTexts).insertOnConflictUpdate(
+      NoteImageTextsCompanion.insert(
+        noteId: noteId,
+        imageHash: imageHash,
+        content: Value(content),
+        status: Value(status),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> deleteNoteImageText(int noteId, String imageHash) {
+    return (delete(noteImageTexts)..where(
+          (row) => row.noteId.equals(noteId) & row.imageHash.equals(imageHash),
+        ))
+        .go();
   }
 
   // ---------------------------------------------------------------------------

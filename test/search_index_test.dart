@@ -1,0 +1,271 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/search/attachment_text_extractor.dart';
+import 'package:forevernote/services/search/search_fts_query.dart';
+import 'package:forevernote/services/search/search_index_service.dart';
+
+class _FakeExtractor implements AttachmentExtractor {
+  _FakeExtractor(this.text);
+
+  final String text;
+  int calls = 0;
+
+  @override
+  Future<AttachmentExtraction> extract(Attachment attachment) async {
+    calls++;
+    return AttachmentExtraction(text: text, status: 'done', source: 'fake');
+  }
+
+  @override
+  Future<AttachmentExtraction> extractImage(Uint8List imageBytes) async {
+    calls++;
+    return AttachmentExtraction(text: text, status: 'done', source: 'fake');
+  }
+}
+
+String _delta(String text) => jsonEncode([
+  {'insert': '$text\n'},
+]);
+
+void main() {
+  test('indexes note text and attachment text for full-text search', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final noteId = await database.createNote(
+      title: 'Contrato',
+      content: _delta('informação importante sobre o imóvel'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-1',
+        noteId: noteId,
+        name: 'contrato.pdf',
+        mimeType: 'application/pdf',
+        size: 4,
+        sha256: 'abc',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+      ),
+    );
+
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor('contrato de aluguel do apartamento'),
+    );
+    await service.initialize();
+    await service.processPending();
+
+    expect(database.ftsAvailable, isTrue);
+    expect(
+      (await database.watchNotes(query: 'informacao').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect(
+      (await database.watchNotes(query: 'aluguel').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect((await database.watchNotes(query: 'inexistente').first), isEmpty);
+
+    final indexed = await database.getAttachmentText('pdf-1');
+    expect(indexed?.status, 'done');
+    expect(indexed?.content, contains('aluguel'));
+  });
+
+  test('does not index plaintext inside encrypted snippets', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final content = jsonEncode([
+      {'insert': 'visível '},
+      {
+        'insert': {
+          'encrypted_text': jsonEncode({'v': 1, 'cipherText': 'segredo'}),
+        },
+      },
+      {'insert': ' fim\n'},
+    ]);
+    final noteId = await database.createNote(
+      title: 'Criptografada',
+      content: content,
+    );
+    final note = await database.getNote(noteId);
+    expect(note?.plainText, isNot(contains('segredo')));
+
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor(''),
+    );
+    await service.initialize();
+    expect(await database.watchNotes(query: 'segredo').first, isEmpty);
+    expect(
+      (await database.watchNotes(query: 'visível').first).map((n) => n.id),
+      contains(noteId),
+    );
+  });
+
+  test('indexes OCR text from inline images', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final content = jsonEncode([
+      {'insert': 'antes '},
+      {
+        'insert': {'image': 'data:image/png;base64,AQID'},
+      },
+      {'insert': ' depois\n'},
+    ]);
+    final noteId = await database.createNote(
+      title: 'Com imagem',
+      content: content,
+    );
+    final extractor = _FakeExtractor('texto escrito na imagem inline');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+
+    expect(
+      (await database.watchNotes(query: 'inline').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect((await database.allNoteImageTexts()).single.status, 'done');
+  });
+
+  test('splits hyphenated and punctuated queries into tokens', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Bem-vindo ao ForeverNote',
+      content: _delta('nota inicial'),
+    );
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor(''),
+    );
+    await service.initialize();
+
+    expect(SearchFtsQuery.build('Bem-vindo'), 'Bem* AND vindo*');
+    expect(SearchFtsQuery.build('  ---  '), equals(null));
+    expect(
+      (await database.watchNotes(query: 'Bem-vindo').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect(
+      (await database.watchNotes(query: 'bem vindo').first).map((n) => n.id),
+      contains(noteId),
+    );
+  });
+
+  test('supports multiple terms and falls back to LIKE', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final noteId = await database.createNote(
+      title: 'Alpha',
+      content: _delta('alpha beta gamma'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'image-1',
+        noteId: noteId,
+        name: 'foto.png',
+        mimeType: 'image/png',
+        size: 1,
+        sha256: 'def',
+        bytes: Uint8List.fromList([1]),
+      ),
+    );
+
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor('texto escrito na imagem'),
+    );
+    await service.initialize();
+    await service.processPending();
+
+    expect((await database.watchNotes(query: 'alpha beta').first), isNotEmpty);
+    expect((await database.watchNotes(query: 'alpha delta').first), isEmpty);
+
+    database.ftsAvailable = false;
+    expect(
+      (await database.watchNotes(query: 'imagem').first).map((n) => n.id),
+      contains(noteId),
+    );
+  });
+
+  test('reindexes all attachments on demand', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Reindex',
+      content: _delta('texto'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-reindex',
+        noteId: noteId,
+        name: 'doc.pdf',
+        mimeType: 'application/pdf',
+        size: 1,
+        sha256: 'x',
+        bytes: Uint8List.fromList([1]),
+      ),
+    );
+    final extractor = _FakeExtractor('novo texto');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+    expect(extractor.calls, 1);
+
+    await service.reindexAll();
+    expect(extractor.calls, 2);
+    expect(
+      (await database.getAttachmentText('pdf-reindex'))?.content,
+      'novo texto',
+    );
+  });
+
+  test('clears the search index when all data is deleted', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final content = jsonEncode([
+      {'insert': 'texto pesquisável '},
+      {
+        'insert': {'image': 'data:image/png;base64,AQID'},
+      },
+      {'insert': '\n'},
+    ]);
+    await database.createNote(title: 'Índice', content: content);
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor('texto da imagem'),
+    );
+    await service.initialize();
+    await service.processPending();
+    expect(await database.watchNotes(query: 'pesquisável').first, isNotEmpty);
+    expect(await database.watchNotes(query: 'imagem').first, isNotEmpty);
+
+    await database.clearAllData();
+
+    expect(await database.watchNotes(query: 'pesquisável').first, isEmpty);
+    expect(await database.watchNotes(query: 'imagem').first, isEmpty);
+    final noteRows = await database
+        .customSelect('SELECT COUNT(*) AS total FROM note_search')
+        .getSingle();
+    final imageRows = await database
+        .customSelect('SELECT COUNT(*) AS total FROM image_search')
+        .getSingle();
+    expect(noteRows.read<int>('total'), 0);
+    expect(imageRows.read<int>('total'), 0);
+  });
+}

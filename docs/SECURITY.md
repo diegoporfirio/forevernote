@@ -70,6 +70,32 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 - `vault.json` on Drive contains the same public metadata and is updated on
   backup.
 
+## Encrypted snippets
+
+- Any selected text can be replaced by an inline encrypted block.
+- Each snippet has its own password and its own Argon2id salt (64 MiB, 3
+  iterations by default). The key wraps the text with AES-256-GCM; the payload
+  stores the salt, nonce, MAC, KDF parameters, and an optional hint.
+- The password is never stored. A wrong password or a modified ciphertext, MAC,
+  or hint fails authentication without changing the note.
+- The encrypted payload lives inside the note content, which is already inside
+  the encrypted database and the E2EE backup. The plaintext is never indexed and
+  is not present in exports; a placeholder is used instead.
+- Losing the snippet password means losing that snippet. There is no recovery
+  path for individual snippets.
+
+## Search and OCR
+
+- The search index contains note text, PDF text layers, and OCR text from images
+  embedded in notes and from attached files. It lives in the encrypted database
+  and is not included in snapshots.
+- OCR runs on the device: Apple Vision on iOS/macOS, Tesseract on Android, and
+  Tesseract.js in the browser. On the web, the Tesseract.js runtime is loaded
+  from a CDN, but the image bytes are processed locally and never uploaded.
+- Encrypted snippets are represented by a placeholder in the search index; their
+  ciphertext and plaintext are never indexed.
+- Windows supports PDF text extraction; image OCR is not available there yet.
+
 ## Sync manifest
 
 - `sync-manifest.fnmn` is sealed with the MK using AAD
@@ -132,6 +158,8 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 | Theft of the local database file | Yes | SQLCipher on native; SQLite3MultipleCiphers on web. On web the key exists only after unlock. |
 | Cloud rollback or manual folder restore | Yes | The authenticated manifest detects a lower sequence and refuses to merge. |
 | XSS on the web | Not fully | The database and backups are encrypted, but a compromised page can read the key while the vault is unlocked. |
+| OCR text or search index theft | Yes | Both live inside the encrypted database; extracted text is not synced. |
+| Reading an encrypted snippet without its password | Yes | Argon2id + AES-256-GCM per snippet; no password is stored. |
 | Loss of both password and recovery key | No | There is no recovery by design. Store the key outside Drive. |
 
 ## User best practices

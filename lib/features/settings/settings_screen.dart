@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,7 @@ import '../../providers.dart';
 import 'delete_all_data_dialog.dart';
 import 'recovery_points_dialog.dart';
 import '../../security/vault_controller.dart';
+import '../../services/service_providers.dart';
 import '../../security/vault_models.dart';
 import '../../widgets/dialogs.dart';
 import '../vault/recovery_key_dialog.dart';
@@ -403,6 +406,22 @@ class SettingsScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
+                    ),
+                    _SettingsTile(
+                      icon: Icons.document_scanner_outlined,
+                      title: context.tr('Reindexar PDFs e imagens'),
+                      subtitle: context.tr(
+                        'Atualiza o texto pesquisável dos anexos.',
+                      ),
+                      onTap: () {
+                        unawaited(
+                          ref.read(searchIndexServiceProvider).reindexAll(),
+                        );
+                        showAppSnack(
+                          context,
+                          context.tr('Reindexação iniciada.'),
+                        );
+                      },
                     ),
                     _SettingsTile(
                       icon: Icons.restore_outlined,

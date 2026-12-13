@@ -44,9 +44,33 @@ lib/
   - `services/backup` — `.fnec` sealing, Google Drive, snapshots.
   - `services/sync` — merge algorithm, sync manifest, rollback policy.
   - `services/reminders` — reminder scheduling behind an interface.
+  - `services/search` — FTS index, PDF text extraction, OCR, attachment text.
+  - `services/security` — per-snippet encryption independent of the vault.
   - `services/*_service.dart` — import, export, sharing, web clipper.
 - Services receive dependencies through constructors, which keeps them testable
   with fakes and in-memory databases.
+
+### Search and OCR
+
+- `AttachmentTexts` and `NoteImageTexts` store extracted PDF/OCR text next to the
+  encrypted database. Inline images are hashed from the note content, so OCR runs
+  once per unique image and is cleaned up when the image is removed.
+- `SearchIndexService` creates the `note_search`, `attachment_search`, and
+  `image_search` FTS5 tables and triggers when FTS5 is available. If it is not,
+  search falls back to LIKE over notes and extracted text.
+- `PdfTextExtractor` uses PDFium (`pdfrx`) and can OCR scanned pages. OCR is
+  Apple Vision on iOS/macOS, Tesseract on Android, and Tesseract.js on the web.
+- Extracted text is derived data: it stays inside the encrypted database and is
+  recreated after restore. It is not part of the sync snapshot.
+
+### Encrypted snippets
+
+- `SnippetCrypto` derives a key with Argon2id per snippet and seals the text with
+  AES-256-GCM. Each payload stores its own salt, nonce, KDF parameters, and hint.
+- `EncryptedTextEmbedBuilder` renders an inline Quill embed and opens a decrypt
+  dialog on tap. The plaintext is shown only in the dialog; it is never written
+  back to the note or the search index.
+- Export functions replace encrypted embeds with a readable placeholder.
 
 ### Domain layer
 
