@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-13
+
+### Fixed
+
+- The web build now uses the Web OAuth client instead of the host OS client ID.
+- macOS Google sign-in is configured with the development team, Keychain entitlement, and the iOS OAuth client URL scheme.
+
+### Notes
+
+- The macOS development build requires the Apple ID/team to be signed in in Xcode (`9QS537GR6W`) so automatic signing can create the provisioning profile.
+
 ## [0.17.1] - 2026-12-13
 
 ### Fixed

@@ -78,12 +78,14 @@ class GoogleSignInAuthService implements GoogleAuthService {
   }
 
   String _clientIdForCurrentPlatform() {
-    return switch (defaultTargetPlatform) {
-      TargetPlatform.android => AppConfig.googleAndroidClientId,
-      TargetPlatform.iOS => AppConfig.googleIosClientId,
-      TargetPlatform.macOS => AppConfig.googleMacosClientId,
-      _ => AppConfig.googleWebClientId,
-    };
+    return googleClientIdForPlatform(
+      isWeb: kIsWeb,
+      platform: defaultTargetPlatform,
+      webClientId: AppConfig.googleWebClientId,
+      androidClientId: AppConfig.googleAndroidClientId,
+      iosClientId: AppConfig.googleIosClientId,
+      macosClientId: AppConfig.googleMacosClientId,
+    );
   }
 
   @override

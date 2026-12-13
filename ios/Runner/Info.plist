@@ -68,7 +68,20 @@
 		</array>
 		<key>UIStatusBarHidden</key>
 		<false/>
-		<key>NSFaceIDUsageDescription</key>
+		<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.924223821339-qcrq65eqg145oaonnjjbscjmq55r8l7l</string>
+			</array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>924223821339-qcrq65eqg145oaonnjjbscjmq55r8l7l.apps.googleusercontent.com</string>
+	<key>NSFaceIDUsageDescription</key>
 	<string>Use o Face ID para desbloquear o seu cofre do ForeverNote.</string>
 </dict>
 </plist>
