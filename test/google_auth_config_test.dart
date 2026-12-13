@@ -21,6 +21,31 @@ void main() {
     );
   }
 
+  test('uses the web client id in the browser regardless of host OS', () {
+    expect(
+      googleClientIdForPlatform(
+        isWeb: true,
+        platform: TargetPlatform.macOS,
+        webClientId: 'web',
+        androidClientId: 'android',
+        iosClientId: 'ios',
+        macosClientId: 'macos',
+      ),
+      'web',
+    );
+    expect(
+      googleClientIdForPlatform(
+        isWeb: false,
+        platform: TargetPlatform.macOS,
+        webClientId: 'web',
+        androidClientId: 'android',
+        iosClientId: 'ios',
+        macosClientId: '',
+      ),
+      'ios',
+    );
+  });
+
   test('requires the client for the current platform', () {
     expect(configured(isWeb: true, web: 'web'), isTrue);
     expect(configured(isWeb: true, ios: 'ios'), isFalse);
