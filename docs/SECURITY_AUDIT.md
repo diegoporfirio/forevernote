@@ -32,6 +32,7 @@ independent audit has **not** been performed yet.
 | AEAD | Header/hint bound through AAD | Done |
 | Snippet payload | Version, base64 lengths, MAC length, hint length validated | Done |
 | Snippet payload | Wrong password/tampering fails without changing the note | Done |
+| Snippet payload | Decryption inserts the plaintext into the note by design; read-only notes preview it | Done |
 | Plaintext leakage | Snippets excluded from `plainText`, search index, and exports | Done |
 | Local storage | SQLCipher on native; SQLite3MultipleCiphers on web | Done |
 | Web key handling | Key derived in memory, never persisted | Done |

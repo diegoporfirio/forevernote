@@ -23,7 +23,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **In-app media:** open PDFs, images, and text attachments without leaving the app, and embed YouTube videos that play inside the note.
 - **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot.
 - **Note version history** with restore.
-- **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. Encrypted snippets are never indexed or shown without the password.
+- **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. While encrypted, snippets are never indexed or shown without the password; decrypting inserts the original text back into the note.
 - **Note templates** (meeting, journal, idea, checklist), create from a template, and save any note as a template.
 - **Share notes** through the system sheet as text, HTML, or PDF.
 - **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.

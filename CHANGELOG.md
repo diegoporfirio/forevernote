@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-13
+
+### Changed
+
+- Decrypting an encrypted snippet now replaces the block with the original text inside the note (editable notes). Read-only notes keep the preview dialog.
+- The plaintext is indexed and exported only after the user chooses to decrypt it; while encrypted, it stays out of the search index and exports.
+
 ## [0.17.2] - 2026-12-13
 
 ### Fixed
