@@ -53,7 +53,7 @@ lib/
   data/          Drift database, tables, migrations, encrypted bootstrap
   features/      UI and Riverpod controllers grouped by feature
   security/      vault, Argon2id, AES-GCM, recovery key
-  services/      attachments, import/export, backup, Google Drive, sync
+  services/      attachments, import/export, backup, Google Drive, sync, search, OCR
   widgets/       shared widgets
   l10n/          generated localizations and ARB files
 ```
