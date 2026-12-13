@@ -9,6 +9,7 @@ import '../../providers.dart';
 import '../../widgets/dialogs.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
+import 'web_clip_dialog.dart';
 import 'template_picker_dialog.dart';
 import 'notes_providers.dart';
 
@@ -189,6 +190,11 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                     tooltip: context.tr('Novo a partir de modelo'),
                     onPressed: _newFromTemplate,
                     icon: const Icon(Icons.auto_awesome_outlined, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Recortar página da web'),
+                    onPressed: () => showWebClipDialog(context, ref),
+                    icon: const Icon(Icons.link, size: 20),
                   ),
                   IconButton(
                     tooltip: context.tr('Nova nota'),

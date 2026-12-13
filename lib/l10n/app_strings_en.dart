@@ -987,6 +987,36 @@ const Map<String, String> englishStrings = <String, String>{
   'O manifesto de sincronização pertence a outro cofre.':
       'The sync manifest belongs to another vault.',
 
+  'Informe uma URL http ou https válida.': 'Enter a valid http or https URL.',
+
+  'Não foi possível acessar esta página.': 'Could not access this page.',
+
+  'A página respondeu com o status {status}.':
+      'The page responded with status {status}.',
+
+  'A página é muito grande para ser recortada.':
+      'The page is too large to clip.',
+
+  'Não foi possível encontrar conteúdo nesta página.':
+      'Could not find content on this page.',
+
+  'Fonte': 'Source',
+
+  'Página recortada: {title}': 'Page clipped: {title}',
+
+  'Não foi possível recortar a página: {error}':
+      'Could not clip the page: {error}',
+
+  'Recortar página da web': 'Clip web page',
+
+  'A página é baixada agora e convertida em uma nota neste aparelho. O conteúdo original continua no site.': 'The page is downloaded now and converted into a note on this device. The original content stays on the site.',
+
+  'URL da página': 'Page URL',
+
+  'Recortando…': 'Clipping…',
+
+  'Recortar': 'Clip',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
