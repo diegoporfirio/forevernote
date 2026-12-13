@@ -1,4 +1,4 @@
-package br.com.forevernote.forevernote
+package com.forevernote
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 
