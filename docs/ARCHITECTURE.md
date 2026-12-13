@@ -59,7 +59,8 @@ lib/
   `image_search` FTS5 tables and triggers when FTS5 is available. If it is not,
   search falls back to LIKE over notes and extracted text.
 - `PdfTextExtractor` uses PDFium (`pdfrx`) and can OCR scanned pages. OCR is
-  Apple Vision on iOS/macOS, Tesseract on Android, and Tesseract.js on the web.
+  Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows,
+  and Tesseract.js on the web.
 - Extracted text is derived data: it stays inside the encrypted database and is
   recreated after restore. It is not part of the sync snapshot.
 

@@ -17,6 +17,7 @@ import 'reminders/reminder_service.dart';
 import 'search/attachment_text_extractor.dart';
 import 'search/apple_vision_ocr_service.dart';
 import 'search/ocr_service.dart';
+import 'search/windows_ocr_service.dart';
 import 'search/pdf_text_extractor.dart';
 import 'search/search_index_service.dart';
 import 'markdown_service.dart';
@@ -26,6 +27,9 @@ final ocrServiceProvider = Provider<OcrService>((ref) {
       (defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.iOS)) {
     return const AppleVisionOcrService();
+  }
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+    return const WindowsOcrService();
   }
   return const TesseractOcrService();
 });
