@@ -34,7 +34,7 @@ void main() {
     {'insert': '\n'},
   ];
 
-  test('exporta Delta para HTML completo', () {
+  test('exports Delta to a complete HTML document', () {
     final html = service.exportDelta(jsonEncode(delta), title: 'Minha nota');
     expect(html, contains('<!DOCTYPE html>'));
     expect(html, contains('<title>Minha nota</title>'));
@@ -44,7 +44,7 @@ void main() {
     expect(html, contains('https://example.com'));
   });
 
-  test('importa HTML de volta para Delta', () {
+  test('imports HTML back into Delta', () {
     final html = '''
 <html><body>
 <h1>Título</h1>
@@ -58,7 +58,7 @@ void main() {
     expect(deltaJson, contains('item um'));
   });
 
-  test('faz round-trip exportar/importar', () {
+  test('round-trips export and import', () {
     final html = service.exportDelta(jsonEncode(delta), title: 'Teste');
     final imported = service.importHtml(html);
     expect(imported, contains('Título'));
@@ -66,7 +66,7 @@ void main() {
     expect(imported, contains('item um'));
   });
 
-  test('não quebra com Delta inválido', () {
+  test('does not break on invalid Delta', () {
     expect(service.exportDelta('não é json'), isEmpty);
   });
 }

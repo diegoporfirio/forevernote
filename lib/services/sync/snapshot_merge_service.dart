@@ -49,11 +49,11 @@ class SnapshotMergeResult {
   }
 }
 
-/// Mescla um snapshot remoto (v2) no banco local.
+/// Merges a remote snapshot (v2) into the local database.
 ///
-/// A sincronização é feita por snapshot completo: o aparelho baixa o backup
-/// mais recente, mescla com o estado local usando identidades estáveis
-/// (`syncIds`) e depois envia um novo snapshot com o resultado.
+/// Sync is done by full snapshot: the device downloads the most recent backup,
+/// merges it with the local state using stable identities (`syncIds`), and then
+/// uploads a new snapshot with the result.
 class SnapshotMergeService {
   SnapshotMergeService(this._db);
 
@@ -83,12 +83,12 @@ class SnapshotMergeService {
       await _db.ensureAllSyncIds();
       final local = await _LocalState.load(_db);
 
-      // 1. Aplica lápides remotas que ainda vencem o estado local.
+      // 1. Apply remote tombstones that still beat the local state.
       for (final tombstone in remoteData.tombstones) {
         await _applyRemoteTombstone(tombstone, local, result);
       }
 
-      // 2. Mescla cadernos.
+      // 2. Merge notebooks.
       for (final notebook in remoteData.notebooks) {
         final tombstoneAt =
             local.tombstoneAt('notebook', notebook.syncId) ??
@@ -135,7 +135,7 @@ class SnapshotMergeService {
         }
       }
 
-      // 3. Mescla tags. Tags não têm timestamp próprio; o nome local vence.
+      // 3. Merge tags. Tags have no timestamp of their own; the local name wins.
       for (final tag in remoteData.tags) {
         final tombstoneAt = local.tombstoneAt('tag', tag.syncId);
         if (tombstoneAt != null) {
@@ -154,7 +154,7 @@ class SnapshotMergeService {
         }
       }
 
-      // 4. Mescla modelos por nome; modelos locais vencem em caso de nome igual.
+      // 4. Merge templates by name; local templates win when names are equal.
       final localTemplates = await _db.allTemplates();
       final templateNames = localTemplates.map((row) => row.name).toSet();
       for (final row in remote.templates) {
@@ -183,7 +183,7 @@ class SnapshotMergeService {
         templateNames.add(name);
       }
 
-      // 5. Mescla notas.
+      // 5. Merge notes.
       for (final remoteNote in remoteData.notes) {
         final localId = local.noteIdBySyncId[remoteNote.syncId];
         final localNote = localId == null ? null : local.notes[localId];
@@ -216,9 +216,9 @@ class SnapshotMergeService {
           continue;
         }
 
-        // O SQLite guarda timestamps com precisão de segundos. A margem de
-        // 2s evita considerar uma edição local como "já sincronizada" só
-        // porque ela aconteceu no mesmo segundo do último sync.
+        // SQLite stores timestamps with second precision. The 2s margin
+        // prevents treating a local edit as "already synced" just
+        // because it happened in the same second as the last sync.
         final syncFloor = lastSyncAt?.subtract(const Duration(seconds: 2));
         final localChanged =
             syncFloor == null || localNote.updatedAt.isAfter(syncFloor);
@@ -261,8 +261,8 @@ class SnapshotMergeService {
             result.conflicts++;
           }
         } else if (differs) {
-          // Timestamps iguais com conteúdos diferentes: preserva o remoto
-          // como cópia e marca o local como alterado para vencer na próxima.
+          // Equal timestamps with different contents: preserve the remote
+          // as a copy and mark the local one as changed so it wins next time.
           await _insertRemoteNote(
             remoteNote,
             notebookId: notebookId,
@@ -301,8 +301,8 @@ class SnapshotMergeService {
         if (note.updatedAt.isAfter(deletedAt.add(const Duration(seconds: 2)))) {
           return;
         }
-        // Exclusão e edição no mesmo segundo: preserva a edição local como
-        // uma cópia antes de mover a original para a lixeira.
+        // Deletion and edit in the same second: preserve the local edit as
+        // a copy before moving the original to the trash.
         if (!note.updatedAt.isBefore(
           deletedAt.subtract(const Duration(seconds: 2)),
         )) {
@@ -314,9 +314,9 @@ class SnapshotMergeService {
           );
           result.conflicts++;
         }
-        // Não apaga o conteúdo: move para a lixeira local. Assim a exclusão
-        // vinda de outro aparelho não destrói dados que ainda podem ser
-        // restaurados, e o tombstone impede que a nota ressuscite sozinha.
+        // Does not delete the content: moves it to the local trash. Thus a
+        // deletion from another device does not destroy data that can still be
+        // restored, and the tombstone prevents the note from resurrecting on its own.
         await _db.recordNoteVersion(localId);
         await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
             .write(const NotesCompanion(isTrashed: Value(true)));
@@ -464,8 +464,8 @@ class SnapshotMergeService {
     int noteId,
     List<Map<String, dynamic>> attachments,
   ) async {
-    // Anexos são mesclados, nunca apagados: um snapshot remoto incompleto
-    // (ou de uma versão antiga) não pode destruir arquivos locais.
+    // Attachments are merged, never deleted: an incomplete remote snapshot
+    // (or one from an old version) must not destroy local files.
     final existing = await (_db.select(
       _db.attachments,
     )..where((row) => row.noteId.equals(noteId))).get();

@@ -1,4 +1,5 @@
 import '../../data/app_database.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/database_maintenance.dart';
 import '../../security/vault_storage.dart';
 import '../backup/google_drive_service.dart';
@@ -31,8 +32,8 @@ class DeleteAllDataService {
     required bool deleteCloud,
   }) async {
     if (confirmation != confirmationWord) {
-      throw const DeleteAllDataException(
-        'Digite DELETE para confirmar a exclusão.',
+      throw DeleteAllDataException(
+        AppStrings.tr('Digite DELETE para confirmar a exclusão.'),
       );
     }
 

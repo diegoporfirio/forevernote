@@ -7,8 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
 
-/// Tranca o cofre após um período sem atividade e quando o app vai para
-/// segundo plano/minimizado.
+/// Locks the vault after a period of inactivity and when the app goes to
+/// the background/minimized.
 class AutoLockScope extends ConsumerStatefulWidget {
   const AutoLockScope({super.key, required this.child});
 

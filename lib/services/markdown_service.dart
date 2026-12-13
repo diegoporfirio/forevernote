@@ -7,7 +7,7 @@ import 'package:markdown_quill/markdown_quill.dart';
 class MarkdownService {
   const MarkdownService();
 
-  /// Converte o Delta de uma nota em Markdown para exportação.
+  /// Converts a note Delta to Markdown for export.
   String exportDelta(String deltaJson) {
     try {
       final decoded = jsonDecode(deltaJson);
@@ -21,7 +21,7 @@ class MarkdownService {
     }
   }
 
-  /// Converte Markdown importado em Delta pronto para salvar na nota.
+  /// Converts imported Markdown into a Delta ready to be saved in the note.
   String importMarkdown(String markdown) {
     final document = md.Document(
       encodeHtml: false,

@@ -7,20 +7,22 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/enex_importer.dart';
 
 void main() {
-  test('importa nota com tag, imagem inline e anexo', () async {
-    final database = AppDatabase(NativeDatabase.memory());
-    addTearDown(database.close);
+  test(
+    'imports a note with a tag, an inline image, and an attachment',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
 
-    final imageBytes = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-    );
-    final imageHash = md5.convert(imageBytes).toString();
-    final imageBase64 = base64Encode(imageBytes);
-    final pdfBytes = base64Encode(utf8.encode('pdf de teste'));
-    final pdfHash = md5.convert(utf8.encode('pdf de teste')).toString();
+      final imageBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      final imageHash = md5.convert(imageBytes).toString();
+      final imageBase64 = base64Encode(imageBytes);
+      final pdfBytes = base64Encode(utf8.encode('pdf de teste'));
+      final pdfHash = md5.convert(utf8.encode('pdf de teste')).toString();
 
-    final xml =
-        '''
+      final xml =
+          '''
 <?xml version="1.0" encoding="UTF-8"?>
 <en-export>
   <note>
@@ -48,23 +50,24 @@ void main() {
 </en-export>
 ''';
 
-    final result = await EnexImporter(database)
-        .import(xmlContent: xml, notebookName: 'Evernote');
+      final result = await EnexImporter(database)
+          .import(xmlContent: xml, notebookName: 'Evernote');
 
-    expect(result.notesImported, 1);
-    expect(result.attachmentsImported, 1);
+      expect(result.notesImported, 1);
+      expect(result.attachmentsImported, 1);
 
-    final notebooks = await database.allNotebooks();
-    expect(notebooks.any((item) => item.name == 'Evernote'), isTrue);
+      final notebooks = await database.allNotebooks();
+      expect(notebooks.any((item) => item.name == 'Evernote'), isTrue);
 
-    final notes = await database.allNotes();
-    final note = notes.firstWhere((item) => item.title == 'Nota importada');
-    expect(note.content, contains('data:image/png;base64,'));
-    expect(note.createdAt.toUtc().year, 2024);
-    final tags = await database.watchNoteTags(note.id).first;
-    expect(tags.single.name, 'teste');
-    final attachments = await database.allAttachments();
-    expect(attachments.single.name, 'doc.pdf');
-    expect(attachments.single.mimeType, 'application/pdf');
-  });
+      final notes = await database.allNotes();
+      final note = notes.firstWhere((item) => item.title == 'Nota importada');
+      expect(note.content, contains('data:image/png;base64,'));
+      expect(note.createdAt.toUtc().year, 2024);
+      final tags = await database.watchNoteTags(note.id).first;
+      expect(tags.single.name, 'teste');
+      final attachments = await database.allAttachments();
+      expect(attachments.single.name, 'doc.pdf');
+      expect(attachments.single.mimeType, 'application/pdf');
+    },
+  );
 }

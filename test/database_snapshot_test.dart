@@ -6,59 +6,62 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 
 void main() {
-  test('captura e restaura notas, tags, cadernos e anexos', () async {
-    final source = AppDatabase(NativeDatabase.memory());
-    addTearDown(source.close);
+  test(
+    'captures and restores notes, tags, notebooks, and attachments',
+    () async {
+      final source = AppDatabase(NativeDatabase.memory());
+      addTearDown(source.close);
 
-    final notebookId = await source.createNotebook('Projetos');
-    final noteId = await source.createNote(
-      notebookId: notebookId,
-      title: 'Planejamento',
-      content: '[{"insert":"Linha um\\n"},{"insert":"Linha dois\\n"}]',
-    );
-    final tag = await source.ensureTag('trabalho');
-    await source.setNoteTags(noteId, [tag.id]);
-    final bytes = Uint8List.fromList([1, 2, 3, 4, 5]);
-    await source.insertAttachment(
-      AttachmentsCompanion.insert(
-        id: 'anexo-1',
-        noteId: noteId,
-        name: 'arquivo.bin',
-        mimeType: 'application/octet-stream',
-        size: bytes.length,
-        sha256: 'abc',
-        bytes: bytes,
-      ),
-    );
+      final notebookId = await source.createNotebook('Projetos');
+      final noteId = await source.createNote(
+        notebookId: notebookId,
+        title: 'Planejamento',
+        content: '[{"insert":"Linha um\\n"},{"insert":"Linha dois\\n"}]',
+      );
+      final tag = await source.ensureTag('trabalho');
+      await source.setNoteTags(noteId, [tag.id]);
+      final bytes = Uint8List.fromList([1, 2, 3, 4, 5]);
+      await source.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'anexo-1',
+          noteId: noteId,
+          name: 'arquivo.bin',
+          mimeType: 'application/octet-stream',
+          size: bytes.length,
+          sha256: 'abc',
+          bytes: bytes,
+        ),
+      );
 
-    final snapshot = await SnapshotDocument.capture(source);
-    expect(snapshot.notes.length, 2); // bem-vindo + planejamento
-    expect(snapshot.notebooks.length, 2);
+      final snapshot = await SnapshotDocument.capture(source);
+      expect(snapshot.notes.length, 2); // welcome + planning
+      expect(snapshot.notebooks.length, 2);
 
-    final target = AppDatabase(NativeDatabase.memory());
-    addTearDown(target.close);
-    await snapshot.restoreInto(target);
+      final target = AppDatabase(NativeDatabase.memory());
+      addTearDown(target.close);
+      await snapshot.restoreInto(target);
 
-    final notes = await target.allNotes();
-    expect(notes.length, 2);
-    final restored = notes.firstWhere((note) => note.title == 'Planejamento');
-    expect(restored.content, contains('Linha um'));
-    final noteTags = await target.watchNoteTags(restored.id).first;
-    expect(noteTags.single.name, 'trabalho');
-    final attachments = await target.allAttachments();
-    expect(attachments.single.name, 'arquivo.bin');
-    expect(attachments.single.bytes, bytes);
+      final notes = await target.allNotes();
+      expect(notes.length, 2);
+      final restored = notes.firstWhere((note) => note.title == 'Planejamento');
+      expect(restored.content, contains('Linha um'));
+      final noteTags = await target.watchNoteTags(restored.id).first;
+      expect(noteTags.single.name, 'trabalho');
+      final attachments = await target.allAttachments();
+      expect(attachments.single.name, 'arquivo.bin');
+      expect(attachments.single.bytes, bytes);
 
-    final sourceSyncId = (await source.allSyncIds()).firstWhere(
-      (row) => row.entity == 'note' && row.localId == noteId,
-    );
-    final targetSyncId = (await target.allSyncIds()).firstWhere(
-      (row) => row.entity == 'note' && row.localId == restored.id,
-    );
-    expect(targetSyncId.syncId, sourceSyncId.syncId);
-  });
+      final sourceSyncId = (await source.allSyncIds()).firstWhere(
+        (row) => row.entity == 'note' && row.localId == noteId,
+      );
+      final targetSyncId = (await target.allSyncIds()).firstWhere(
+        (row) => row.entity == 'note' && row.localId == restored.id,
+      );
+      expect(targetSyncId.syncId, sourceSyncId.syncId);
+    },
+  );
 
-  test('restaura snapshot v1 antigo e gera identidades novas', () async {
+  test('restores an old v1 snapshot and generates new identities', () async {
     final target = AppDatabase(NativeDatabase.memory());
     addTearDown(target.close);
 
@@ -98,7 +101,7 @@ void main() {
     expect(await target.allSyncIds(), isNotEmpty);
   });
 
-  test('captura apenas o delta de mudanças desde o último sync', () async {
+  test('captures only the change delta since the last sync', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
 

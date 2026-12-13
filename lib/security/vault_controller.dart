@@ -104,8 +104,8 @@ class VaultController extends Notifier<VaultState> {
     }
   }
 
-  /// Cria o cofre em memória, mas só o adota depois que o usuário confirma
-  /// que guardou a chave de recuperação.
+  /// Creates the vault in memory, but only adopts it after the user confirms
+  /// that they saved the recovery key.
   Future<VaultCreation> createVault({required String password}) async {
     if (password.trim().length < 8) {
       throw _unlockError('Use uma senha com pelo menos 8 caracteres.');

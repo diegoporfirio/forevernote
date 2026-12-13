@@ -11,18 +11,18 @@ class GoogleAuthException implements Exception {
   String toString() => message;
 }
 
-/// Contrato comum entre o login nativo (Android/iOS/macOS/web) e o fluxo
-/// loopback usado no Windows.
+/// Common contract between native login (Android/iOS/macOS/web) and the
+/// loopback flow used on Windows.
 abstract class GoogleAuthService {
   bool get isConfigured;
 
-  /// No web o login precisa ser feito pelo botão oficial do Google Identity
-  /// Services, não por um botão comum.
+  /// On the web, login must be done with the official Google Identity
+  /// Services button, not a regular button.
   bool get requiresWebButton;
 
   String? get accountEmail;
 
-  /// Verifica se existe uma sessão salva sem abrir interface de login.
+  /// Checks whether a saved session exists without opening a login UI.
   Future<bool> hasSavedSession();
 
   Future<void> restoreSession();

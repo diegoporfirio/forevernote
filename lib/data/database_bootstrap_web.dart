@@ -9,20 +9,20 @@ import 'database_key_store.dart';
 
 const String _legacyDatabaseName = 'forevernote';
 
-/// Banco criado pela migração de um banco antigo em texto claro.
+/// Database created by migrating an old plaintext database.
 ///
-/// Fica com um nome separado para que o banco original só seja apagado depois
-/// que a cópia cifrada estiver restaurada e verificada.
+/// It has a separate name so the original database is only deleted after
+/// the encrypted copy has been restored and verified.
 const String _migratedDatabaseName = 'forevernote.encrypted';
 
-// O drift usa /database dentro do file system virtual.
+// Drift uses /database inside the virtual file system.
 const String _databasePath = '/database';
 
-/// Abre o banco local no web com SQLite3MultipleCiphers.
+/// Opens the local database on the web with SQLite3MultipleCiphers.
 ///
-/// A chave é derivada da chave mestra do cofre e só existe em memória: o banco
-/// só é aberto depois que o usuário desbloqueia o cofre (ou restaura um
-/// backup). Não há fallback para texto claro.
+/// The key is derived from the vault master key and only exists in memory: the
+/// database is only opened after the user unlocks the vault (or restores a
+/// backup). There is no plaintext fallback.
 Future<AppDatabase> openAppDatabase() async {
   return AppDatabase(
     LazyDatabase(() async {
@@ -39,13 +39,13 @@ Future<AppDatabase> openAppDatabase() async {
           _migratedDatabaseName,
           keys,
         );
-        // Limpeza de uma migração anterior que não conseguiu apagar o banco
-        // em texto claro. Só acontece depois que a cópia cifrada abriu.
+        // Cleanup of a previous migration that failed to delete the plaintext
+        // database. Only happens after the encrypted copy has opened.
         if (databases.contains(_legacyDatabaseName)) {
           try {
             await IndexedDbFileSystem.deleteDatabase(_legacyDatabaseName);
           } catch (_) {
-            // Melhor esforço; o banco cifrado já está em uso.
+            // Best effort; the encrypted database is already in use.
           }
         }
         return executor;
@@ -96,8 +96,8 @@ Future<QueryExecutor> _openEncrypted(
         await _rekey(raw, keys.rekeyTo!);
       }
       if (keys.rekeyTo != null) {
-        // Rekey concluído (ou o banco já estava na chave derivada): a chave
-        // antiga não é mais necessária.
+        // Rekey complete (or the database was already using the derived key):
+        // the old key is no longer needed.
         await const DatabaseKeyStore().deleteStoredKey();
       }
       return WasmDatabase.opened(raw);
@@ -143,10 +143,11 @@ Future<void> _rekey(CommonDatabase raw, String newKey) async {
   raw.select('SELECT count(*) FROM sqlite_master');
 }
 
-/// Migra um banco antigo em texto claro para um banco cifrado separado.
+/// Migrates an old plaintext database to a separate encrypted database.
 ///
-/// O banco original só é apagado depois que a cópia cifrada foi criada,
-/// restaurada e verificada. Se algo falhar, o texto claro continua intacto.
+/// The original database is only deleted after the encrypted copy has been
+/// created, restored, and verified. If anything fails, the plaintext stays
+/// intact.
 Future<QueryExecutor> _migratePlaintext(
   WasmSqlite3 sqlite3,
   IndexedDbFileSystem plaintextFileSystem,
@@ -182,7 +183,7 @@ Future<QueryExecutor> _migratePlaintext(
     );
   }
 
-  // A cópia cifrada está pronta; apaga o texto claro (melhor esforço).
+  // The encrypted copy is ready; deletes the plaintext (best effort).
   await IndexedDbFileSystem.deleteDatabase(_legacyDatabaseName);
   return WasmDatabase.opened(raw);
 }

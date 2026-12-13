@@ -34,9 +34,7 @@ Future<void> _pumpScreen(
 }
 
 void main() {
-  testWidgets('telas de backup, importação e configurações renderizam', (
-    tester,
-  ) async {
+  testWidgets('backup, import, and settings screens render', (tester) async {
     final database = AppDatabase(NativeDatabase.memory());
 
     await _pumpScreen(tester, const BackupScreen(), database: database);

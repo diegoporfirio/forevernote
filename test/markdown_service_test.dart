@@ -4,7 +4,7 @@ import 'package:forevernote/services/markdown_service.dart';
 void main() {
   const service = MarkdownService();
 
-  test('importa Markdown para Delta e exporta de volta', () {
+  test('imports Markdown to Delta and exports it back', () {
     const markdown = '''
 # Título
 

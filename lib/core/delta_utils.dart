@@ -2,7 +2,7 @@ import 'dart:convert';
 
 const String emptyDeltaJson = '[{"insert":"\\n"}]';
 
-/// Extrai texto simples de um Delta do Quill, suficiente para busca e prévia.
+/// Extracts plain text from a Quill Delta, enough for search and preview.
 String plainTextFromDeltaJson(String content) {
   try {
     final decoded = jsonDecode(content);
@@ -21,7 +21,7 @@ String plainTextFromDeltaJson(String content) {
   }
 }
 
-/// Valida se o texto é um Delta serializado em JSON.
+/// Validates whether the text is a Delta serialized as JSON.
 bool isValidDeltaJson(String content) {
   try {
     final decoded = jsonDecode(content);

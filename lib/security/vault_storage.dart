@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'vault_models.dart';
 
-/// Persistência local dos metadados do cofre e da chave em cache.
+/// Local persistence of vault metadata and the cached key.
 class VaultStorage {
   VaultStorage({
     FlutterSecureStorage? storage,
@@ -47,8 +47,8 @@ class VaultStorage {
       await _storage.write(key: _metadataKey, value: encoded);
       await _removeFallbackMetadata();
     } catch (_) {
-      // Em builds macOS sem assinatura/keychain, os metadados públicos
-      // (chaves já embrulhadas) ficam em SharedPreferences.
+      // On unsigned macOS builds without keychain, public metadata
+      // (already wrapped keys) is stored in SharedPreferences.
       final preferences = await SharedPreferences.getInstance();
       await preferences.setString(_metadataFallbackKey, encoded);
     }
@@ -58,7 +58,7 @@ class VaultStorage {
     try {
       await _storage.delete(key: _metadataKey);
     } catch (_) {
-      // Ignora: o fallback será limpo abaixo.
+      // Ignore: the fallback will be cleared below.
     }
     await _removeFallbackMetadata();
   }
@@ -91,7 +91,7 @@ class VaultStorage {
     try {
       await _storage.delete(key: _cachedMasterKey);
     } catch (_) {
-      // Sem armazenamento seguro disponível, não há o que limpar.
+      // No secure storage available, so there is nothing to clear.
     }
   }
 

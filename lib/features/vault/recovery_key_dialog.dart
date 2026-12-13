@@ -9,7 +9,7 @@ import '../../core/app_theme.dart';
 import '../../l10n/app_strings.dart';
 import '../../widgets/dialogs.dart';
 
-/// Mostra a chave de recuperação uma única vez e exige confirmação.
+/// Shows the recovery key a single time and requires confirmation.
 Future<bool> showRecoveryKeyDialog(
   BuildContext context, {
   required String recoveryKey,

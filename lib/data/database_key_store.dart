@@ -5,12 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Guarda a chave de criptografia do banco local.
+/// Stores the local database encryption key.
 ///
-/// Em plataformas com armazenamento seguro disponível, a chave fica no
-/// Keychain/Keystore/DPAPI. Em builds macOS sem assinatura, o Keychain nega
-/// acesso e a chave cai para SharedPreferences; o banco continua cifrado, mas
-/// essa proteção é mais fraca e deve ser evitada em distribuição.
+/// On platforms with secure storage available, the key lives in
+/// Keychain/Keystore/DPAPI. On unsigned macOS builds, the Keychain denies
+/// access and the key falls back to SharedPreferences; the database stays
+/// encrypted, but that protection is weaker and should be avoided in
+/// distribution.
 class DatabaseKeyStore {
   const DatabaseKeyStore();
 
@@ -27,10 +28,10 @@ class DatabaseKeyStore {
     return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
   }
 
-  /// Lê uma chave já existente sem criar outra.
+  /// Reads an existing key without creating another.
   ///
-  /// Usado apenas para migrar bancos do web que ainda usam a chave aleatória
-  /// antiga. Instalações novas não guardam nenhuma chave.
+  /// Used only to migrate web databases that still use the old random
+  /// key. New installations do not store any key.
   Future<String?> readStoredEncoded() async {
     try {
       final secure = await const FlutterSecureStorage().read(key: _secureKey);
@@ -38,7 +39,7 @@ class DatabaseKeyStore {
         return secure;
       }
     } catch (_) {
-      // Sem armazenamento seguro: tenta o fallback.
+      // No secure storage: try the fallback.
     }
     final preferences = await SharedPreferences.getInstance();
     final fallback = preferences.getString(_fallbackKey);
@@ -48,12 +49,12 @@ class DatabaseKeyStore {
     return fallback;
   }
 
-  /// Remove a chave persistida (usado depois de recifrar o banco do web).
+  /// Removes the persisted key (used after re-encrypting the web database).
   Future<void> deleteStoredKey() async {
     try {
       await const FlutterSecureStorage().delete(key: _secureKey);
     } catch (_) {
-      // Ignora.
+      // Ignore.
     }
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_fallbackKey);
@@ -98,15 +99,15 @@ class DatabaseKeyStore {
       return encoded;
     }
 
-    // Se a chave veio do fallback, tenta copiá-la para o armazenamento seguro
-    // para que uma build assinada futura continue abrindo o mesmo banco.
+    // If the key came from the fallback, try to copy it to secure storage
+    // so a future signed build keeps opening the same database.
     try {
       final secureValue = await secure.read(key: _secureKey);
       if (secureValue == null || secureValue.isEmpty) {
         await secure.write(key: _secureKey, value: encoded);
       }
     } catch (_) {
-      // Mantém o fallback.
+      // Keep the fallback.
     }
     return encoded;
   }

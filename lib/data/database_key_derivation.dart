@@ -3,11 +3,11 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
-/// Deriva a chave do banco local no web a partir da chave mestra do cofre.
+/// Derives the local database key on the web from the vault master key.
 ///
-/// A chave nunca é persistida: ela só existe em memória depois que o cofre é
-/// desbloqueado. Sem a senha (ou a chave de recuperação), o banco cifrado no
-/// navegador não pode ser aberto.
+/// The key is never persisted: it only exists in memory after the vault is
+/// unlocked. Without the password (or the recovery key), the encrypted database
+/// in the browser cannot be opened.
 Future<String> deriveWebDatabaseKey(Uint8List masterKey) async {
   final hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
   final derived = await hkdf.deriveKey(
@@ -18,8 +18,8 @@ Future<String> deriveWebDatabaseKey(Uint8List masterKey) async {
   return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 }
 
-/// Converte a chave antiga do web (base64) para o formato hexadecimal usado
-/// pelo SQLite. Retorna `null` se o valor não representar 32 bytes.
+/// Converts the old web key (base64) to the hexadecimal format used
+/// by SQLite. Returns `null` if the value does not represent 32 bytes.
 String? legacyWebKeyHex(String? encoded) {
   if (encoded == null || encoded.isEmpty) {
     return null;

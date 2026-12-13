@@ -30,7 +30,7 @@ class _FakeGateway implements ShareGateway {
 }
 
 void main() {
-  test('monta o texto com título e corpo', () async {
+  test('builds the text with title and body', () async {
     final gateway = _FakeGateway();
     final service = ShareService(gateway);
 
@@ -44,7 +44,7 @@ void main() {
     expect(gateway.text, 'Minha nota\n\nConteúdo compartilhado');
   });
 
-  test('compartilha apenas o corpo quando não há título', () async {
+  test('shares only the body when there is no title', () async {
     final gateway = _FakeGateway();
     final service = ShareService(gateway);
     await service.shareNote(title: '  ', body: 'Somente corpo');
@@ -52,7 +52,7 @@ void main() {
     expect(gateway.text, 'Somente corpo');
   });
 
-  test('rejeita nota vazia', () async {
+  test('rejects an empty note', () async {
     final service = ShareService(_FakeGateway());
     await expectLater(
       service.shareNote(title: '  ', body: ''),
@@ -60,7 +60,7 @@ void main() {
     );
   });
 
-  test('compartilha arquivo com nome, bytes e mime', () async {
+  test('shares a file with name, bytes, and mime type', () async {
     final gateway = _FakeGateway();
     final service = ShareService(gateway);
     final bytes = Uint8List.fromList([1, 2, 3]);

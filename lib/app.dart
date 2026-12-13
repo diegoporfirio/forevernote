@@ -7,7 +7,6 @@ import 'core/app_config.dart';
 import 'core/app_theme.dart';
 import 'l10n/app_strings.dart';
 import 'features/backup/auto_sync_scope.dart';
-import 'features/reminders/reminder_scope.dart';
 import 'features/vault/auto_lock_scope.dart';
 import 'providers.dart';
 import 'router.dart';
@@ -51,13 +50,11 @@ class ForeverNoteApp extends ConsumerWidget {
             maxScaleFactor: 1.35,
           ),
         );
-        return ReminderScope(
-          child: AutoSyncScope(
-            child: AutoLockScope(
-              child: MediaQuery(
-                data: clamped,
-                child: child ?? const SizedBox.shrink(),
-              ),
+        return AutoSyncScope(
+          child: AutoLockScope(
+            child: MediaQuery(
+              data: clamped,
+              child: child ?? const SizedBox.shrink(),
             ),
           ),
         );

@@ -8,7 +8,7 @@ import 'package:forevernote/services/backup/snapshot_file.dart';
 void main() {
   final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
 
-  test('sela, lê metadados e restaura snapshot', () async {
+  test('seals, reads metadata, and restores a snapshot', () async {
     final creation = await crypto.createVault(password: 'senha-do-teste');
     final document = SnapshotDocument(
       schemaVersion: SnapshotDocument.currentSchemaVersion,

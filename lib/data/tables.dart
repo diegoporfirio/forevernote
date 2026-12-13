@@ -65,8 +65,8 @@ class Settings extends Table {
   Set<Column<Object>> get primaryKey => {key};
 }
 
-/// Mapeia IDs locais (inteiros, específicos de cada banco) para identificadores
-/// estáveis usados na sincronização entre aparelhos.
+/// Maps local IDs (integers, specific to each database) to stable
+/// identifiers used in sync between devices.
 class SyncIds extends Table {
   TextColumn get entity => text()();
   IntColumn get localId => integer()();
@@ -76,8 +76,8 @@ class SyncIds extends Table {
   Set<Column<Object>> get primaryKey => {entity, localId};
 }
 
-/// Lápides de entidades excluídas permanentemente, para que a exclusão se
-/// propague na sincronização em vez de a nota ser ressuscitada.
+/// Tombstones of permanently deleted entities, so the deletion
+/// propagates during sync instead of the note being resurrected.
 class SyncTombstones extends Table {
   TextColumn get entity => text()();
   TextColumn get syncId => text()();
@@ -87,7 +87,7 @@ class SyncTombstones extends Table {
   Set<Column<Object>> get primaryKey => {entity, syncId};
 }
 
-/// Modelos de nota reutilizáveis (reunião, diário, ideia etc.).
+/// Reusable note templates (meeting, journal, idea, etc.).
 class NoteTemplates extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text().withLength(min: 1, max: 80)();
@@ -97,7 +97,7 @@ class NoteTemplates extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
-/// Histórico local de versões de uma nota, preservado antes de cada alteração.
+/// Local version history of a note, preserved before each change.
 class NoteVersions extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get noteId =>
@@ -108,10 +108,10 @@ class NoteVersions extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
-/// Pontos de recuperação locais criados antes de sincronizações e restaurações.
+/// Local recovery points created before syncs and restorations.
 ///
-/// Guardam um snapshot completo compactado dentro do próprio banco cifrado,
-/// para desfazer uma mesclagem inesperada sem depender da nuvem.
+/// They hold a full compressed snapshot inside the encrypted database
+/// itself, to undo an unexpected merge without relying on the cloud.
 class RecoveryPoints extends Table {
   IntColumn get id => integer().autoIncrement()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();

@@ -30,7 +30,7 @@ class PdfService {
     return pw.ThemeData.withFont(base: base, bold: bold, italic: italic);
   }
 
-  /// Gera um PDF a partir do Delta de uma nota.
+  /// Generates a PDF from a note's Delta.
   Future<Uint8List> exportDelta(String deltaJson, {String? title}) async {
     final decoded = jsonDecode(deltaJson);
     if (decoded is! List) {

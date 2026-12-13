@@ -11,13 +11,13 @@ import 'package:uuid/uuid.dart';
 import 'recovery_key.dart';
 import 'vault_models.dart';
 
-/// Criptografia do cofre.
+/// Vault encryption.
 ///
-/// Hierarquia:
-/// - chave mestra (MK) aleatória de 256 bits;
-/// - MK embrulhada por uma chave derivada da senha (Argon2id) e por uma chave
-///   derivada da chave de recuperação;
-/// - backups são selados com AES-256-GCM usando a MK.
+/// Hierarchy:
+/// - random 256-bit master key (MK);
+/// - MK wrapped by a key derived from the password (Argon2id) and by a key
+///   derived from the recovery key;
+/// - backups are sealed with AES-256-GCM using the MK.
 VaultUnlockException _cryptoError(String message) =>
     VaultUnlockException(AppStrings.tr(message));
 

@@ -1,0 +1,132 @@
+# Architecture
+
+ForeverNote follows the [Flutter architecture recommendations](https://docs.flutter.dev/app-architecture):
+a feature-first UI layer, a data layer built around repositories and services,
+and an optional domain layer for rules that do not belong to either.
+
+The codebase is intentionally pragmatic: small features keep their rules in
+Riverpod controllers, while complex rules (sync merge, encryption, import,
+export, reminders) live in dedicated services with unit tests.
+
+## Layers
+
+```
+lib/
+  core/          Cross-cutting configuration, theme, formatting, platform helpers
+  data/          Drift database, tables, migrations, encrypted bootstrap
+  features/      UI and Riverpod controllers grouped by feature
+  l10n/          Localization layer and English translations
+  security/      Vault, Argon2id, AES-GCM, recovery keys
+  services/      Repositories and integrations (Drive, sync, import/export, reminders)
+  widgets/       Shared presentation widgets
+```
+
+### UI layer (`features/`)
+
+- One folder per feature: `backup`, `import`, `notes`, `reminders`, `settings`,
+  `shell`, `vault`.
+- Widgets are `ConsumerWidget`/`ConsumerStatefulWidget` when they need state.
+- Riverpod providers are the view models. They expose immutable state and
+  methods; widgets do not call the database or network directly unless the
+  action is a one-off (for example opening a file picker).
+- Navigation uses `go_router`. The `VaultGate` decides between onboarding,
+  unlock, and the app content.
+
+### Data layer (`data/` and `services/`)
+
+- Drift owns the schema and migrations. `AppDatabase` exposes typed queries and
+  streams.
+- Platform-specific database bootstrap is selected with conditional imports:
+  - `database_bootstrap_io.dart` uses SQLCipher.
+  - `database_bootstrap_web.dart` uses SQLite3MultipleCiphers and a key derived
+    from the vault master key.
+- Services encapsulate integrations and algorithms:
+  - `services/backup` — `.fnec` sealing, Google Drive, snapshots.
+  - `services/sync` — merge algorithm, sync manifest, rollback policy.
+  - `services/reminders` — reminder scheduling behind an interface.
+  - `services/*_service.dart` — import, export, sharing, web clipper.
+- Services receive dependencies through constructors, which keeps them testable
+  with fakes and in-memory databases.
+
+### Domain layer
+
+There is no separate domain entity layer yet. Drift models are used directly in
+the UI, and algorithms that need domain rules are isolated in services. If a
+feature grows business rules that are independent of storage and UI, add a
+`domain/` folder inside that feature and keep it framework-free.
+
+### Security layer (`security/`)
+
+- `VaultCrypto` derives the key-encryption key with Argon2id, wraps the master
+  key with AES-256-GCM, and opens sealed payloads.
+- `VaultController` owns the in-memory session. It never persists the master key
+  in plaintext.
+- `DatabaseKeyGate` delivers the database key after unlock. On the web the key
+  is derived from the master key and never stored.
+
+## Data flow
+
+```
+Widget -> Riverpod controller/provider -> AppDatabase -> Drift/SQLite
+                                  \-> Service -> Google Drive / platform API
+```
+
+- Reads use Drift streams so every screen updates after a write.
+- Writes go through `AppDatabase` methods that keep `syncIds`, timestamps,
+  tombstones, and note versions consistent.
+- Sync and backup operate on a `SnapshotDocument`, which is sealed before it
+  leaves the device.
+
+## Error handling
+
+- Services throw typed exceptions (`DriveException`, `VaultUnlockException`,
+  `SyncIntegrityException`, `WebClipException`, and so on).
+- The UI catches them and shows a localized message.
+- Sync, restore, and delete operations fail closed: data is not deleted or
+  replaced when the remote step fails.
+
+## Localization
+
+- `lib/l10n/app_strings.dart` provides `context.tr('Portuguese source')` and a
+  global `AppStrings.tr` for services.
+- English translations live in `lib/l10n/app_strings_en.dart`.
+- The device locale selects English or Brazilian Portuguese; the user can
+  override it in Settings. English is the fallback.
+- Never hardcode user-facing text in a widget. Add the Portuguese source string
+  and its English translation.
+
+## Testing
+
+- `test/` contains unit and widget tests. Use `NativeDatabase.memory()` and a
+  test namespace (`VaultStorage(namespace: 'forevernote.test...')`).
+- External integrations are faked: Google Drive through an HTTP mock, reminders
+  through `ReminderScheduler`, notifications through the scheduler interface.
+- Data-safety changes must include tests for the failure path (cloud failure,
+  interrupted migration, rollback, corrupted snapshot, and so on).
+- `integration_test/app_test.dart` covers the vault creation and first-note flow
+  on macOS.
+
+## Platform-specific code
+
+Use conditional imports instead of `Platform.is...` checks when a whole
+implementation differs:
+
+```dart
+export 'implementation_stub.dart'
+    if (dart.library.io) 'implementation_io.dart'
+    if (dart.library.js_interop) 'implementation_web.dart';
+```
+
+This keeps the web build free of `dart:io` and the native build free of browser
+APIs. `lib/data/database_bootstrap.dart` and `database_maintenance.dart` are the
+main examples.
+
+## Adding a feature
+
+1. Create `feature/<name>` from `dev`.
+2. Add the data model or service and its unit tests.
+3. Add the UI in `lib/features/<name>` and localize every string.
+4. Add widget or integration coverage when the flow is user-visible.
+5. Run `dart format`, `flutter analyze`, and `flutter test`.
+6. Commit with a Conventional Commit message in English and open a PR against
+   `dev`.

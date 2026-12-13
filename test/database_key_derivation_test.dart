@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/database_key_derivation.dart';
 
 void main() {
-  test('deriva a mesma chave para a mesma chave mestra', () async {
+  test('derives the same key for the same master key', () async {
     final master = Uint8List.fromList(List<int>.generate(32, (index) => index));
     final first = await deriveWebDatabaseKey(master);
     final second = await deriveWebDatabaseKey(master);
@@ -15,7 +15,7 @@ void main() {
     expect(first, matches(RegExp(r'^[0-9a-f]{64}$')));
   });
 
-  test('converte a chave antiga em base64 para hexadecimal', () {
+  test('converts the old base64 key to hexadecimal', () {
     final bytes = List<int>.generate(32, (index) => index);
     final encoded = base64Encode(bytes);
     final hex = legacyWebKeyHex(encoded);
@@ -26,7 +26,7 @@ void main() {
     expect(legacyWebKeyHex(null), isNull);
   });
 
-  test('chaves mestras diferentes geram chaves de banco diferentes', () async {
+  test('different master keys produce different database keys', () async {
     final first = await deriveWebDatabaseKey(
       Uint8List.fromList(List<int>.filled(32, 1)),
     );

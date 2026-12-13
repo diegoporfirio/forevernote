@@ -35,7 +35,7 @@ void main() {
     return XFile(file.path);
   }
 
-  test('adiciona arquivo e bytes com hash e metadados', () async {
+  test('adds a file and bytes with hash and metadata', () async {
     final file = tempFile('documento.pdf', [1, 2, 3, 4]);
     final attachment = await service.addFile(noteId: noteId, file: file);
     expect(attachment, isNotNull);
@@ -56,13 +56,16 @@ void main() {
     expect((await database.watchAttachments(noteId).first).length, 2);
   });
 
-  test('infere mime pelo nome quando o XFile não informa', () async {
-    final file = tempFile('imagem.png', [1, 2, 3]);
-    final attachment = await service.addFile(noteId: noteId, file: file);
-    expect(attachment?.mimeType, 'image/png');
-  });
+  test(
+    'infers the mime type from the name when the XFile does not provide one',
+    () async {
+      final file = tempFile('imagem.png', [1, 2, 3]);
+      final attachment = await service.addFile(noteId: noteId, file: file);
+      expect(attachment?.mimeType, 'image/png');
+    },
+  );
 
-  test('converte PNG pequeno em data URI', () async {
+  test('converts a small PNG into a data URI', () async {
     final pngBytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     );
@@ -77,7 +80,7 @@ void main() {
     expect(img.decodeImage(decoded), isNotNull);
   });
 
-  test('redimensiona foto grande antes de embutir', () async {
+  test('resizes a large photo before embedding it', () async {
     final random = Random(42);
     final image = img.Image(width: 2000, height: 1000);
     for (var y = 0; y < image.height; y++) {
@@ -106,7 +109,7 @@ void main() {
     expect(max(embedded!.width, embedded.height), lessThanOrEqualTo(1600));
   });
 
-  test('rejeita arquivo que não é imagem no fluxo de imagem', () async {
+  test('rejects a non-image file in the image flow', () async {
     final file = XFile.fromData(
       Uint8List.fromList(utf8.encode('texto')),
       name: 'arquivo.txt',

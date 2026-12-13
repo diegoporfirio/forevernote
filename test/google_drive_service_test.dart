@@ -246,52 +246,55 @@ class _FakeDriveServer {
 }
 
 void main() {
-  test('cria pastas, envia, lista, baixa e apaga backups', () async {
-    final server = _FakeDriveServer();
-    final auth = _FakeAuth(server.client);
-    final service = GoogleDriveService(auth);
-    final sealed = await _sealedBackup();
+  test(
+    'creates folders, uploads, lists, downloads, and deletes backups',
+    () async {
+      final server = _FakeDriveServer();
+      final auth = _FakeAuth(server.client);
+      final service = GoogleDriveService(auth);
+      final sealed = await _sealedBackup();
 
-    expect(await service.listSnapshots(), isEmpty);
-    expect(
-      server.files.where((file) => file.name == 'ForeverNote'),
-      hasLength(1),
-    );
-    expect(
-      server.files.where((file) => file.name == 'snapshots'),
-      hasLength(1),
-    );
+      expect(await service.listSnapshots(), isEmpty);
+      expect(
+        server.files.where((file) => file.name == 'ForeverNote'),
+        hasLength(1),
+      );
+      expect(
+        server.files.where((file) => file.name == 'snapshots'),
+        hasLength(1),
+      );
 
-    final uploaded = await service.uploadSnapshot(
-      fileName: 'backup.fnec',
-      bytes: sealed,
-    );
-    expect(uploaded.name, 'backup.fnec');
-    final listed = await service.listSnapshots();
-    expect(listed.single.name, 'backup.fnec');
-    expect(listed.single.size, sealed.length);
+      final uploaded = await service.uploadSnapshot(
+        fileName: 'backup.fnec',
+        bytes: sealed,
+      );
+      expect(uploaded.name, 'backup.fnec');
+      final listed = await service.listSnapshots();
+      expect(listed.single.name, 'backup.fnec');
+      expect(listed.single.size, sealed.length);
 
-    final downloaded = await service.downloadSnapshot(
-      uploaded.id,
-      expectedSize: sealed.length,
-    );
-    expect(downloaded, sealed);
+      final downloaded = await service.downloadSnapshot(
+        uploaded.id,
+        expectedSize: sealed.length,
+      );
+      expect(downloaded, sealed);
 
-    await service.deleteSnapshot(uploaded.id);
-    expect(await service.listSnapshots(), isEmpty);
+      await service.deleteSnapshot(uploaded.id);
+      expect(await service.listSnapshots(), isEmpty);
 
-    final delta = await service.uploadDelta(
-      fileName: 'device_1.fnec',
-      bytes: sealed,
-    );
-    final deltas = await service.listDeltas();
-    expect(deltas.single.name, 'device_1.fnec');
-    expect(await service.downloadDelta(delta.id), sealed);
-    await service.deleteDelta(delta.id);
-    expect(await service.listDeltas(), isEmpty);
-  });
+      final delta = await service.uploadDelta(
+        fileName: 'device_1.fnec',
+        bytes: sealed,
+      );
+      final deltas = await service.listDeltas();
+      expect(deltas.single.name, 'device_1.fnec');
+      expect(await service.downloadDelta(delta.id), sealed);
+      await service.deleteDelta(delta.id);
+      expect(await service.listDeltas(), isEmpty);
+    },
+  );
 
-  test('recusa upload de conteúdo em texto claro', () async {
+  test('rejects uploading plaintext content', () async {
     final server = _FakeDriveServer();
     final service = GoogleDriveService(_FakeAuth(server.client));
 
@@ -305,7 +308,7 @@ void main() {
     expect(server.files.where((file) => file.name == 'backup.fnec'), isEmpty);
   });
 
-  test('apaga a pasta do ForeverNote e todo o conteúdo da nuvem', () async {
+  test('deletes the ForeverNote folder and all cloud content', () async {
     final server = _FakeDriveServer();
     final service = GoogleDriveService(_FakeAuth(server.client));
     final sealed = await _sealedBackup();
@@ -334,7 +337,7 @@ void main() {
     expect(await service.listDeltas(), isEmpty);
   });
 
-  test('envia e atualiza vault.json sem duplicar', () async {
+  test('uploads and updates vault.json without duplicating it', () async {
     final server = _FakeDriveServer();
     final service = GoogleDriveService(_FakeAuth(server.client));
     final creation = await VaultCrypto(
@@ -359,7 +362,7 @@ void main() {
     );
   });
 
-  test('desconecta a conta', () async {
+  test('disconnects the account', () async {
     final server = _FakeDriveServer();
     final auth = _FakeAuth(server.client);
     final service = GoogleDriveService(auth);

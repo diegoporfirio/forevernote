@@ -7,8 +7,8 @@ import '../../core/delta_utils.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 
-/// Representa um retrato completo do banco local, pronto para ser compactado
-/// e criptografado.
+/// Represents a complete snapshot of the local database, ready to be compressed
+/// and encrypted.
 class SnapshotDocument {
   const SnapshotDocument({
     required this.schemaVersion,
@@ -262,10 +262,10 @@ class SnapshotDocument {
     );
   }
 
-  /// Captura apenas o que mudou desde [since], para sincronização incremental.
+  /// Captures only what changed since [since], for incremental sync.
   ///
-  /// O documento resultante é um snapshot parcial: pode ser mesclado pelo
-  /// [SnapshotMergeService] sem apagar o que não está nele.
+  /// The resulting document is a partial snapshot: it can be merged by
+  /// [SnapshotMergeService] without deleting what is not in it.
   static Future<SnapshotDocument?> captureDelta(
     AppDatabase database, {
     DateTime? since,
@@ -595,7 +595,7 @@ class SnapshotDocument {
   }
 }
 
-/// Compressão do snapshot antes da criptografia.
+/// Snapshot compression before encryption.
 Uint8List encodeSnapshotJson(SnapshotDocument document) {
   return Uint8List.fromList(utf8.encode(jsonEncode(document.toJson())));
 }

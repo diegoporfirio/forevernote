@@ -3,11 +3,11 @@ import 'package:web/web.dart' as web;
 
 import 'database_key_store.dart';
 
-/// Apaga o banco local do navegador e recarrega a página.
+/// Deletes the browser's local database and reloads the page.
 ///
-/// Usado apenas na tela de erro, quando o banco existe mas não pode ser aberto
-/// (por exemplo, um cofre diferente). Os backups no Google Drive não são
-/// afetados.
+/// Used only on the error screen, when the database exists but cannot be opened
+/// (for example, a different vault). Backups on Google Drive are not
+/// affected.
 Future<void> resetLocalDatabaseAndReload() async {
   await IndexedDbFileSystem.deleteDatabase('forevernote');
   await IndexedDbFileSystem.deleteDatabase('forevernote.encrypted');

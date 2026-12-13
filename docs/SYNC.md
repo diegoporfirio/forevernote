@@ -1,72 +1,125 @@
-# Sincronização entre aparelhos (v2 — incremental)
+# Device synchronization (v3 — incremental with integrity checks)
 
-A sincronização usa o Google Drive como transporte e o mesmo formato `.fnec` do backup, mas agora envia **deltas**: cada aparelho publica apenas o que mudou desde o último sync. O botão **Sincronizar agora** continua disponível e, por padrão, o app também sincroniza ao abrir/retomar quando o Drive já está conectado.
+Sync uses Google Drive as transport and the same `.fnec` format as backups, but
+each device publishes only what changed since its last sync. The app syncs when
+it opens or resumes, periodically while open, and shortly after local changes.
 
-## Fluxo
+## Flow
 
-1. Se o aparelho nunca sincronizou, baixa o snapshot completo mais recente de `ForeverNote/snapshots` para se alinhar ao cofre.
-2. Lista os deltas em `ForeverNote/deltas`, ignora os próprios e os já aplicados, baixa e decifra cada um com a chave mestra.
-3. Mescla cada delta no banco local:
-   - cadernos e tags são criados/atualizados;
-   - notas novas são importadas com anexos e tags;
-   - notas existentes usam `updatedAt` como critério de versão;
-   - se os dois lados mudaram a mesma nota desde o último sync, a versão local é preservada como uma cópia com "conflito" no título;
-   - lápides de exclusão movem a nota para a lixeira local (o conteúdo não é apagado) e impedem que ela ressuscite;
-   - anexos são mesclados por nome/hash e nunca são apagados por um snapshot remoto incompleto.
-4. Captura um delta com o que mudou desde o último sync (com 2s de sobreposição para não perder edições no mesmo segundo) e o envia como `<deviceId>_<timestamp>.fnec`.
-5. Se não existe snapshot completo ou o último tem mais de 24h, envia um snapshot completo e atualiza o `vault.json`.
-6. Registra `lastSyncAt` e a lista de deltas aplicados localmente.
-7. Aplica a retenção configurada aos snapshots completos (padrão: últimos 20).
+1. Read the authenticated `sync-manifest.fnmn` from the `ForeverNote` folder.
+   If rollback checking is enabled and the remote sequence is lower than the
+   last sequence seen on this device, abort without applying anything.
+2. If the device never synced, or the latest full snapshot is newer than
+   `lastSyncAt`, download and merge the full snapshot first.
+3. List `ForeverNote/deltas`, ignore this device's own deltas and deltas already
+   applied, decrypt each one with the master key, and merge.
+4. Merge rules:
+   - notebooks and tags are created or updated;
+   - new notes are imported with attachments and tags;
+   - existing notes use `updatedAt` as the version criterion;
+   - if both sides changed the same note since the last sync, the losing version
+     is preserved as a copy with `(conflict …)` in the title;
+   - remote tombstones move the note to the local trash (the content is not
+     destroyed) and prevent it from coming back;
+   - attachments are merged by name/hash and are never deleted by an incomplete
+     remote snapshot;
+   - edits made in the same second as a remote deletion are preserved as a copy
+     before the original goes to the trash.
+5. Capture a delta with everything changed since `lastSyncAt` minus two seconds
+   and upload it as `<deviceId>_<timestamp>.fnec`.
+6. If there is no full snapshot or the last one is older than 24 hours, upload a
+   full snapshot and refresh `vault.json`.
+7. Prune deltas that are older than both the configured retention and the
+   latest full snapshot. Deltas not covered by a snapshot are never deleted.
+8. Seal and upload a new sync manifest with a higher sequence.
+9. Store `lastSyncAt`, the applied-delta list, and the manifest sequence.
 
-Antes de aplicar qualquer snapshot/delta, o app grava um **ponto de recuperação** local (snapshot completo compactado dentro do banco cifrado). Os últimos 5 ficam em Configurações → Dados e podem ser restaurados. Restaurações de backup também criam um ponto antes de substituir os dados.
+## Automatic sync and retention
 
-## Automatismo e retenção
+- **Sync on open** (Settings → Data) syncs when the vault is unlocked and Drive
+  is connected, at most once per minute.
+- **Sync after changes** debounces database writes for 20 seconds and uploads
+  the local delta.
+- **Sync while open** runs every 1, 5, 15, 30, or 60 minutes, or is disabled.
+- **Keep backups** controls how many full snapshots stay on Drive (5, 10, 20,
+  50, 100, or never).
+- **Keep sync deltas** keeps covered deltas for 7, 30, or 90 days, or never
+  deletes them.
+- **Check for rollback** compares the manifest sequence. Disable it only when
+  you intentionally reset or replace the Drive folder.
 
-- A opção **Sincronizar ao abrir** fica em Configurações → Dados e é ativada por padrão.
-- A sincronização automática só roda com o cofre desbloqueado, Drive conectado e sem operação em andamento; falhas ficam silenciosas até o próximo resume.
-- **Manter backups** define quantos snapshots completos ficam no Drive (5, 10, 20, 50, 100 ou nunca apagar). Deltas não são apagados nesta versão.
+## Data-loss safeguards
 
-## Vantagens
+- A **recovery point** (a full encrypted snapshot stored inside the database) is
+  created before any sync or restore that may change many notes. The last five
+  are available in Settings → Data.
+- Remote deletions never hard-delete note content; they move the note to trash.
+- Conflict copies preserve both sides, including edits made in the same second.
+- The upload is rejected unless the bytes are a sealed `.fnec` file. The Drive
+  size is checked after upload and the expected size is checked after download.
+- The AES-GCM tag authenticates the payload; truncated or modified files fail
+  before merging.
+- If the cloud deletion fails during **Delete all data**, local data is kept.
+- Interrupted database migrations are recovered from the original plaintext or
+  encrypted copy.
 
-- O tráfego normal é proporcional ao que mudou, não ao tamanho do cofre.
-- Vários aparelhos podem publicar deltas sem um lock central; os arquivos são append-only.
-- A mesclagem continua preservando conflitos e lápides.
+## Stable identities
 
-## Identidades estáveis
+Every note, notebook, and tag receives a UUID in `syncIds`, mapped to the local
+integer ID. Snapshots include this map. The welcome note and default notebook use
+fixed UUIDs so a new installation does not duplicate them on first sync.
 
-Cada nota, caderno e tag recebe um UUID em `syncIds`, mapeado para o ID inteiro local. O snapshot inclui esse mapa. As notas de boas-vindas e o caderno padrão usam UUIDs fixos, então uma instalação nova não duplica esses itens no primeiro sync.
+## Conflicts
 
-## Conflitos
+- Both sides edited: a copy is created with a `(local conflict …)` or
+  `(remote conflict …)` suffix.
+- A permanent deletion wins over an older edit; a newer edit "resurrects" the
+  note.
+- A remote deletion moves the note to the local trash instead of erasing it.
+- Edit and delete in the same second: the local edit is preserved as a copy
+  before the original goes to trash.
+- The "changed since last sync" check uses a two-second margin because SQLite
+  stores timestamps with second precision. This avoids losing an edit made in
+  the same second as the previous sync.
+- Note templates merge by name: templates from another device are added without
+  overwriting local ones.
+- Tags have no timestamp: the local name wins in this version. Renaming a tag
+  does not propagate.
 
-- Os dois lados editaram: uma cópia é criada com sufixo `(conflito local …)` ou `(conflito remoto …)`.
-- A exclusão permanente vence uma edição mais antiga; uma edição mais nova que a lápide "ressuscita" a nota.
-- Uma lápide remota não destrói o conteúdo: a nota vai para a lixeira local e continua restaurável.
-- Edição e exclusão no mesmo segundo: a edição local é preservada como cópia antes de a original ir para a lixeira.
-- A detecção de "mudou desde o último sync" usa uma margem de 2 segundos, porque o SQLite guarda timestamps com precisão de segundos. Isso evita perder uma edição feita no mesmo segundo do sync anterior.
-- Modelos de nota são mesclados por nome: modelos de outro aparelho são adicionados sem sobrescrever os locais.
-- Tags não têm timestamp: o nome local vence nesta versão. Renomear tags em um aparelho não propaga.
+## Integrity
 
-## Integridade
+- `.fnec` uploads are validated before they reach Drive.
+- Downloads check the expected size, and AES-GCM authenticates the content.
+- `sync-manifest.fnmn` is sealed with the master key and contains a monotonic
+  sequence. A lower remote sequence is a rollback and aborts the sync.
+- A missing manifest with a local sequence greater than zero is treated as
+  suspicious; the user can disable the check to rebuild it.
 
-- O upload recusa qualquer conteúdo que não seja um `.fnec` selado (magic `FNEC` + cabeçalho válido).
-- O tamanho informado pelo Drive é conferido após o upload; downloads conferem o tamanho esperado.
-- O payload é autenticado com AES-256-GCM (AAD amarrado ao cabeçalho), então truncamento ou alteração falham antes da mesclagem.
+## Known limitations
 
-## Limitações conhecidas
+- No real-time push or background sync while the app is closed.
+- Two devices syncing at the same time can create a conflict copy; there is no
+  distributed lock.
+- Changes only to tags/templates without a note or notebook change may not
+  produce a delta until the next change.
+- Old backups v1 remain restorable; merging requires snapshots v2+.
 
-- Não há sincronização em segundo plano nem push.
-- Deltas antigos não são removidos automaticamente; o snapshot completo diário mantém a restauração garantida.
-- Dois aparelhos sincronizando ao mesmo tempo podem gerar conflitos; não há lock distribuído.
-- Mudanças apenas em tags/modelos sem alteração de nota/caderno podem não gerar delta até a próxima alteração.
-- Backups v1 continuam restauráveis; a mesclagem exige snapshots v2+.
+## Tests
 
-## Testes
+`test/snapshot_merge_test.dart` covers:
+- initial merge of notes, notebooks, tags, and attachments;
+- conflicts when both devices edit the same note;
+- partial remote snapshots that do not delete local notes;
+- attachments preserved when the remote snapshot omits them;
+- permanent deletion through a tombstone (note goes to trash);
+- same-second edit/delete preservation.
 
-`test/snapshot_merge_test.dart` cobre:
-- merge inicial de notas, cadernos, tags e anexos;
-- conflito quando os dois aparelhos editam a mesma nota;
-- snapshot remoto parcial que não apaga notas locais;
-- anexos preservados quando o snapshot remoto não os traz;
-- propagação de exclusão permanente por lápide (nota vai para a lixeira).
+`test/backup_controller_test.dart` covers:
+- encrypted backup and restore;
+- snapshot bootstrap when the remote snapshot is newer than `lastSyncAt`;
+- delta retention only for deltas covered by a snapshot;
+- rollback detection and missing-manifest protection;
+- authenticated manifest upload after sync.
 
-`test/recovery_point_service_test.dart` cobre captura, restauração, rotação e sobrevivência dos pontos de recuperação.
+`test/sync_manifest_test.dart` covers sealing, tamper detection, wrong keys, and
+sequence generation.

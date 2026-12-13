@@ -24,43 +24,50 @@ Future<bool> _hasSqliteHeader(File file) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('migra banco em texto claro para SQLCipher sem perder dados', () async {
-    final directory = await Directory.systemTemp.createTemp('forevernote_db_');
-    addTearDown(() => directory.delete(recursive: true));
-    final file = File(p.join(directory.path, 'forevernote.sqlite'));
+  test(
+    'migrates a plaintext database to SQLCipher without losing data',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'forevernote_db_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'forevernote.sqlite'));
 
-    final plaintext = AppDatabase(NativeDatabase(file));
-    final notebookId = await plaintext.createNotebook('Migrado');
-    await plaintext.createNote(
-      notebookId: notebookId,
-      title: 'Nota migrada',
-      content: '[{"insert":"conteúdo preservado\\n"}]',
-    );
-    await plaintext.close();
-    expect(await _hasSqliteHeader(file), isTrue);
+      final plaintext = AppDatabase(NativeDatabase(file));
+      final notebookId = await plaintext.createNotebook('Migrado');
+      await plaintext.createNote(
+        notebookId: notebookId,
+        title: 'Nota migrada',
+        content: '[{"insert":"conteúdo preservado\\n"}]',
+      );
+      await plaintext.close();
+      expect(await _hasSqliteHeader(file), isTrue);
 
-    final encrypted = await openDatabaseAt(file, _key);
-    final cipher = await encrypted.customSelect('PRAGMA cipher_version').get();
-    expect(cipher, isNotEmpty);
-    final notes = await encrypted.allNotes();
-    expect(notes.any((note) => note.title == 'Nota migrada'), isTrue);
-    await encrypted.close();
+      final encrypted = await openDatabaseAt(file, _key);
+      final cipher = await encrypted
+          .customSelect('PRAGMA cipher_version')
+          .get();
+      expect(cipher, isNotEmpty);
+      final notes = await encrypted.allNotes();
+      expect(notes.any((note) => note.title == 'Nota migrada'), isTrue);
+      await encrypted.close();
 
-    expect(await _hasSqliteHeader(file), isFalse);
-    expect(await File('${file.path}.plaintext.bak').exists(), isFalse);
+      expect(await _hasSqliteHeader(file), isFalse);
+      expect(await File('${file.path}.plaintext.bak').exists(), isFalse);
 
-    final reopened = await openDatabaseAt(file, _key);
-    expect(
-      (await reopened.allNotes()).any((note) => note.title == 'Nota migrada'),
-      isTrue,
-    );
-    await reopened.close();
+      final reopened = await openDatabaseAt(file, _key);
+      expect(
+        (await reopened.allNotes()).any((note) => note.title == 'Nota migrada'),
+        isTrue,
+      );
+      await reopened.close();
 
-    await expectLater(openDatabaseAt(file, _wrongKey), throwsA(anything));
-  });
+      await expectLater(openDatabaseAt(file, _wrongKey), throwsA(anything));
+    },
+  );
 
   test(
-    'recupera migração interrompida quando o banco principal sumiu',
+    'recovers an interrupted migration when the main database is gone',
     () async {
       final directory = await Directory.systemTemp.createTemp(
         'forevernote_db_',
@@ -87,31 +94,36 @@ void main() {
     },
   );
 
-  test('recupera migração interrompida com banco cifrado vazio', () async {
-    final directory = await Directory.systemTemp.createTemp('forevernote_db_');
-    addTearDown(() => directory.delete(recursive: true));
-    final file = File(p.join(directory.path, 'forevernote.sqlite'));
-    final backup = File('${file.path}.plaintext.bak');
-    final empty = File(p.join(directory.path, 'empty.sqlite'));
+  test(
+    'recovers an interrupted migration with an empty encrypted database',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'forevernote_db_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'forevernote.sqlite'));
+      final backup = File('${file.path}.plaintext.bak');
+      final empty = File(p.join(directory.path, 'empty.sqlite'));
 
-    final plaintext = AppDatabase(NativeDatabase(file));
-    await plaintext.createNote(
-      title: 'Resgatada',
-      content: '[{"insert":"conteúdo\\n"}]',
-    );
-    await plaintext.close();
-    await file.rename(backup.path);
+      final plaintext = AppDatabase(NativeDatabase(file));
+      await plaintext.createNote(
+        title: 'Resgatada',
+        content: '[{"insert":"conteúdo\\n"}]',
+      );
+      await plaintext.close();
+      await file.rename(backup.path);
 
-    final emptyDatabase = await openDatabaseAt(empty, _key);
-    await emptyDatabase.close();
-    await empty.rename(file.path);
+      final emptyDatabase = await openDatabaseAt(empty, _key);
+      await emptyDatabase.close();
+      await empty.rename(file.path);
 
-    final recovered = await openDatabaseAt(file, _key);
-    expect(
-      (await recovered.allNotes()).any((note) => note.title == 'Resgatada'),
-      isTrue,
-    );
-    await recovered.close();
-    expect(await backup.exists(), isFalse);
-  });
+      final recovered = await openDatabaseAt(file, _key);
+      expect(
+        (await recovered.allNotes()).any((note) => note.title == 'Resgatada'),
+        isTrue,
+      );
+      await recovered.close();
+      expect(await backup.exists(), isFalse);
+    },
+  );
 }

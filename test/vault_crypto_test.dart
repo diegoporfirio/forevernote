@@ -8,24 +8,27 @@ void main() {
   final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
 
   group('VaultCrypto', () {
-    test('cria, desbloqueia com senha e com chave de recuperação', () async {
-      const password = 'senha-super-secreta';
-      final creation = await crypto.createVault(password: password);
+    test(
+      'creates and unlocks with a password and with a recovery key',
+      () async {
+        const password = 'senha-super-secreta';
+        final creation = await crypto.createVault(password: password);
 
-      final byPassword = await crypto.unlockWithPassword(
-        creation.metadata,
-        password,
-      );
-      expect(byPassword, creation.masterKey);
+        final byPassword = await crypto.unlockWithPassword(
+          creation.metadata,
+          password,
+        );
+        expect(byPassword, creation.masterKey);
 
-      final byRecovery = await crypto.unlockWithRecoveryKey(
-        creation.metadata,
-        creation.recoveryKey,
-      );
-      expect(byRecovery, creation.masterKey);
-    });
+        final byRecovery = await crypto.unlockWithRecoveryKey(
+          creation.metadata,
+          creation.recoveryKey,
+        );
+        expect(byRecovery, creation.masterKey);
+      },
+    );
 
-    test('rejeita senha e chave de recuperação erradas', () async {
+    test('rejects a wrong password and recovery key', () async {
       final creation = await crypto.createVault(password: 'senha-certa');
 
       expect(
@@ -41,7 +44,7 @@ void main() {
       );
     });
 
-    test('re-embrulha a senha sem trocar a chave mestra', () async {
+    test('re-wraps the password without changing the master key', () async {
       final creation = await crypto.createVault(password: 'senha-antiga');
       final updated = await crypto.rewrapPassword(
         metadata: creation.metadata,
@@ -62,7 +65,7 @@ void main() {
       );
     });
 
-    test('sela e abre bytes com AAD e detecta adulteração', () async {
+    test('seals and opens bytes with AAD and detects tampering', () async {
       final creation = await crypto.createVault(password: 'senha');
       final clear = Uint8List.fromList([1, 2, 3, 4, 5]);
       final sealed = await VaultCrypto.seal(

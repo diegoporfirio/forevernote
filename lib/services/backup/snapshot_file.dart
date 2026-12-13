@@ -9,15 +9,15 @@ import '../../security/vault_crypto.dart';
 import '../../security/vault_models.dart';
 import 'snapshot_document.dart';
 
-/// Arquivo de backup `.fnec`.
+/// `.fnec` backup file.
 ///
-/// Estrutura:
+/// Structure:
 /// ```
-/// "FNEC" (4 bytes) | versão (1 byte) | tamanho do cabeçalho (uint32 BE)
-/// cabeçalho JSON (metadados do cofre) | payload selado (AES-256-GCM)
+/// "FNEC" (4 bytes) | version (1 byte) | header size (uint32 BE)
+/// JSON header (vault metadata) | sealed payload (AES-256-GCM)
 /// ```
 ///
-/// O cabeçalho é autenticado pelo AAD, então trocá-lo invalida o backup.
+/// The header is authenticated by the AAD, so changing it invalidates the backup.
 FormatException _formatError(String message) =>
     FormatException(AppStrings.tr(message));
 
