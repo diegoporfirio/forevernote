@@ -1,0 +1,136 @@
+import 'dart:async';
+
+import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+
+import '../../core/app_config.dart';
+import 'google_auth_base.dart';
+
+/// Login Google nas plataformas com suporte ao plugin `google_sign_in`:
+/// Android, iOS, macOS e web.
+class GoogleSignInAuthService implements GoogleAuthService {
+  Future<void>? _initializing;
+  GoogleSignInAccount? _account;
+  StreamSubscription<GoogleSignInAuthenticationEvent>? _events;
+
+  static const List<String> _scopes = [AppConfig.driveScope];
+
+  @override
+  bool get isConfigured => AppConfig.hasGoogleClientId;
+
+  @override
+  bool get requiresWebButton => kIsWeb;
+
+  @override
+  String? get accountEmail => _account?.email;
+
+  @override
+  Future<bool> hasSavedSession() async {
+    await restoreSession();
+    return _account != null;
+  }
+
+  @override
+  Future<void> restoreSession() async {
+    await _ensureInitialized();
+    if (_account != null) {
+      return;
+    }
+    final future = GoogleSignIn.instance.attemptLightweightAuthentication(
+      reportAllExceptions: false,
+    );
+    if (future != null) {
+      _account = await future;
+    }
+  }
+
+  Future<void> _ensureInitialized() {
+    return _initializing ??= _initialize();
+  }
+
+  Future<void> _initialize() async {
+    final clientId = _clientIdForCurrentPlatform();
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    await GoogleSignIn.instance.initialize(
+      clientId: isAndroid || clientId.isEmpty ? null : clientId,
+      serverClientId: isAndroid && AppConfig.googleWebClientId.isNotEmpty
+          ? AppConfig.googleWebClientId
+          : null,
+    );
+    _events = GoogleSignIn.instance.authenticationEvents.listen((event) {
+      switch (event) {
+        case GoogleSignInAuthenticationEventSignIn(:final user):
+          _account = user;
+        case GoogleSignInAuthenticationEventSignOut():
+          _account = null;
+      }
+    });
+  }
+
+  String _clientIdForCurrentPlatform() {
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => AppConfig.googleAndroidClientId,
+      TargetPlatform.iOS => AppConfig.googleIosClientId,
+      TargetPlatform.macOS => AppConfig.googleMacosClientId,
+      _ => AppConfig.googleWebClientId,
+    };
+  }
+
+  @override
+  Future<http.Client> client() async {
+    if (!isConfigured) {
+      throw const GoogleAuthException(
+        'O Google Drive ainda não foi configurado neste build.',
+      );
+    }
+    await restoreSession();
+    var account = _account;
+    if (account == null) {
+      if (kIsWeb || !GoogleSignIn.instance.supportsAuthenticate()) {
+        throw const GoogleAuthException(
+          'Use o botão do Google para entrar na conta.',
+        );
+      }
+      try {
+        account = await GoogleSignIn.instance.authenticate();
+      } on Exception catch (error) {
+        throw GoogleAuthException('Não foi possível entrar: $error');
+      }
+      _account = account;
+    }
+
+    final authorization = await _authorize(account);
+    return authorization.authClient(scopes: _scopes);
+  }
+
+  Future<GoogleSignInClientAuthorization> _authorize(
+    GoogleSignInAccount account,
+  ) async {
+    final existing = await account.authorizationClient.authorizationForScopes(
+      _scopes,
+    );
+    if (existing != null) {
+      return existing;
+    }
+    try {
+      return await account.authorizationClient.authorizeScopes(_scopes);
+    } on Exception catch (error) {
+      throw GoogleAuthException(
+        'Autorização do Google Drive negada ou indisponível: $error',
+      );
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    await _ensureInitialized();
+    await GoogleSignIn.instance.signOut();
+    _account = null;
+  }
+
+  void dispose() {
+    _events?.cancel();
+  }
+}

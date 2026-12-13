@@ -1,0 +1,569 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../../core/app_config.dart';
+import '../../core/delta_utils.dart';
+import '../../data/app_database.dart';
+
+/// Representa um retrato completo do banco local, pronto para ser compactado
+/// e criptografado.
+class SnapshotDocument {
+  const SnapshotDocument({
+    required this.schemaVersion,
+    required this.createdAt,
+    required this.deviceId,
+    required this.appVersion,
+    required this.notebooks,
+    required this.notes,
+    required this.tags,
+    required this.noteTags,
+    required this.attachments,
+    required this.settings,
+    required this.syncIds,
+    required this.tombstones,
+    this.templates = const [],
+    this.noteVersions = const [],
+  });
+
+  static const int currentSchemaVersion = 4;
+
+  final int schemaVersion;
+  final DateTime createdAt;
+  final String deviceId;
+  final String appVersion;
+  final List<Map<String, dynamic>> notebooks;
+  final List<Map<String, dynamic>> notes;
+  final List<Map<String, dynamic>> tags;
+  final List<Map<String, dynamic>> noteTags;
+  final List<Map<String, dynamic>> attachments;
+  final List<Map<String, dynamic>> settings;
+  final List<Map<String, dynamic>> syncIds;
+  final List<Map<String, dynamic>> tombstones;
+  final List<Map<String, dynamic>> templates;
+  final List<Map<String, dynamic>> noteVersions;
+
+  int get noteCount => notes.length;
+  int get attachmentCount => attachments.length;
+
+  Map<String, dynamic> toJson() => {
+    'schemaVersion': schemaVersion,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'deviceId': deviceId,
+    'appVersion': appVersion,
+    'notebooks': notebooks,
+    'notes': notes,
+    'tags': tags,
+    'noteTags': noteTags,
+    'attachments': attachments,
+    'settings': settings,
+    'syncIds': syncIds,
+    'tombstones': tombstones,
+    'templates': templates,
+    'noteVersions': noteVersions,
+  };
+
+  factory SnapshotDocument.fromJson(Map<String, dynamic> json) {
+    List<Map<String, dynamic>> list(String key) {
+      final raw = json[key];
+      if (raw is! List) {
+        return const [];
+      }
+      return raw
+          .whereType<Map>()
+          .map((row) => row.cast<String, dynamic>())
+          .toList();
+    }
+
+    return SnapshotDocument(
+      schemaVersion: json['schemaVersion'] as int? ?? 1,
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+      deviceId: json['deviceId'] as String? ?? '',
+      appVersion: json['appVersion'] as String? ?? '',
+      notebooks: list('notebooks'),
+      notes: list('notes'),
+      tags: list('tags'),
+      noteTags: list('noteTags'),
+      attachments: list('attachments'),
+      settings: list('settings'),
+      syncIds: list('syncIds'),
+      tombstones: list('tombstones'),
+      templates: list('templates'),
+      noteVersions: list('noteVersions'),
+    );
+  }
+
+  static Future<SnapshotDocument> capture(AppDatabase database) async {
+    await database.ensureAllSyncIds();
+    final deviceId = await database.getOrCreateDeviceId();
+    final notebooks = await database.allNotebooks();
+    final notes = await database.allNotes();
+    final tags = await database.allTags();
+    final noteTags = await database.allNoteTags();
+    final attachments = await database.allAttachments();
+    final settings = await database.allSettings();
+    final syncIds = await database.allSyncIds();
+    final tombstones = await database.allTombstones();
+    final templates = await database.allTemplates();
+    final noteVersions = await database.allNoteVersions();
+
+    final liveSyncIds = <String>{
+      for (final row in syncIds)
+        if ((row.entity == 'notebook' &&
+                notebooks.any((item) => item.id == row.localId)) ||
+            (row.entity == 'note' &&
+                notes.any((item) => item.id == row.localId)) ||
+            (row.entity == 'tag' && tags.any((item) => item.id == row.localId)))
+          '${row.entity}:${row.syncId}',
+    };
+    final liveTombstones = tombstones
+        .where((row) => !liveSyncIds.contains('${row.entity}:${row.syncId}'))
+        .toList();
+
+    return SnapshotDocument(
+      schemaVersion: currentSchemaVersion,
+      createdAt: DateTime.now().toUtc(),
+      deviceId: deviceId,
+      appVersion: AppConfig.appVersion,
+      notebooks: notebooks
+          .map(
+            (row) => <String, dynamic>{
+              'id': row.id,
+              'name': row.name,
+              'color': row.color,
+              'sortOrder': row.sortOrder,
+              'createdAt': row.createdAt.toUtc().toIso8601String(),
+              'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList(),
+      notes: notes
+          .map(
+            (row) => <String, dynamic>{
+              'id': row.id,
+              'notebookId': row.notebookId,
+              'title': row.title,
+              'content': row.content,
+              'plainText': row.plainText,
+              'isPinned': row.isPinned,
+              'isTrashed': row.isTrashed,
+              'createdAt': row.createdAt.toUtc().toIso8601String(),
+              'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+              'revision': row.revision,
+            },
+          )
+          .toList(),
+      tags: tags
+          .map(
+            (row) => <String, dynamic>{
+              'id': row.id,
+              'name': row.name,
+              'color': row.color,
+            },
+          )
+          .toList(),
+      noteTags: noteTags
+          .map(
+            (row) => <String, dynamic>{
+              'noteId': row.noteId,
+              'tagId': row.tagId,
+            },
+          )
+          .toList(),
+      attachments: attachments
+          .map(
+            (row) => <String, dynamic>{
+              'id': row.id,
+              'noteId': row.noteId,
+              'name': row.name,
+              'mimeType': row.mimeType,
+              'size': row.size,
+              'sha256': row.sha256,
+              'bytes': base64Encode(row.bytes),
+              'createdAt': row.createdAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList(),
+      settings: settings
+          .where(
+            (row) => !const {
+              'deviceId',
+              'lastSyncAt',
+              'lastBackupAt',
+              'appliedDeltaFiles',
+              'autoSyncOnOpen',
+              'backupRetentionCount',
+            }.contains(row.key),
+          )
+          .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
+          .toList(),
+      syncIds: syncIds
+          .map(
+            (row) => <String, dynamic>{
+              'entity': row.entity,
+              'localId': row.localId,
+              'syncId': row.syncId,
+            },
+          )
+          .toList(),
+      tombstones: liveTombstones
+          .map(
+            (row) => <String, dynamic>{
+              'entity': row.entity,
+              'syncId': row.syncId,
+              'deletedAt': row.deletedAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList(),
+      templates: templates
+          .map(
+            (row) => <String, dynamic>{
+              'id': row.id,
+              'name': row.name,
+              'title': row.title,
+              'content': row.content,
+              'plainText': row.plainText,
+              'createdAt': row.createdAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList(),
+      noteVersions: noteVersions
+          .map(
+            (row) => <String, dynamic>{
+              'id': row.id,
+              'noteId': row.noteId,
+              'title': row.title,
+              'content': row.content,
+              'plainText': row.plainText,
+              'createdAt': row.createdAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList(),
+    );
+  }
+
+  /// Captura apenas o que mudou desde [since], para sincronização incremental.
+  ///
+  /// O documento resultante é um snapshot parcial: pode ser mesclado pelo
+  /// [SnapshotMergeService] sem apagar o que não está nele.
+  static Future<SnapshotDocument?> captureDelta(
+    AppDatabase database, {
+    DateTime? since,
+  }) async {
+    final full = await capture(database);
+    DateTime? dateOf(Object? value) {
+      if (value is! String) {
+        return null;
+      }
+      return DateTime.tryParse(value);
+    }
+
+    final changedNotes = full.notes.where((row) {
+      if (since == null) {
+        return true;
+      }
+      final updatedAt = dateOf(row['updatedAt']);
+      return updatedAt != null && updatedAt.isAfter(since);
+    }).toList();
+    final changedNoteIds = changedNotes.map((row) => row['id'] as int).toSet();
+
+    final changedNotebooks = full.notebooks.where((row) {
+      if (since == null) {
+        return true;
+      }
+      final updatedAt = dateOf(row['updatedAt']);
+      return updatedAt != null && updatedAt.isAfter(since);
+    });
+    final changedTombstones = full.tombstones.where((row) {
+      if (since == null) {
+        return true;
+      }
+      final deletedAt = dateOf(row['deletedAt']);
+      return deletedAt != null && deletedAt.isAfter(since);
+    }).toList();
+
+    final hasChanges =
+        changedNotes.isNotEmpty ||
+        changedTombstones.isNotEmpty ||
+        changedNotebooks.isNotEmpty;
+    if (!hasChanges) {
+      return null;
+    }
+
+    return SnapshotDocument(
+      schemaVersion: full.schemaVersion,
+      createdAt: DateTime.now().toUtc(),
+      deviceId: full.deviceId,
+      appVersion: full.appVersion,
+      notebooks: full.notebooks,
+      notes: changedNotes,
+      tags: full.tags,
+      noteTags: full.noteTags
+          .where((row) => changedNoteIds.contains(row['noteId']))
+          .toList(),
+      attachments: full.attachments
+          .where((row) => changedNoteIds.contains(row['noteId']))
+          .toList(),
+      settings: const [],
+      syncIds: full.syncIds,
+      tombstones: changedTombstones,
+      templates: full.templates,
+    );
+  }
+
+  Future<void> restoreInto(AppDatabase database) async {
+    if (schemaVersion > currentSchemaVersion) {
+      throw const FormatException(
+        'Este backup foi criado por uma versão mais nova do ForeverNote.',
+      );
+    }
+
+    await database.transaction(() async {
+      await database.delete(database.syncTombstones).go();
+      await database.delete(database.syncIds).go();
+      await database.delete(database.noteTemplates).go();
+      await database.delete(database.noteVersions).go();
+      await database.delete(database.attachments).go();
+      await database.delete(database.noteTags).go();
+      await database.delete(database.tags).go();
+      await database.delete(database.notes).go();
+      await database.delete(database.notebooks).go();
+      await database.delete(database.settings).go();
+
+      for (final row in notebooks) {
+        await database
+            .into(database.notebooks)
+            .insert(
+              NotebooksCompanion(
+                id: Value(row['id'] as int),
+                name: Value(row['name'] as String? ?? ''),
+                color: Value(row['color'] as String?),
+                sortOrder: Value(row['sortOrder'] as int? ?? 0),
+                createdAt: Value(_date(row['createdAt'])),
+                updatedAt: Value(_date(row['updatedAt'])),
+              ),
+            );
+      }
+
+      for (final row in tags) {
+        await database
+            .into(database.tags)
+            .insert(
+              TagsCompanion(
+                id: Value(row['id'] as int),
+                name: Value(row['name'] as String? ?? ''),
+                color: Value(row['color'] as String?),
+              ),
+            );
+      }
+
+      for (final row in notes) {
+        final content = row['content'] as String? ?? emptyDeltaJson;
+        final safeContent = isValidDeltaJson(content)
+            ? content
+            : emptyDeltaJson;
+        await database
+            .into(database.notes)
+            .insert(
+              NotesCompanion(
+                id: Value(row['id'] as int),
+                notebookId: Value(row['notebookId'] as int?),
+                title: Value(row['title'] as String? ?? ''),
+                content: Value(safeContent),
+                plainText: Value(
+                  row['plainText'] as String? ??
+                      plainTextFromDeltaJson(safeContent),
+                ),
+                isPinned: Value(row['isPinned'] as bool? ?? false),
+                isTrashed: Value(row['isTrashed'] as bool? ?? false),
+                createdAt: Value(_date(row['createdAt'])),
+                updatedAt: Value(_date(row['updatedAt'])),
+                revision: Value(row['revision'] as int? ?? 1),
+              ),
+            );
+      }
+
+      for (final row in noteTags) {
+        await database
+            .into(database.noteTags)
+            .insert(
+              NoteTagsCompanion(
+                noteId: Value(row['noteId'] as int),
+                tagId: Value(row['tagId'] as int),
+              ),
+            );
+      }
+
+      for (final row in attachments) {
+        final encoded = row['bytes'] as String?;
+        if (encoded == null) {
+          continue;
+        }
+        final bytes = base64Decode(encoded);
+        await database
+            .into(database.attachments)
+            .insert(
+              AttachmentsCompanion(
+                id: Value(row['id'] as String),
+                noteId: Value(row['noteId'] as int),
+                name: Value(row['name'] as String? ?? 'anexo'),
+                mimeType: Value(
+                  row['mimeType'] as String? ?? 'application/octet-stream',
+                ),
+                size: Value(row['size'] as int? ?? bytes.length),
+                sha256: Value(row['sha256'] as String? ?? ''),
+                bytes: Value(bytes),
+                createdAt: Value(_date(row['createdAt'])),
+              ),
+            );
+      }
+
+      for (final row in settings) {
+        final key = row['key'] as String?;
+        if (key == null) {
+          continue;
+        }
+        if (const {
+          'deviceId',
+          'lastSyncAt',
+          'lastBackupAt',
+          'appliedDeltaFiles',
+          'autoSyncOnOpen',
+          'backupRetentionCount',
+        }.contains(key)) {
+          continue;
+        }
+        await database
+            .into(database.settings)
+            .insertOnConflictUpdate(
+              SettingsCompanion.insert(
+                key: key,
+                value: row['value'] as String? ?? '',
+              ),
+            );
+      }
+
+      final notebookIds = (await database.allNotebooks())
+          .map((row) => row.id)
+          .toSet();
+      final noteIds = (await database.allNotes()).map((row) => row.id).toSet();
+      final tagIds = (await database.allTags()).map((row) => row.id).toSet();
+
+      for (final row in syncIds) {
+        final entity = row['entity'] as String?;
+        final localId = row['localId'] as int?;
+        final syncId = row['syncId'] as String?;
+        if (entity == null || localId == null || syncId == null) {
+          continue;
+        }
+        final exists = switch (entity) {
+          'notebook' => notebookIds.contains(localId),
+          'note' => noteIds.contains(localId),
+          'tag' => tagIds.contains(localId),
+          _ => false,
+        };
+        if (!exists) {
+          continue;
+        }
+        await database
+            .into(database.syncIds)
+            .insertOnConflictUpdate(
+              SyncIdsCompanion.insert(
+                entity: entity,
+                localId: localId,
+                syncId: syncId,
+              ),
+            );
+      }
+
+      for (final row in tombstones) {
+        final entity = row['entity'] as String?;
+        final syncId = row['syncId'] as String?;
+        final deletedAt = row['deletedAt'] as String?;
+        if (entity == null || syncId == null) {
+          continue;
+        }
+        await database
+            .into(database.syncTombstones)
+            .insertOnConflictUpdate(
+              SyncTombstonesCompanion.insert(
+                entity: entity,
+                syncId: syncId,
+                deletedAt: DateTime.tryParse(deletedAt ?? '') ?? DateTime.now(),
+              ),
+            );
+      }
+
+      for (final row in noteVersions) {
+        final noteId = row['noteId'] as int?;
+        final content = row['content'] as String?;
+        if (noteId == null || content == null) {
+          continue;
+        }
+        await database
+            .into(database.noteVersions)
+            .insert(
+              NoteVersionsCompanion.insert(
+                noteId: noteId,
+                title: row['title'] as String? ?? '',
+                content: content,
+                plainText:
+                    row['plainText'] as String? ??
+                    plainTextFromDeltaJson(content),
+                createdAt: Value(_date(row['createdAt'])),
+              ),
+            );
+      }
+
+      for (final row in templates) {
+        final name = row['name'] as String?;
+        final content = row['content'] as String?;
+        if (name == null || content == null) {
+          continue;
+        }
+        await database
+            .into(database.noteTemplates)
+            .insert(
+              NoteTemplatesCompanion.insert(
+                name: name,
+                title: Value(row['title'] as String? ?? ''),
+                content: content,
+                plainText: Value(
+                  row['plainText'] as String? ??
+                      plainTextFromDeltaJson(content),
+                ),
+                createdAt: Value(_date(row['createdAt'])),
+              ),
+            );
+      }
+      if (schemaVersion < 3) {
+        await database.ensureDefaultTemplates();
+      }
+
+      await database.assignSeedSyncIdsIfPossible();
+      await database.ensureAllSyncIds();
+    });
+  }
+
+  static DateTime _date(Object? value) {
+    if (value is String) {
+      return DateTime.tryParse(value)?.toLocal() ?? DateTime.now();
+    }
+    return DateTime.now();
+  }
+}
+
+/// Compressão do snapshot antes da criptografia.
+Uint8List encodeSnapshotJson(SnapshotDocument document) {
+  return Uint8List.fromList(utf8.encode(jsonEncode(document.toJson())));
+}
+
+SnapshotDocument decodeSnapshotJson(List<int> clearBytes) {
+  final decoded = jsonDecode(utf8.decode(clearBytes));
+  if (decoded is! Map) {
+    throw const FormatException('Backup inválido.');
+  }
+  return SnapshotDocument.fromJson(decoded.cast<String, dynamic>());
+}

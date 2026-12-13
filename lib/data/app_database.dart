@@ -1,0 +1,923 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/delta_utils.dart';
+import 'tables.dart';
+
+part 'app_database.g.dart';
+
+@DriftDatabase(
+  tables: [
+    Notebooks,
+    Notes,
+    Tags,
+    NoteTags,
+    Attachments,
+    Settings,
+    SyncIds,
+    SyncTombstones,
+    NoteTemplates,
+    NoteVersions,
+    RecoveryPoints,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase(super.executor);
+
+  AppDatabase.defaults()
+    : super(
+        driftDatabase(
+          name: 'forevernote',
+          web: DriftWebOptions(
+            sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+            driftWorker: Uri.parse('drift_worker.js'),
+          ),
+        ),
+      );
+
+  static const String welcomeNotebookSyncId =
+      '00000000-0000-4000-8000-000000000001';
+  static const String welcomeNoteSyncId =
+      '00000000-0000-4000-8000-000000000002';
+
+  @override
+  int get schemaVersion => 5;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (migrator) async {
+      await migrator.createAll();
+      await _seed();
+      await ensureDefaultTemplates();
+    },
+    onUpgrade: (migrator, from, to) async {
+      if (from < 2) {
+        await migrator.createTable(syncIds);
+        await migrator.createTable(syncTombstones);
+        await assignSeedSyncIdsIfPossible();
+        await ensureAllSyncIds();
+      }
+      if (from < 3) {
+        await migrator.createTable(noteTemplates);
+        await ensureDefaultTemplates();
+      }
+      if (from < 4) {
+        await migrator.createTable(noteVersions);
+      }
+      if (from < 5) {
+        await migrator.createTable(recoveryPoints);
+      }
+    },
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+    },
+  );
+
+  Future<void> _seed() async {
+    final notebookId = await into(notebooks)
+        .insert(NotebooksCompanion.insert(name: 'Minhas notas'));
+    await into(syncIds).insert(
+      SyncIdsCompanion.insert(
+        entity: 'notebook',
+        localId: notebookId,
+        syncId: welcomeNotebookSyncId,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+    final content = jsonEncode(<Map<String, dynamic>>[
+      {
+        'insert': 'Bem-vindo ao ForeverNote\n',
+        'attributes': {'header': 1},
+      },
+      {
+        'insert':
+            'Este é o seu espaço para guardar ideias, planos e memórias. '
+            'Tudo fica no seu aparelho e os backups no Google Drive são '
+            'criptografados antes de sair daqui.\n\n',
+      },
+      {
+        'insert': 'Comece por aqui\n',
+        'attributes': {'header': 2},
+      },
+      {
+        'insert':
+            '• Crie uma nota nova no botão acima\n'
+            '• Organize em cadernos e tags\n'
+            '• Use a busca para encontrar qualquer coisa\n'
+            '• Faça um backup criptografado em Configurações → Backup\n',
+      },
+    ]);
+    final noteId = await into(notes).insert(
+      NotesCompanion.insert(
+        notebookId: Value(notebookId),
+        title: const Value('Bem-vindo ao ForeverNote'),
+        content: content,
+        plainText: Value(plainTextFromDeltaJson(content)),
+      ),
+    );
+    await into(syncIds).insert(
+      SyncIdsCompanion.insert(
+        entity: 'note',
+        localId: noteId,
+        syncId: welcomeNoteSyncId,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modelos de nota
+  // ---------------------------------------------------------------------------
+
+  Stream<List<NoteTemplate>> watchTemplates() {
+    return (select(
+      noteTemplates,
+    )..orderBy([(row) => OrderingTerm(expression: row.name)])).watch();
+  }
+
+  Future<List<NoteTemplate>> allTemplates() => select(noteTemplates).get();
+
+  Future<int> createTemplate({
+    required String name,
+    required String title,
+    required String content,
+  }) {
+    return into(noteTemplates).insert(
+      NoteTemplatesCompanion.insert(
+        name: name.trim(),
+        title: Value(title),
+        content: content,
+        plainText: Value(plainTextFromDeltaJson(content)),
+      ),
+    );
+  }
+
+  Future<void> deleteTemplate(int id) {
+    return (delete(noteTemplates)..where((row) => row.id.equals(id))).go();
+  }
+
+  Future<void> ensureDefaultTemplates() async {
+    final existing = await (select(noteTemplates)..limit(1)).get();
+    if (existing.isNotEmpty) {
+      return;
+    }
+    for (final template in _defaultTemplates()) {
+      await createTemplate(
+        name: template.$1,
+        title: template.$2,
+        content: template.$3,
+      );
+    }
+  }
+
+  static List<(String, String, String)> _defaultTemplates() {
+    String delta(List<Map<String, dynamic>> ops) => jsonEncode(ops);
+    return [
+      (
+        'Reunião',
+        'Reunião',
+        delta([
+          {'insert': 'Data: '},
+          {'insert': '\n'},
+          {'insert': 'Participantes: '},
+          {'insert': '\n\n'},
+          {'insert': 'Pauta'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n'},
+          {'insert': '- '},
+          {'insert': '\n\n'},
+          {'insert': 'Decisões'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n\n'},
+          {'insert': 'Próximos passos'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n'},
+        ]),
+      ),
+      (
+        'Diário',
+        'Diário de hoje',
+        delta([
+          {'insert': 'Como foi o dia?'},
+          {'insert': '\n\n'},
+          {'insert': 'O que deu certo'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n\n'},
+          {'insert': 'O que pode melhorar'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n\n'},
+          {'insert': 'Gratidão'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n'},
+        ]),
+      ),
+      (
+        'Ideia',
+        'Nova ideia',
+        delta([
+          {'insert': 'Qual é a ideia?'},
+          {'insert': '\n\n'},
+          {'insert': 'Por que importa'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n\n'},
+          {'insert': 'Próximo passo'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': '- '},
+          {'insert': '\n'},
+        ]),
+      ),
+      (
+        'Checklist',
+        'Checklist',
+        delta([
+          {'insert': 'Para fazer'},
+          {
+            'insert': '\n',
+            'attributes': {'header': 2},
+          },
+          {'insert': 'Primeiro item'},
+          {
+            'insert': '\n',
+            'attributes': {'list': 'unchecked'},
+          },
+          {'insert': 'Segundo item'},
+          {
+            'insert': '\n',
+            'attributes': {'list': 'unchecked'},
+          },
+        ]),
+      ),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Identidades de sincronização e lápides
+  // ---------------------------------------------------------------------------
+
+  /// Mantém as notas/cadernos de boas-vindas com a mesma identidade em todos
+  /// os aparelhos, evitando duplicatas no primeiro sync de instalações antigas.
+  Future<void> assignSeedSyncIdsIfPossible() async {
+    final welcomeNotebook = await (select(
+      notebooks,
+    )..where((row) => row.name.equals('Minhas notas'))).getSingleOrNull();
+    if (welcomeNotebook != null) {
+      final existing =
+          await (select(syncIds)..where(
+                (row) =>
+                    row.entity.equals('notebook') &
+                    row.localId.equals(welcomeNotebook.id),
+              ))
+              .getSingleOrNull();
+      if (existing == null) {
+        await into(syncIds).insert(
+          SyncIdsCompanion.insert(
+            entity: 'notebook',
+            localId: welcomeNotebook.id,
+            syncId: welcomeNotebookSyncId,
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+    }
+
+    final welcomeNote =
+        await (select(notes)
+              ..where((row) => row.title.equals('Bem-vindo ao ForeverNote')))
+            .getSingleOrNull();
+    if (welcomeNote != null) {
+      final existing =
+          await (select(syncIds)..where(
+                (row) =>
+                    row.entity.equals('note') &
+                    row.localId.equals(welcomeNote.id),
+              ))
+              .getSingleOrNull();
+      if (existing == null) {
+        await into(syncIds).insert(
+          SyncIdsCompanion.insert(
+            entity: 'note',
+            localId: welcomeNote.id,
+            syncId: welcomeNoteSyncId,
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+    }
+  }
+
+  Future<void> ensureAllSyncIds() async {
+    final notebookRows = await allNotebooks();
+    final noteRows = await allNotes();
+    final tagRows = await allTags();
+    await _ensureEntitySyncIds('notebook', notebookRows.map((row) => row.id));
+    await _ensureEntitySyncIds('note', noteRows.map((row) => row.id));
+    await _ensureEntitySyncIds('tag', tagRows.map((row) => row.id));
+  }
+
+  Future<void> _ensureEntitySyncIds(
+    String entity,
+    Iterable<int> localIds,
+  ) async {
+    final existing = await (select(
+      syncIds,
+    )..where((row) => row.entity.equals(entity))).get();
+    final known = {for (final row in existing) row.localId};
+    final missing = localIds.where((id) => !known.contains(id)).toList();
+    if (missing.isEmpty) {
+      return;
+    }
+    const uuid = Uuid();
+    await batch((batch) {
+      batch.insertAll(
+        syncIds,
+        missing
+            .map(
+              (localId) => SyncIdsCompanion.insert(
+                entity: entity,
+                localId: localId,
+                syncId: uuid.v4(),
+              ),
+            )
+            .toList(),
+      );
+    });
+  }
+
+  Future<String> ensureSyncId(String entity, int localId) async {
+    final existing =
+        await (select(syncIds)..where(
+              (row) => row.entity.equals(entity) & row.localId.equals(localId),
+            ))
+            .getSingleOrNull();
+    if (existing != null) {
+      return existing.syncId;
+    }
+    final syncId = const Uuid().v4();
+    await into(syncIds).insert(
+      SyncIdsCompanion.insert(entity: entity, localId: localId, syncId: syncId),
+    );
+    return syncId;
+  }
+
+  Future<int?> localIdForSyncId(String entity, String syncId) async {
+    final row =
+        await (select(syncIds)..where(
+              (item) => item.entity.equals(entity) & item.syncId.equals(syncId),
+            ))
+            .getSingleOrNull();
+    return row?.localId;
+  }
+
+  Future<List<SyncId>> allSyncIds() => select(syncIds).get();
+
+  Future<List<SyncTombstone>> allTombstones() => select(syncTombstones).get();
+
+  Future<void> recordTombstone(
+    String entity,
+    String syncId, {
+    DateTime? deletedAt,
+  }) async {
+    final existing =
+        await (select(syncTombstones)..where(
+              (row) => row.entity.equals(entity) & row.syncId.equals(syncId),
+            ))
+            .getSingleOrNull();
+    final when = deletedAt ?? DateTime.now();
+    if (existing != null && existing.deletedAt.isAfter(when)) {
+      return;
+    }
+    await into(syncTombstones).insertOnConflictUpdate(
+      SyncTombstonesCompanion.insert(
+        entity: entity,
+        syncId: syncId,
+        deletedAt: when,
+      ),
+    );
+  }
+
+  Future<void> deleteSyncMapping(String entity, int localId) {
+    return (delete(syncIds)..where(
+          (row) => row.entity.equals(entity) & row.localId.equals(localId),
+        ))
+        .go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cadernos
+  // ---------------------------------------------------------------------------
+
+  Stream<List<Notebook>> watchNotebooks() {
+    return (select(notebooks)..orderBy([
+          (t) => OrderingTerm(expression: t.sortOrder),
+          (t) => OrderingTerm(expression: t.name),
+        ]))
+        .watch();
+  }
+
+  Future<List<Notebook>> allNotebooks() => select(notebooks).get();
+
+  Future<int> ensureNotebook(String rawName) async {
+    final name = rawName.trim().isEmpty ? 'Importadas' : rawName.trim();
+    final existing = await (select(
+      notebooks,
+    )..where((t) => t.name.equals(name))).getSingleOrNull();
+    if (existing != null) {
+      return existing.id;
+    }
+    return createNotebook(name);
+  }
+
+  Future<int> createNotebook(String name, {String? color}) {
+    return into(
+      notebooks,
+    ).insert(NotebooksCompanion.insert(name: name.trim(), color: Value(color)));
+  }
+
+  Future<void> renameNotebook(int id, String name) {
+    return (update(notebooks)..where((t) => t.id.equals(id))).write(
+      NotebooksCompanion(
+        name: Value(name.trim()),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> deleteNotebook(int id) async {
+    final syncId = await ensureSyncId('notebook', id);
+    await (delete(notebooks)..where((t) => t.id.equals(id))).go();
+    await recordTombstone('notebook', syncId);
+    await deleteSyncMapping('notebook', id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Notas
+  // ---------------------------------------------------------------------------
+
+  Stream<List<Note>> watchNotes({
+    int? notebookId,
+    int? tagId,
+    bool trashed = false,
+    bool pinnedOnly = false,
+    String query = '',
+  }) {
+    final statement = select(notes);
+    if (notebookId != null) {
+      statement.where((t) => t.notebookId.equals(notebookId));
+    }
+    if (tagId != null) {
+      final taggedNotes = selectOnly(noteTags)
+        ..addColumns([noteTags.noteId])
+        ..where(noteTags.tagId.equals(tagId));
+      statement.where((t) => t.id.isInQuery(taggedNotes));
+    }
+    statement.where((t) => t.isTrashed.equals(trashed));
+    if (pinnedOnly) {
+      statement.where((t) => t.isPinned.equals(true));
+    }
+    final trimmed = query.trim();
+    if (trimmed.isNotEmpty) {
+      statement.where(
+        (t) => t.title.like('%$trimmed%') | t.plainText.like('%$trimmed%'),
+      );
+    }
+    statement.orderBy([
+      (t) => OrderingTerm(expression: t.isPinned, mode: OrderingMode.desc),
+      (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+    ]);
+    return statement.watch();
+  }
+
+  Stream<Note?> watchNote(int id) {
+    return (select(notes)..where((t) => t.id.equals(id))).watchSingleOrNull();
+  }
+
+  Future<Note?> getNote(int id) {
+    return (select(notes)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<List<Note>> allNotes() => select(notes).get();
+
+  Future<int> createNote({
+    int? notebookId,
+    String title = '',
+    String content = emptyDeltaJson,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    final now = DateTime.now();
+    return into(notes).insert(
+      NotesCompanion.insert(
+        notebookId: Value(notebookId),
+        title: Value(title),
+        content: content,
+        plainText: Value(plainTextFromDeltaJson(content)),
+        createdAt: Value(createdAt ?? now),
+        updatedAt: Value(updatedAt ?? now),
+      ),
+    );
+  }
+
+  Future<void> updateNoteContent(
+    int id,
+    String content, {
+    DateTime? updatedAt,
+  }) async {
+    await updateNoteFields(id, content: content, updatedAt: updatedAt);
+  }
+
+  Future<void> updateNoteTitle(int id, String title) async {
+    await updateNoteFields(id, title: title);
+  }
+
+  Future<void> updateNoteFields(
+    int id, {
+    String? title,
+    String? content,
+    DateTime? updatedAt,
+  }) async {
+    final current = await getNote(id);
+    if (current == null) {
+      return;
+    }
+    final newTitle = title ?? current.title;
+    final newContent = content ?? current.content;
+    if (newTitle == current.title && newContent == current.content) {
+      return;
+    }
+    await recordNoteVersion(id);
+    await (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(
+        title: Value(newTitle),
+        content: Value(newContent),
+        plainText: Value(plainTextFromDeltaJson(newContent)),
+        updatedAt: Value(updatedAt ?? DateTime.now()),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pontos de recuperação
+  // ---------------------------------------------------------------------------
+
+  Stream<List<RecoveryPoint>> watchRecoveryPoints() {
+    return (select(recoveryPoints)..orderBy([
+          (row) =>
+              OrderingTerm(expression: row.createdAt, mode: OrderingMode.desc),
+        ]))
+        .watch();
+  }
+
+  Future<List<RecoveryPoint>> allRecoveryPoints() {
+    return (select(recoveryPoints)..orderBy([
+          (row) =>
+              OrderingTerm(expression: row.createdAt, mode: OrderingMode.desc),
+        ]))
+        .get();
+  }
+
+  Future<RecoveryPoint> addRecoveryPoint({
+    required String reason,
+    required Uint8List data,
+    required int noteCount,
+    required int attachmentCount,
+    int keep = 5,
+  }) async {
+    final id = await into(recoveryPoints).insert(
+      RecoveryPointsCompanion.insert(
+        reason: reason,
+        data: data,
+        noteCount: Value(noteCount),
+        attachmentCount: Value(attachmentCount),
+      ),
+    );
+    final rows =
+        await (select(recoveryPoints)..orderBy([
+              (row) => OrderingTerm(
+                expression: row.createdAt,
+                mode: OrderingMode.desc,
+              ),
+              (row) =>
+                  OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+            ]))
+            .get();
+    for (final old in rows.skip(keep)) {
+      await (delete(
+        recoveryPoints,
+      )..where((row) => row.id.equals(old.id))).go();
+    }
+    return (select(
+      recoveryPoints,
+    )..where((row) => row.id.equals(id))).getSingle();
+  }
+
+  Future<void> deleteRecoveryPoint(int id) {
+    return (delete(recoveryPoints)..where((row) => row.id.equals(id))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Histórico de versões
+  // ---------------------------------------------------------------------------
+
+  Stream<List<NoteVersion>> watchNoteVersions(int noteId) {
+    return (select(noteVersions)
+          ..where((row) => row.noteId.equals(noteId))
+          ..orderBy([
+            (row) => OrderingTerm(
+              expression: row.createdAt,
+              mode: OrderingMode.desc,
+            ),
+            (row) => OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+          ])
+          ..limit(50))
+        .watch();
+  }
+
+  Future<List<NoteVersion>> allNoteVersions() {
+    return (select(noteVersions)..orderBy([
+          (row) =>
+              OrderingTerm(expression: row.createdAt, mode: OrderingMode.desc),
+          (row) => OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+        ]))
+        .get();
+  }
+
+  Future<void> recordNoteVersion(int noteId) async {
+    final note = await getNote(noteId);
+    if (note == null) {
+      return;
+    }
+    final latest =
+        await (select(noteVersions)
+              ..where((row) => row.noteId.equals(noteId))
+              ..orderBy([
+                (row) => OrderingTerm(
+                  expression: row.createdAt,
+                  mode: OrderingMode.desc,
+                ),
+                (row) =>
+                    OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    if (latest != null &&
+        latest.title == note.title &&
+        latest.content == note.content) {
+      return;
+    }
+    await into(noteVersions).insert(
+      NoteVersionsCompanion.insert(
+        noteId: noteId,
+        title: note.title,
+        content: note.content,
+        plainText: note.plainText,
+      ),
+    );
+    final versions =
+        await (select(noteVersions)
+              ..where((row) => row.noteId.equals(noteId))
+              ..orderBy([
+                (row) => OrderingTerm(
+                  expression: row.createdAt,
+                  mode: OrderingMode.desc,
+                ),
+                (row) =>
+                    OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+              ]))
+            .get();
+    if (versions.length > 50) {
+      for (final old in versions.skip(50)) {
+        await (delete(
+          noteVersions,
+        )..where((row) => row.id.equals(old.id))).go();
+      }
+    }
+  }
+
+  Future<void> setNoteNotebook(int id, int? notebookId) {
+    return (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(
+        notebookId: Value(notebookId),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> togglePinned(Note note) {
+    return (update(notes)..where((t) => t.id.equals(note.id))).write(
+      NotesCompanion(
+        isPinned: Value(!note.isPinned),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> setTrashed(int id, bool trashed) {
+    return (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(
+        isTrashed: Value(trashed),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> deleteNotePermanently(int id) async {
+    final syncId = await ensureSyncId('note', id);
+    await (delete(notes)..where((t) => t.id.equals(id))).go();
+    await recordTombstone('note', syncId);
+    await deleteSyncMapping('note', id);
+  }
+
+  Future<void> emptyTrash() async {
+    final trashed = await (select(
+      notes,
+    )..where((t) => t.isTrashed.equals(true))).get();
+    if (trashed.isEmpty) {
+      return;
+    }
+    await transaction(() async {
+      for (final note in trashed) {
+        final syncId = await ensureSyncId('note', note.id);
+        await recordTombstone('note', syncId);
+      }
+      await (delete(notes)..where((t) => t.isTrashed.equals(true))).go();
+      for (final note in trashed) {
+        await deleteSyncMapping('note', note.id);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tags
+  // ---------------------------------------------------------------------------
+
+  Stream<List<Tag>> watchTags() {
+    return (select(
+      tags,
+    )..orderBy([(t) => OrderingTerm(expression: t.name)])).watch();
+  }
+
+  Future<List<Tag>> allTags() => select(tags).get();
+
+  Future<Tag> ensureTag(String rawName) async {
+    final name = rawName.trim();
+    final existing = await (select(
+      tags,
+    )..where((t) => t.name.equals(name))).getSingleOrNull();
+    if (existing != null) {
+      return existing;
+    }
+    final id = await into(tags).insert(TagsCompanion.insert(name: name));
+    return (select(tags)..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  Future<void> deleteTag(int id) async {
+    final syncId = await ensureSyncId('tag', id);
+    await (delete(tags)..where((t) => t.id.equals(id))).go();
+    await recordTombstone('tag', syncId);
+    await deleteSyncMapping('tag', id);
+  }
+
+  Stream<List<Tag>> watchNoteTags(int noteId) {
+    final query =
+        select(noteTags)
+            .join([innerJoin(tags, tags.id.equalsExp(noteTags.tagId))])
+          ..where(noteTags.noteId.equals(noteId))
+          ..orderBy([OrderingTerm(expression: tags.name)]);
+    return query.watch().map(
+      (rows) => rows.map((row) => row.readTable(tags)).toList(),
+    );
+  }
+
+  Future<List<NoteTag>> allNoteTags() => select(noteTags).get();
+
+  Future<void> setNoteTags(int noteId, Iterable<int> tagIds) async {
+    await transaction(() async {
+      await (delete(noteTags)..where((t) => t.noteId.equals(noteId))).go();
+      final unique = tagIds.toSet();
+      if (unique.isNotEmpty) {
+        await batch((batch) {
+          batch.insertAll(
+            noteTags,
+            unique
+                .map(
+                  (tagId) =>
+                      NoteTagsCompanion.insert(noteId: noteId, tagId: tagId),
+                )
+                .toList(),
+          );
+        });
+      }
+      await touchNote(noteId);
+    });
+  }
+
+  Future<void> touchNote(int id) {
+    return (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(updatedAt: Value(DateTime.now())),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Anexos
+  // ---------------------------------------------------------------------------
+
+  Stream<List<Attachment>> watchAttachments(int noteId) {
+    return (select(attachments)
+          ..where((t) => t.noteId.equals(noteId))
+          ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
+        .watch();
+  }
+
+  Future<List<Attachment>> allAttachments() => select(attachments).get();
+
+  Future<Attachment?> getAttachment(String id) {
+    return (select(
+      attachments,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<void> insertAttachment(AttachmentsCompanion attachment) async {
+    await into(attachments).insert(attachment);
+    await touchNote(attachment.noteId.value);
+  }
+
+  Future<void> deleteAttachment(String id) async {
+    final attachment = await (select(
+      attachments,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    await (delete(attachments)..where((t) => t.id.equals(id))).go();
+    if (attachment != null) {
+      await touchNote(attachment.noteId);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Configurações
+  // ---------------------------------------------------------------------------
+
+  Future<String?> getSetting(String key) async {
+    final row = await (select(
+      settings,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
+    return row?.value;
+  }
+
+  Stream<String?> watchSetting(String key) {
+    return (select(settings)..where((t) => t.key.equals(key)))
+        .watchSingleOrNull()
+        .map((row) => row?.value);
+  }
+
+  Future<void> setSetting(String key, String value) {
+    return into(
+      settings,
+    ).insertOnConflictUpdate(SettingsCompanion.insert(key: key, value: value));
+  }
+
+  Future<List<Setting>> allSettings() => select(settings).get();
+
+  Future<String> getOrCreateDeviceId() async {
+    const key = 'deviceId';
+    final existing = await getSetting(key);
+    if (existing != null && existing.isNotEmpty) {
+      return existing;
+    }
+    final id = const Uuid().v4();
+    await setSetting(key, id);
+    return id;
+  }
+}

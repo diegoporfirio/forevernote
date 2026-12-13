@@ -1,0 +1,325 @@
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:local_auth/local_auth.dart';
+
+import '../core/platform_support.dart';
+import '../data/database_key_gate.dart';
+import 'vault_crypto.dart';
+import 'vault_models.dart';
+import 'vault_storage.dart';
+
+enum VaultStatus { loading, absent, locked, unlocked }
+
+class VaultSession {
+  const VaultSession({required this.metadata, required this.masterKey});
+
+  final VaultMetadata metadata;
+  final Uint8List masterKey;
+}
+
+class VaultState {
+  const VaultState({
+    required this.status,
+    this.metadata,
+    this.masterKey,
+    this.biometricsAvailable = false,
+    this.biometricsEnabled = false,
+    this.hasCachedKey = false,
+  });
+
+  final VaultStatus status;
+  final VaultMetadata? metadata;
+  final Uint8List? masterKey;
+  final bool biometricsAvailable;
+  final bool biometricsEnabled;
+  final bool hasCachedKey;
+
+  bool get isUnlocked => status == VaultStatus.unlocked;
+
+  bool get canQuickUnlock =>
+      biometricsAvailable &&
+      biometricsEnabled &&
+      hasCachedKey &&
+      metadata != null;
+
+  VaultSession? get session {
+    final metadata = this.metadata;
+    final masterKey = this.masterKey;
+    if (metadata == null || masterKey == null) {
+      return null;
+    }
+    return VaultSession(metadata: metadata, masterKey: masterKey);
+  }
+}
+
+class VaultController extends Notifier<VaultState> {
+  final LocalAuthentication _localAuth = LocalAuthentication();
+
+  VaultStorage get _storage => ref.read(vaultStorageProvider);
+  VaultCrypto get _crypto => ref.read(vaultCryptoProvider);
+
+  @override
+  VaultState build() {
+    Future<void>.microtask(_load);
+    return const VaultState(status: VaultStatus.loading);
+  }
+
+  Future<void> _load() async {
+    try {
+      final metadata = await _storage.readMetadata();
+      final enabled = await _storage.isBiometricsEnabled();
+      final cached = await _storage.readCachedMasterKey();
+
+      var available = false;
+      if (supportsLocalBiometrics) {
+        try {
+          available = await _localAuth.isDeviceSupported();
+        } catch (_) {
+          available = false;
+        }
+      }
+
+      if (metadata == null) {
+        state = VaultState(
+          status: VaultStatus.absent,
+          biometricsAvailable: available,
+        );
+        return;
+      }
+
+      state = VaultState(
+        status: VaultStatus.locked,
+        metadata: metadata,
+        biometricsAvailable: available,
+        biometricsEnabled: enabled,
+        hasCachedKey: cached != null,
+      );
+    } catch (error) {
+      state = const VaultState(status: VaultStatus.absent);
+    }
+  }
+
+  /// Cria o cofre em memória, mas só o adota depois que o usuário confirma
+  /// que guardou a chave de recuperação.
+  Future<VaultCreation> createVault({required String password}) async {
+    if (password.trim().length < 8) {
+      throw const VaultUnlockException(
+        'Use uma senha com pelo menos 8 caracteres.',
+      );
+    }
+    return _crypto.createVault(password: password);
+  }
+
+  Future<void> unlockWithPassword(String password) async {
+    final metadata = state.metadata ?? await _storage.readMetadata();
+    if (metadata == null) {
+      throw const VaultUnlockException(
+        'Nenhum cofre encontrado neste aparelho.',
+      );
+    }
+    final masterKey = await _crypto.unlockWithPassword(metadata, password);
+    await _afterUnlock(metadata, masterKey);
+  }
+
+  Future<void> unlockWithRecoveryKey(String recoveryKey) async {
+    final metadata = state.metadata ?? await _storage.readMetadata();
+    if (metadata == null) {
+      throw const VaultUnlockException(
+        'Nenhum cofre encontrado neste aparelho.',
+      );
+    }
+    final masterKey = await _crypto.unlockWithRecoveryKey(
+      metadata,
+      recoveryKey,
+    );
+    await _afterUnlock(metadata, masterKey);
+  }
+
+  Future<void> _afterUnlock(VaultMetadata metadata, Uint8List masterKey) async {
+    if (state.biometricsEnabled) {
+      await _storage.writeCachedMasterKey(masterKey);
+    }
+    await DatabaseKeyGate.instance.unlock(masterKey);
+    state = VaultState(
+      status: VaultStatus.unlocked,
+      metadata: metadata,
+      masterKey: masterKey,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: state.biometricsEnabled,
+      hasCachedKey: state.biometricsEnabled,
+    );
+  }
+
+  Future<void> unlockWithBiometrics() async {
+    final metadata = state.metadata;
+    if (metadata == null) {
+      throw const VaultUnlockException('Nenhum cofre encontrado.');
+    }
+    final cached = await _storage.readCachedMasterKey();
+    if (cached == null) {
+      throw const VaultUnlockException(
+        'Desbloqueio rápido indisponível. Entre com a senha.',
+      );
+    }
+    final authenticated = await _localAuth.authenticate(
+      localizedReason: 'Desbloquear o ForeverNote',
+      biometricOnly: false,
+    );
+    if (!authenticated) {
+      throw const VaultUnlockException(
+        'Não foi possível confirmar sua identidade.',
+      );
+    }
+    await DatabaseKeyGate.instance.unlock(cached);
+    state = VaultState(
+      status: VaultStatus.unlocked,
+      metadata: metadata,
+      masterKey: cached,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: state.biometricsEnabled,
+      hasCachedKey: true,
+    );
+  }
+
+  Future<void> setBiometricsEnabled(bool enabled) async {
+    if (enabled) {
+      final session = state.session;
+      if (session == null) {
+        throw const VaultUnlockException('Desbloqueie o cofre primeiro.');
+      }
+      final authenticated = await _localAuth.authenticate(
+        localizedReason: 'Ativar o desbloqueio rápido',
+        biometricOnly: false,
+      );
+      if (!authenticated) {
+        throw const VaultUnlockException(
+          'Não foi possível ativar o desbloqueio rápido.',
+        );
+      }
+      final cached = await _storage.writeCachedMasterKey(session.masterKey);
+      final saved = await _storage.setBiometricsEnabled(true);
+      if (!cached || !saved) {
+        throw const VaultUnlockException(
+          'O armazenamento seguro deste aparelho não está disponível. '
+          'Assine o app ou use a senha.',
+        );
+      }
+      state = VaultState(
+        status: VaultStatus.unlocked,
+        metadata: state.metadata,
+        masterKey: state.masterKey,
+        biometricsAvailable: true,
+        biometricsEnabled: true,
+        hasCachedKey: true,
+      );
+      return;
+    }
+
+    await _storage.clearCachedMasterKey();
+    await _storage.setBiometricsEnabled(false);
+    state = VaultState(
+      status: state.status,
+      metadata: state.metadata,
+      masterKey: state.masterKey,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: false,
+      hasCachedKey: false,
+    );
+  }
+
+  void lock() {
+    if (state.metadata == null) {
+      return;
+    }
+    state = VaultState(
+      status: VaultStatus.locked,
+      metadata: state.metadata,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: state.biometricsEnabled,
+      hasCachedKey: state.hasCachedKey,
+    );
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final session = state.session;
+    if (session == null) {
+      throw const VaultUnlockException('Desbloqueie o cofre primeiro.');
+    }
+    if (newPassword.trim().length < 8) {
+      throw const VaultUnlockException(
+        'Use uma senha com pelo menos 8 caracteres.',
+      );
+    }
+    await _crypto.unlockWithPassword(session.metadata, currentPassword);
+    final updated = await _crypto.rewrapPassword(
+      metadata: session.metadata,
+      masterKey: session.masterKey,
+      newPassword: newPassword,
+    );
+    await _storage.writeMetadata(updated);
+    state = VaultState(
+      status: VaultStatus.unlocked,
+      metadata: updated,
+      masterKey: session.masterKey,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: state.biometricsEnabled,
+      hasCachedKey: state.hasCachedKey,
+    );
+  }
+
+  Future<String> regenerateRecoveryKey({
+    required String currentPassword,
+  }) async {
+    final session = state.session;
+    if (session == null) {
+      throw const VaultUnlockException('Desbloqueie o cofre primeiro.');
+    }
+    await _crypto.unlockWithPassword(session.metadata, currentPassword);
+    final (updated, recovery) = await _crypto.rewrapRecovery(
+      metadata: session.metadata,
+      masterKey: session.masterKey,
+    );
+    await _storage.writeMetadata(updated);
+    state = VaultState(
+      status: VaultStatus.unlocked,
+      metadata: updated,
+      masterKey: session.masterKey,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: state.biometricsEnabled,
+      hasCachedKey: state.hasCachedKey,
+    );
+    return recovery;
+  }
+
+  Future<void> adoptVault({
+    required VaultMetadata metadata,
+    required Uint8List masterKey,
+  }) async {
+    await _storage.writeMetadata(metadata);
+    await DatabaseKeyGate.instance.unlock(masterKey);
+    state = VaultState(
+      status: VaultStatus.unlocked,
+      metadata: metadata,
+      masterKey: masterKey,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: false,
+      hasCachedKey: false,
+    );
+  }
+}
+
+final vaultStorageProvider = Provider<VaultStorage>((ref) {
+  return VaultStorage();
+});
+
+final vaultCryptoProvider = Provider<VaultCrypto>((ref) {
+  return VaultCrypto();
+});
+
+final vaultControllerProvider = NotifierProvider<VaultController, VaultState>(
+  VaultController.new,
+);

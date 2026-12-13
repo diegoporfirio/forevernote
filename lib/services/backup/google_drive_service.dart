@@ -1,0 +1,402 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:http/http.dart' as http;
+
+import '../../core/app_config.dart';
+import '../../security/vault_models.dart';
+import 'google_auth.dart';
+import 'snapshot_file.dart';
+
+class DriveBackupFile {
+  const DriveBackupFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final int size;
+  final DateTime? createdAt;
+}
+
+class DriveException implements Exception {
+  const DriveException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class GoogleDriveService {
+  GoogleDriveService(this._auth);
+
+  final GoogleAuthService _auth;
+  String? _rootFolderId;
+  String? _snapshotsFolderId;
+  String? _deltasFolderId;
+
+  bool get isConfigured => _auth.isConfigured;
+  bool get requiresWebButton => _auth.requiresWebButton;
+  String? get accountEmail => _auth.accountEmail;
+
+  Future<bool> hasSavedSession() async {
+    try {
+      return await _auth.hasSavedSession();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> connect() async {
+    final client = await _auth.client();
+    client.close();
+  }
+
+  Future<void> disconnect() async {
+    await _auth.signOut();
+    _rootFolderId = null;
+    _snapshotsFolderId = null;
+    _deltasFolderId = null;
+  }
+
+  Future<T> _withClient<T>(
+    Future<T> Function(drive.DriveApi api) action,
+  ) async {
+    final client = await _auth.client();
+    try {
+      final api = drive.DriveApi(client);
+      return await action(api);
+    } on drive.DetailedApiRequestError catch (error) {
+      throw DriveException(_describe(error));
+    } on GoogleAuthException {
+      rethrow;
+    } on Exception catch (error) {
+      throw DriveException('Falha ao falar com o Google Drive: $error');
+    } finally {
+      client.close();
+    }
+  }
+
+  String _describe(drive.DetailedApiRequestError error) {
+    return switch (error.status) {
+      401 => 'A sessão do Google expirou. Entre novamente.',
+      403 =>
+        'O Google Drive negou o acesso. '
+            'Verifique se a permissão do Drive foi concedida.',
+      404 => 'O arquivo não existe mais no Drive.',
+      429 => 'Muitas requisições ao Drive. Tente novamente em instantes.',
+      _ => 'Erro do Google Drive (${error.status}): ${error.message}',
+    };
+  }
+
+  Future<void> _ensureFolders(drive.DriveApi api) async {
+    if (_rootFolderId != null &&
+        _snapshotsFolderId != null &&
+        _deltasFolderId != null) {
+      return;
+    }
+
+    final rootQuery =
+        "name = '${AppConfig.driveFolderName}' and "
+        "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    final rootList = await api.files.list(
+      q: rootQuery,
+      spaces: 'drive',
+      pageSize: 10,
+      $fields: 'files(id,name)',
+    );
+    var rootId = (rootList.files != null && rootList.files!.isNotEmpty)
+        ? rootList.files!.first.id
+        : null;
+    if (rootId == null) {
+      final created = await api.files.create(
+        drive.File(
+          name: AppConfig.driveFolderName,
+          mimeType: 'application/vnd.google-apps.folder',
+        ),
+        $fields: 'id',
+      );
+      rootId = created.id;
+    }
+    if (rootId == null) {
+      throw const DriveException('Não foi possível criar a pasta no Drive.');
+    }
+    _rootFolderId = rootId;
+
+    final snapshotsQuery =
+        "name = '${AppConfig.driveSnapshotsFolderName}' and "
+        "'$rootId' in parents and "
+        "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    final snapshotsList = await api.files.list(
+      q: snapshotsQuery,
+      spaces: 'drive',
+      pageSize: 10,
+      $fields: 'files(id,name)',
+    );
+    var snapshotsId =
+        (snapshotsList.files != null && snapshotsList.files!.isNotEmpty)
+        ? snapshotsList.files!.first.id
+        : null;
+    if (snapshotsId == null) {
+      final created = await api.files.create(
+        drive.File(
+          name: AppConfig.driveSnapshotsFolderName,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: [rootId],
+        ),
+        $fields: 'id',
+      );
+      snapshotsId = created.id;
+    }
+    if (snapshotsId == null) {
+      throw const DriveException(
+        'Não foi possível criar a pasta de backups no Drive.',
+      );
+    }
+    _snapshotsFolderId = snapshotsId;
+
+    final deltasQuery =
+        "name = '${AppConfig.driveDeltasFolderName}' and "
+        "'$rootId' in parents and "
+        "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    final deltasList = await api.files.list(
+      q: deltasQuery,
+      spaces: 'drive',
+      pageSize: 10,
+      $fields: 'files(id,name)',
+    );
+    var deltasId = (deltasList.files != null && deltasList.files!.isNotEmpty)
+        ? deltasList.files!.first.id
+        : null;
+    if (deltasId == null) {
+      final created = await api.files.create(
+        drive.File(
+          name: AppConfig.driveDeltasFolderName,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: [rootId],
+        ),
+        $fields: 'id',
+      );
+      deltasId = created.id;
+    }
+    if (deltasId == null) {
+      throw const DriveException(
+        'Não foi possível criar a pasta de sincronização no Drive.',
+      );
+    }
+    _deltasFolderId = deltasId;
+  }
+
+  Future<void> uploadVaultMetadata(VaultMetadata metadata) async {
+    final bytes = Uint8List.fromList(
+      utf8.encode(jsonEncode(metadata.toJson())),
+    );
+    await _withClient((api) async {
+      await _ensureFolders(api);
+      final rootId = _rootFolderId!;
+      final existing = await api.files.list(
+        q:
+            "name = '${AppConfig.driveVaultFileName}' and "
+            "'$rootId' in parents and trashed = false",
+        spaces: 'drive',
+        pageSize: 10,
+        $fields: 'files(id,name)',
+      );
+      final media = drive.Media(
+        Stream<List<int>>.value(bytes),
+        bytes.length,
+        contentType: 'application/json',
+      );
+      final file = (existing.files != null && existing.files!.isNotEmpty)
+          ? existing.files!.first
+          : null;
+      if (file?.id != null) {
+        await api.files.update(
+          drive.File(),
+          file!.id!,
+          uploadMedia: media,
+          $fields: 'id',
+        );
+      } else {
+        await api.files.create(
+          drive.File(name: AppConfig.driveVaultFileName, parents: [rootId]),
+          uploadMedia: media,
+          $fields: 'id',
+        );
+      }
+    });
+  }
+
+  Future<DriveBackupFile> uploadSnapshot({
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    _assertSealed(bytes);
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final media = drive.Media(
+        Stream<List<int>>.value(bytes),
+        bytes.length,
+        contentType: 'application/octet-stream',
+      );
+      final created = await api.files.create(
+        drive.File(name: fileName, parents: [_snapshotsFolderId!]),
+        uploadMedia: media,
+        $fields: 'id,name,size,createdTime',
+      );
+      final uploadedSize = int.tryParse(created.size ?? '') ?? bytes.length;
+      if (uploadedSize != bytes.length) {
+        throw DriveException(
+          'O Google Drive recebeu $uploadedSize bytes, mas o backup tem '
+          '${bytes.length}. O arquivo foi mantido para diagnóstico.',
+        );
+      }
+      return DriveBackupFile(
+        id: created.id ?? '',
+        name: created.name ?? fileName,
+        size: uploadedSize,
+        createdAt: created.createdTime,
+      );
+    });
+  }
+
+  Future<DriveBackupFile> uploadDelta({
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    _assertSealed(bytes);
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final media = drive.Media(
+        Stream<List<int>>.value(bytes),
+        bytes.length,
+        contentType: 'application/octet-stream',
+      );
+      final created = await api.files.create(
+        drive.File(name: fileName, parents: [_deltasFolderId!]),
+        uploadMedia: media,
+        $fields: 'id,name,size,createdTime',
+      );
+      final uploadedSize = int.tryParse(created.size ?? '') ?? bytes.length;
+      if (uploadedSize != bytes.length) {
+        throw DriveException(
+          'O Google Drive recebeu $uploadedSize bytes, mas o delta tem '
+          '${bytes.length}. O arquivo foi mantido para diagnóstico.',
+        );
+      }
+      return DriveBackupFile(
+        id: created.id ?? '',
+        name: created.name ?? fileName,
+        size: uploadedSize,
+        createdAt: created.createdTime,
+      );
+    });
+  }
+
+  Future<List<DriveBackupFile>> listDeltas() async {
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final list = await api.files.list(
+        q: "'$_deltasFolderId' in parents and trashed = false",
+        spaces: 'drive',
+        orderBy: 'createdTime desc',
+        pageSize: 1000,
+        $fields: 'files(id,name,size,createdTime)',
+      );
+      return (list.files ?? const [])
+          .where((file) => file.id != null)
+          .map(
+            (file) => DriveBackupFile(
+              id: file.id!,
+              name: file.name ?? 'delta.fnec',
+              size: int.tryParse(file.size ?? '') ?? 0,
+              createdAt: file.createdTime,
+            ),
+          )
+          .toList();
+    });
+  }
+
+  Future<Uint8List> downloadDelta(String fileId, {int? expectedSize}) {
+    return downloadSnapshot(fileId, expectedSize: expectedSize);
+  }
+
+  Future<void> deleteDelta(String fileId) {
+    return deleteSnapshot(fileId);
+  }
+
+  Future<List<DriveBackupFile>> listSnapshots() async {
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final list = await api.files.list(
+        q: "'$_snapshotsFolderId' in parents and trashed = false",
+        spaces: 'drive',
+        orderBy: 'createdTime desc',
+        pageSize: 100,
+        $fields: 'files(id,name,size,createdTime)',
+      );
+      return (list.files ?? const [])
+          .where((file) => file.id != null)
+          .map(
+            (file) => DriveBackupFile(
+              id: file.id!,
+              name: file.name ?? 'backup.fnec',
+              size: int.tryParse(file.size ?? '') ?? 0,
+              createdAt: file.createdTime,
+            ),
+          )
+          .toList();
+    });
+  }
+
+  Future<Uint8List> downloadSnapshot(String fileId, {int? expectedSize}) async {
+    return _withClient((api) async {
+      final media = await api.files.get(
+        fileId,
+        downloadOptions: drive.DownloadOptions.fullMedia,
+      ) as drive.Media;
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in media.stream) {
+        builder.add(chunk);
+      }
+      final bytes = builder.toBytes();
+      if (expectedSize != null && bytes.length != expectedSize) {
+        throw DriveException(
+          'O download ficou incompleto ($bytes.length de $expectedSize '
+          'bytes). Nada foi aplicado.',
+        );
+      }
+      return bytes;
+    });
+  }
+
+  Future<void> deleteSnapshot(String fileId) async {
+    await _withClient((api) async {
+      await api.files.delete(fileId);
+    });
+  }
+
+  /// Recusa qualquer upload que não seja um arquivo `.fnec` já selado.
+  ///
+  /// Isso garante que nenhum JSON em texto claro chegue ao Google Drive por
+  /// engano, mesmo em uma chamada futura.
+  void _assertSealed(Uint8List bytes) {
+    try {
+      SnapshotFile.parse(bytes);
+    } on FormatException catch (error) {
+      throw DriveException(
+        'O upload foi bloqueado porque o conteúdo não é um backup '
+        'criptografado válido: ${error.message}',
+      );
+    }
+  }
+
+  /// Usado apenas para diagnóstico na tela de backup.
+  Future<http.Client> rawClient() => _auth.client();
+}

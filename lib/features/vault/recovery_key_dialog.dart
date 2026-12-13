@@ -1,0 +1,198 @@
+import 'dart:convert';
+
+import 'package:file_saver/file_saver.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../core/app_theme.dart';
+import '../../widgets/dialogs.dart';
+
+/// Mostra a chave de recuperação uma única vez e exige confirmação.
+Future<bool> showRecoveryKeyDialog(
+  BuildContext context, {
+  required String recoveryKey,
+  bool canDismiss = false,
+  String title = 'Guarde sua chave de recuperação',
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) {
+      return _RecoveryKeyDialog(
+        recoveryKey: recoveryKey,
+        canDismiss: canDismiss,
+        title: title,
+      );
+    },
+  );
+  return result ?? false;
+}
+
+class _RecoveryKeyDialog extends StatefulWidget {
+  const _RecoveryKeyDialog({
+    required this.recoveryKey,
+    required this.canDismiss,
+    required this.title,
+  });
+
+  final String recoveryKey;
+  final bool canDismiss;
+  final String title;
+
+  @override
+  State<_RecoveryKeyDialog> createState() => _RecoveryKeyDialogState();
+}
+
+class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
+  bool _confirmed = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.recoveryKey));
+    if (mounted) {
+      showAppSnack(context, 'Chave copiada.');
+    }
+  }
+
+  Future<void> _save() async {
+    final content =
+        '''
+ForeverNote — chave de recuperação
+==================================
+${widget.recoveryKey}
+
+Sem esta chave e sem a senha do cofre, os backups não podem ser recuperados.
+Guarde este arquivo em um lugar seguro, fora do Google Drive.
+''';
+    final location = await FileSaver.instance.saveAs(
+      name: 'forevernote-chave-recuperacao',
+      bytes: utf8.encode(content),
+      fileExtension: 'txt',
+      mimeType: MimeType.text,
+    );
+    if (mounted && location != null) {
+      showAppSnack(context, 'Chave salva.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(
+            Icons.key_outlined,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(widget.title)),
+        ],
+      ),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Esta é a única forma de recuperar seus backups se você esquecer '
+                'a senha. O ForeverNote não guarda essa chave em lugar nenhum.',
+                style: context.texts.bodyMedium?.copyWith(
+                  color: palette.inkMuted,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: palette.divider),
+                  ),
+                  child: QrImageView(
+                    data: widget.recoveryKey,
+                    version: QrVersions.auto,
+                    size: 190,
+                    backgroundColor: Colors.white,
+                    eyeStyle: const QrEyeStyle(
+                      eyeShape: QrEyeShape.square,
+                      color: Colors.black,
+                    ),
+                    dataModuleStyle: const QrDataModuleStyle(
+                      dataModuleShape: QrDataModuleShape.square,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: palette.surfaceMuted,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: palette.divider),
+                ),
+                child: SelectableText(
+                  widget.recoveryKey,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                    height: 1.6,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _copy,
+                    icon: const Icon(Icons.copy_all_outlined, size: 18),
+                    label: const Text('Copiar'),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _save,
+                    icon: const Icon(Icons.download_outlined, size: 18),
+                    label: const Text('Salvar .txt'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Material(
+                color: Colors.transparent,
+                child: CheckboxListTile(
+                  value: _confirmed,
+                  onChanged: (value) =>
+                      setState(() => _confirmed = value ?? false),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    'Guardei a chave em um lugar seguro.',
+                    style: context.texts.bodyMedium,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (widget.canDismiss)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Fechar'),
+          ),
+        FilledButton(
+          onPressed: _confirmed ? () => Navigator.of(context).pop(true) : null,
+          child: const Text('Continuar'),
+        ),
+      ],
+    );
+  }
+}

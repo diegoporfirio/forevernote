@@ -1,0 +1,352 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/security/vault_crypto.dart';
+import 'package:forevernote/services/backup/google_auth.dart';
+import 'package:forevernote/services/backup/google_drive_service.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
+import 'package:forevernote/services/backup/snapshot_file.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class _FakeFile {
+  _FakeFile({
+    required this.id,
+    required this.name,
+    required this.mimeType,
+    required this.parents,
+    required this.bytes,
+    required this.createdAt,
+  });
+
+  final String id;
+  String name;
+  final String mimeType;
+  final List<String> parents;
+  Uint8List bytes;
+  final DateTime createdAt;
+}
+
+class _FakeAuth implements GoogleAuthService {
+  _FakeAuth(this._client);
+
+  final http.Client _client;
+  bool signedOut = false;
+
+  @override
+  String? get accountEmail => 'teste@forevernote.local';
+
+  @override
+  bool get isConfigured => true;
+
+  @override
+  bool get requiresWebButton => false;
+
+  @override
+  Future<http.Client> client() async => _client;
+
+  @override
+  Future<bool> hasSavedSession() async => true;
+
+  @override
+  Future<void> restoreSession() async {}
+
+  @override
+  Future<void> signOut() async {
+    signedOut = true;
+  }
+}
+
+class _FakeDriveServer {
+  final List<_FakeFile> files = [];
+  int _nextId = 1;
+
+  http.Client get client => MockClient(_handle);
+
+  Future<http.Response> _handle(http.Request request) async {
+    final url = request.url;
+    final query = Uri.decodeComponent(url.queryParameters['q'] ?? '');
+    final method = request.method;
+
+    if (method == 'GET' && url.path == '/drive/v3/files') {
+      return _json({'files': _list(query).map(_fileJson).toList()});
+    }
+    if (method == 'POST' && url.path == '/drive/v3/files') {
+      final metadata = _metadata(request);
+      final file = _create(metadata, _media(request));
+      return _json(_fileJson(file));
+    }
+    if (method == 'POST' && url.path == '/upload/drive/v3/files') {
+      final metadata = _metadata(request);
+      final file = _create(metadata, _media(request));
+      return _json(_fileJson(file));
+    }
+    if ((method == 'PATCH' || method == 'PUT') &&
+        (url.path.startsWith('/drive/v3/files/') ||
+            url.path.startsWith('/upload/drive/v3/files/'))) {
+      final id = url.pathSegments.last;
+      final existing = files.where((file) => file.id == id).firstOrNull;
+      if (existing == null) {
+        return _notFound();
+      }
+      final metadata = _metadata(request);
+      final media = _media(request);
+      if (metadata['name'] is String) {
+        existing.name = metadata['name'] as String;
+      }
+      if (media != null) {
+        existing.bytes = media;
+      }
+      return _json(_fileJson(existing));
+    }
+    if (method == 'GET' && url.path.startsWith('/drive/v3/files/')) {
+      final id = url.pathSegments.last;
+      final file = files.where((item) => item.id == id).firstOrNull;
+      if (file == null) {
+        return _notFound();
+      }
+      if (url.queryParameters['alt'] == 'media') {
+        return http.Response.bytes(
+          file.bytes,
+          200,
+          headers: {'content-type': 'application/octet-stream'},
+        );
+      }
+      return _json(_fileJson(file));
+    }
+    if (method == 'DELETE' && url.path.startsWith('/drive/v3/files/')) {
+      final id = url.pathSegments.last;
+      files.removeWhere((file) => file.id == id);
+      return http.Response('', 204);
+    }
+    return http.Response('{"error":"rota não simulada"}', 404);
+  }
+
+  List<_FakeFile> _list(String query) {
+    final name = RegExp(r"name = '([^']+)'").firstMatch(query)?.group(1);
+    final parent = RegExp(r"'([^']+)' in parents").firstMatch(query)?.group(1);
+    final mimeType = RegExp(r"mimeType = '([^']+)'")
+        .firstMatch(query)
+        ?.group(1);
+    return files
+        .where(
+          (file) =>
+              (name == null || file.name == name) &&
+              (parent == null || file.parents.contains(parent)) &&
+              (mimeType == null || file.mimeType == mimeType),
+        )
+        .toList();
+  }
+
+  _FakeFile _create(Map<String, dynamic> metadata, Uint8List? bytes) {
+    final file = _FakeFile(
+      id: 'file-${_nextId++}',
+      name: metadata['name'] as String? ?? 'arquivo',
+      mimeType: metadata['mimeType'] as String? ?? 'application/octet-stream',
+      parents: (metadata['parents'] as List<dynamic>? ?? const [])
+          .cast<String>(),
+      bytes: bytes ?? Uint8List(0),
+      createdAt: DateTime.now(),
+    );
+    files.add(file);
+    return file;
+  }
+
+  Map<String, dynamic> _metadata(http.Request request) {
+    final body = request.body.replaceAll('\r\n', '\n');
+    if ((request.headers['content-type'] ?? '').startsWith(
+      'application/json',
+    )) {
+      return jsonDecode(body) as Map<String, dynamic>;
+    }
+    final marker = 'Content-Type: application/json; charset=utf-8';
+    final start = body.indexOf(marker);
+    if (start < 0) {
+      return {};
+    }
+    final jsonStart = body.indexOf('{', start);
+    if (jsonStart < 0) {
+      return {};
+    }
+    var depth = 0;
+    for (var index = jsonStart; index < body.length; index++) {
+      final char = body[index];
+      if (char == '{') {
+        depth++;
+      } else if (char == '}') {
+        depth--;
+        if (depth == 0) {
+          return jsonDecode(body.substring(jsonStart, index + 1))
+              as Map<String, dynamic>;
+        }
+      }
+    }
+    return {};
+  }
+
+  Uint8List? _media(http.Request request) {
+    final body = request.body.replaceAll('\r\n', '\n');
+    final marker = 'Content-Transfer-Encoding: base64';
+    final start = body.indexOf(marker);
+    if (start < 0) {
+      return null;
+    }
+    final dataStart = body.indexOf('\n\n', start);
+    if (dataStart < 0) {
+      return null;
+    }
+    final end = body.indexOf('\n--', dataStart);
+    final encoded = body
+        .substring(dataStart + 2, end < 0 ? body.length : end)
+        .replaceAll(RegExp(r'\s'), '');
+    return base64Decode(encoded);
+  }
+
+  Map<String, dynamic> _fileJson(_FakeFile file) {
+    return {
+      'id': file.id,
+      'name': file.name,
+      'mimeType': file.mimeType,
+      'parents': file.parents,
+      'size': '${file.bytes.length}',
+      'createdTime': file.createdAt.toUtc().toIso8601String(),
+    };
+  }
+
+  http.Response _json(Map<String, dynamic> body) {
+    return http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  }
+
+  http.Response _notFound() {
+    return http.Response(
+      '{"error":{"code":404,"message":"not found"}}',
+      404,
+      headers: {'content-type': 'application/json'},
+    );
+  }
+}
+
+void main() {
+  test('cria pastas, envia, lista, baixa e apaga backups', () async {
+    final server = _FakeDriveServer();
+    final auth = _FakeAuth(server.client);
+    final service = GoogleDriveService(auth);
+    final sealed = await _sealedBackup();
+
+    expect(await service.listSnapshots(), isEmpty);
+    expect(
+      server.files.where((file) => file.name == 'ForeverNote'),
+      hasLength(1),
+    );
+    expect(
+      server.files.where((file) => file.name == 'snapshots'),
+      hasLength(1),
+    );
+
+    final uploaded = await service.uploadSnapshot(
+      fileName: 'backup.fnec',
+      bytes: sealed,
+    );
+    expect(uploaded.name, 'backup.fnec');
+    final listed = await service.listSnapshots();
+    expect(listed.single.name, 'backup.fnec');
+    expect(listed.single.size, sealed.length);
+
+    final downloaded = await service.downloadSnapshot(
+      uploaded.id,
+      expectedSize: sealed.length,
+    );
+    expect(downloaded, sealed);
+
+    await service.deleteSnapshot(uploaded.id);
+    expect(await service.listSnapshots(), isEmpty);
+
+    final delta = await service.uploadDelta(
+      fileName: 'device_1.fnec',
+      bytes: sealed,
+    );
+    final deltas = await service.listDeltas();
+    expect(deltas.single.name, 'device_1.fnec');
+    expect(await service.downloadDelta(delta.id), sealed);
+    await service.deleteDelta(delta.id);
+    expect(await service.listDeltas(), isEmpty);
+  });
+
+  test('recusa upload de conteúdo em texto claro', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(_FakeAuth(server.client));
+
+    await expectLater(
+      service.uploadSnapshot(
+        fileName: 'backup.fnec',
+        bytes: Uint8List.fromList(utf8.encode('{"notes": []}')),
+      ),
+      throwsA(isA<DriveException>()),
+    );
+    expect(server.files.where((file) => file.name == 'backup.fnec'), isEmpty);
+  });
+
+  test('envia e atualiza vault.json sem duplicar', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(_FakeAuth(server.client));
+    final creation = await VaultCrypto(
+      memoryKib: 1024,
+      iterations: 1,
+      parallelism: 1,
+    ).createVault(password: 'senha-drive');
+
+    await service.listSnapshots();
+    await service.uploadVaultMetadata(creation.metadata);
+    final vaultFiles = server.files
+        .where((file) => file.name == 'vault.json')
+        .toList();
+    expect(vaultFiles, hasLength(1));
+    final decoded = jsonDecode(utf8.decode(vaultFiles.single.bytes));
+    expect(decoded['vaultId'], creation.metadata.vaultId);
+
+    await service.uploadVaultMetadata(creation.metadata);
+    expect(
+      server.files.where((file) => file.name == 'vault.json'),
+      hasLength(1),
+    );
+  });
+
+  test('desconecta a conta', () async {
+    final server = _FakeDriveServer();
+    final auth = _FakeAuth(server.client);
+    final service = GoogleDriveService(auth);
+    await service.disconnect();
+    expect(auth.signedOut, isTrue);
+  });
+}
+
+Future<Uint8List> _sealedBackup() async {
+  final creation = await VaultCrypto(
+    memoryKib: 1024,
+    iterations: 1,
+    parallelism: 1,
+  ).createVault(password: 'senha-drive');
+  return SnapshotFile.seal(
+    document: SnapshotDocument(
+      schemaVersion: SnapshotDocument.currentSchemaVersion,
+      createdAt: DateTime.now(),
+      deviceId: 'test-device',
+      appVersion: 'test',
+      notebooks: const [],
+      notes: const [],
+      tags: const [],
+      noteTags: const [],
+      attachments: const [],
+      settings: const [],
+      syncIds: const [],
+      tombstones: const [],
+    ),
+    metadata: creation.metadata,
+    masterKey: creation.masterKey,
+  );
+}
