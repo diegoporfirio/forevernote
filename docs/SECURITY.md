@@ -223,6 +223,7 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 
 ## Security roadmap
 
-- External security audit and formal crypto test vectors.
+- External security audit. Formal primitive vectors and the internal checklist
+  are in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 - Optional hidden notification previews.
 - Sharing with per-recipient key envelopes.

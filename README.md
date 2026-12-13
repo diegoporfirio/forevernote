@@ -43,7 +43,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - Google Drive only receives unreadable `.fnec` files. Vault metadata (KDF parameters and wrapped keys) travels with the backup so a new device can restore it.
 - Without the password **and** without the recovery key, nobody can recover the data.
 
-See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model and limitations.
+See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model and [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) for the audit checklist and formal crypto vectors.
 
 ## Architecture
 
