@@ -48,6 +48,9 @@ class SearchMatch {
     required this.start,
     required this.end,
     this.label,
+    this.sourceOffset,
+    this.attachmentId,
+    this.page,
   });
 
   final SearchMatchSource source;
@@ -61,6 +64,28 @@ class SearchMatch {
 
   /// File name or other source detail shown next to the snippet.
   final String? label;
+
+  /// Offset of the match in the original source text.
+  final int? sourceOffset;
+
+  /// Attachment that contains the match, when the source is an attachment.
+  final String? attachmentId;
+
+  /// 1-based PDF page, when known.
+  final int? page;
+
+  SearchMatch copyWith({int? page}) {
+    return SearchMatch(
+      source: source,
+      snippet: snippet,
+      start: start,
+      end: end,
+      label: label,
+      sourceOffset: sourceOffset,
+      attachmentId: attachmentId,
+      page: page ?? this.page,
+    );
+  }
 }
 
 /// Builds a snippet around the first occurrence of [query] in [text].
@@ -73,6 +98,7 @@ SearchMatch? buildSearchMatch({
   required String query,
   required SearchMatchSource source,
   String? label,
+  String? attachmentId,
   int contextBefore = 42,
   int contextAfter = 90,
 }) {
@@ -142,5 +168,7 @@ SearchMatch? buildSearchMatch({
     start: highlightStart,
     end: highlightStart + highlightLength,
     label: label,
+    sourceOffset: index,
+    attachmentId: attachmentId,
   );
 }

@@ -28,18 +28,29 @@ AttachmentViewerKind attachmentViewerKind(Attachment attachment) {
   return AttachmentViewerKind.other;
 }
 
-Future<void> showAttachmentViewer(BuildContext context, Attachment attachment) {
+Future<void> showAttachmentViewer(
+  BuildContext context,
+  Attachment attachment, {
+  int initialPage = 1,
+}) {
   return showDialog<void>(
     context: context,
     barrierDismissible: true,
-    builder: (context) => _AttachmentViewerDialog(attachment: attachment),
+    builder: (context) => _AttachmentViewerDialog(
+      attachment: attachment,
+      initialPage: initialPage,
+    ),
   );
 }
 
 class _AttachmentViewerDialog extends StatelessWidget {
-  const _AttachmentViewerDialog({required this.attachment});
+  const _AttachmentViewerDialog({
+    required this.attachment,
+    required this.initialPage,
+  });
 
   final Attachment attachment;
+  final int initialPage;
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +110,7 @@ class _AttachmentViewerDialog extends StatelessWidget {
                   AttachmentViewerKind.pdf => PdfViewer.data(
                     attachment.bytes,
                     sourceName: attachment.id,
+                    initialPageNumber: initialPage,
                     params: const PdfViewerParams(
                       backgroundColor: Colors.transparent,
                     ),
