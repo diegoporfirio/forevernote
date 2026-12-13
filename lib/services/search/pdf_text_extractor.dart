@@ -4,17 +4,20 @@ import 'package:image/image.dart' as img;
 import 'package:pdfrx/pdfrx.dart';
 
 import 'ocr_service.dart';
+import 'page_start.dart';
 
 class PdfExtractionResult {
   const PdfExtractionResult({
     required this.text,
     required this.pageCount,
     required this.usedOcr,
+    this.pageStarts = const [],
   });
 
   final String text;
   final int pageCount;
   final bool usedOcr;
+  final List<PageStart> pageStarts;
 }
 
 /// Extracts the text layer from a PDF and optionally OCRs scanned pages.
@@ -33,51 +36,71 @@ class PdfTextExtractor {
     final document = await PdfDocument.openData(bytes);
     try {
       final buffer = StringBuffer();
+      final pageStarts = <PageStart>[];
       final pages = document.pages.take(maxPages).toList();
       var ocrPages = 0;
       var usedOcr = false;
 
-      for (final page in pages) {
+      for (var index = 0; index < pages.length; index++) {
+        final page = pages[index];
+        final pageNumber = index + 1;
         final raw = await page.loadText();
-        final text = raw?.fullText.trim() ?? '';
-        if (text.isNotEmpty) {
-          buffer.writeln(text);
-          continue;
-        }
-        if (ocrPages >= maxOcrPages) {
-          continue;
-        }
-        final rendered = await page.render(
-          fullWidth: page.width * 2,
-          fullHeight: page.height * 2,
-        );
-        if (rendered == null) {
-          continue;
-        }
-        try {
-          final image = img.Image.fromBytes(
-            width: rendered.width,
-            height: rendered.height,
-            bytes: rendered.pixels.buffer,
-            numChannels: 4,
-            order: img.ChannelOrder.bgra,
+        var pageText = raw?.fullText.trim() ?? '';
+        if (pageText.isEmpty && ocrPages < maxOcrPages) {
+          final rendered = await page.render(
+            fullWidth: page.width * 2,
+            fullHeight: page.height * 2,
           );
-          final png = Uint8List.fromList(img.encodePng(image));
-          final recognized = await ocr.recognize(png);
-          if (recognized != null && recognized.trim().isNotEmpty) {
-            buffer.writeln(recognized.trim());
-            usedOcr = true;
-            ocrPages++;
+          if (rendered != null) {
+            try {
+              final image = img.Image.fromBytes(
+                width: rendered.width,
+                height: rendered.height,
+                bytes: rendered.pixels.buffer,
+                numChannels: 4,
+                order: img.ChannelOrder.bgra,
+              );
+              final png = Uint8List.fromList(img.encodePng(image));
+              final recognized = await ocr.recognize(png);
+              if (recognized != null && recognized.trim().isNotEmpty) {
+                pageText = recognized.trim();
+                usedOcr = true;
+                ocrPages++;
+              }
+            } finally {
+              rendered.dispose();
+            }
           }
-        } finally {
-          rendered.dispose();
         }
+
+        final normalized = normalizeExtractedText(pageText);
+        if (normalized.isEmpty) {
+          continue;
+        }
+        pageStarts.add(PageStart(page: pageNumber, offset: buffer.length));
+        buffer.write(normalized);
+        buffer.write('\n\n');
       }
 
+      var text = buffer.toString();
+      final leading = text.length - text.trimLeft().length;
+      if (leading > 0) {
+        text = text.substring(leading);
+        for (var index = 0; index < pageStarts.length; index++) {
+          final start = pageStarts[index];
+          pageStarts[index] = PageStart(
+            page: start.page,
+            offset: start.offset > leading ? start.offset - leading : 0,
+          );
+        }
+      }
+      text = text.trimRight();
+
       return PdfExtractionResult(
-        text: normalizeExtractedText(buffer.toString()),
+        text: text,
         pageCount: document.pages.length,
         usedOcr: usedOcr,
+        pageStarts: pageStarts,
       );
     } finally {
       await document.dispose();

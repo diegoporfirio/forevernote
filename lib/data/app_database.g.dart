@@ -4340,6 +4340,18 @@ class $AttachmentTextsTable extends AttachmentTexts
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _pageStartsMeta = const VerificationMeta(
+    'pageStarts',
+  );
+  @override
+  late final GeneratedColumn<String> pageStarts = GeneratedColumn<String>(
+    'page_starts',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -4359,6 +4371,7 @@ class $AttachmentTextsTable extends AttachmentTexts
     content,
     status,
     source,
+    pageStarts,
     updatedAt,
   ];
   @override
@@ -4410,6 +4423,12 @@ class $AttachmentTextsTable extends AttachmentTexts
         source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
       );
     }
+    if (data.containsKey('page_starts')) {
+      context.handle(
+        _pageStartsMeta,
+        pageStarts.isAcceptableOrUnknown(data['page_starts']!, _pageStartsMeta),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4445,6 +4464,10 @@ class $AttachmentTextsTable extends AttachmentTexts
         DriftSqlType.string,
         data['${effectivePrefix}source'],
       )!,
+      pageStarts: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}page_starts'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4464,6 +4487,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
   final String content;
   final String status;
   final String source;
+  final String pageStarts;
   final DateTime updatedAt;
   const AttachmentText({
     required this.attachmentId,
@@ -4471,6 +4495,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
     required this.content,
     required this.status,
     required this.source,
+    required this.pageStarts,
     required this.updatedAt,
   });
   @override
@@ -4481,6 +4506,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
     map['content'] = Variable<String>(content);
     map['status'] = Variable<String>(status);
     map['source'] = Variable<String>(source);
+    map['page_starts'] = Variable<String>(pageStarts);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -4492,6 +4518,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
       content: Value(content),
       status: Value(status),
       source: Value(source),
+      pageStarts: Value(pageStarts),
       updatedAt: Value(updatedAt),
     );
   }
@@ -4507,6 +4534,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
       content: serializer.fromJson<String>(json['content']),
       status: serializer.fromJson<String>(json['status']),
       source: serializer.fromJson<String>(json['source']),
+      pageStarts: serializer.fromJson<String>(json['pageStarts']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -4519,6 +4547,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
       'content': serializer.toJson<String>(content),
       'status': serializer.toJson<String>(status),
       'source': serializer.toJson<String>(source),
+      'pageStarts': serializer.toJson<String>(pageStarts),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -4529,6 +4558,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
     String? content,
     String? status,
     String? source,
+    String? pageStarts,
     DateTime? updatedAt,
   }) => AttachmentText(
     attachmentId: attachmentId ?? this.attachmentId,
@@ -4536,6 +4566,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
     content: content ?? this.content,
     status: status ?? this.status,
     source: source ?? this.source,
+    pageStarts: pageStarts ?? this.pageStarts,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   AttachmentText copyWithCompanion(AttachmentTextsCompanion data) {
@@ -4547,6 +4578,9 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
       content: data.content.present ? data.content.value : this.content,
       status: data.status.present ? data.status.value : this.status,
       source: data.source.present ? data.source.value : this.source,
+      pageStarts: data.pageStarts.present
+          ? data.pageStarts.value
+          : this.pageStarts,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -4559,14 +4593,22 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
           ..write('content: $content, ')
           ..write('status: $status, ')
           ..write('source: $source, ')
+          ..write('pageStarts: $pageStarts, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(attachmentId, noteId, content, status, source, updatedAt);
+  int get hashCode => Object.hash(
+    attachmentId,
+    noteId,
+    content,
+    status,
+    source,
+    pageStarts,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4576,6 +4618,7 @@ class AttachmentText extends DataClass implements Insertable<AttachmentText> {
           other.content == this.content &&
           other.status == this.status &&
           other.source == this.source &&
+          other.pageStarts == this.pageStarts &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -4585,6 +4628,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
   final Value<String> content;
   final Value<String> status;
   final Value<String> source;
+  final Value<String> pageStarts;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const AttachmentTextsCompanion({
@@ -4593,6 +4637,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
     this.content = const Value.absent(),
     this.status = const Value.absent(),
     this.source = const Value.absent(),
+    this.pageStarts = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -4602,6 +4647,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
     this.content = const Value.absent(),
     this.status = const Value.absent(),
     this.source = const Value.absent(),
+    this.pageStarts = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : attachmentId = Value(attachmentId),
@@ -4612,6 +4658,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
     Expression<String>? content,
     Expression<String>? status,
     Expression<String>? source,
+    Expression<String>? pageStarts,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
@@ -4621,6 +4668,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
       if (content != null) 'content': content,
       if (status != null) 'status': status,
       if (source != null) 'source': source,
+      if (pageStarts != null) 'page_starts': pageStarts,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -4632,6 +4680,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
     Value<String>? content,
     Value<String>? status,
     Value<String>? source,
+    Value<String>? pageStarts,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
@@ -4641,6 +4690,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
       content: content ?? this.content,
       status: status ?? this.status,
       source: source ?? this.source,
+      pageStarts: pageStarts ?? this.pageStarts,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -4664,6 +4714,9 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
     if (source.present) {
       map['source'] = Variable<String>(source.value);
     }
+    if (pageStarts.present) {
+      map['page_starts'] = Variable<String>(pageStarts.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -4681,6 +4734,7 @@ class AttachmentTextsCompanion extends UpdateCompanion<AttachmentText> {
           ..write('content: $content, ')
           ..write('status: $status, ')
           ..write('source: $source, ')
+          ..write('pageStarts: $pageStarts, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -9649,6 +9703,7 @@ typedef $$AttachmentTextsTableCreateCompanionBuilder =
       Value<String> content,
       Value<String> status,
       Value<String> source,
+      Value<String> pageStarts,
       Value<DateTime> updatedAt,
       Value<int> rowid,
     });
@@ -9659,6 +9714,7 @@ typedef $$AttachmentTextsTableUpdateCompanionBuilder =
       Value<String> content,
       Value<String> status,
       Value<String> source,
+      Value<String> pageStarts,
       Value<DateTime> updatedAt,
       Value<int> rowid,
     });
@@ -9729,6 +9785,11 @@ class $$AttachmentTextsTableFilterComposer
 
   ColumnFilters<String> get source => $composableBuilder(
     column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pageStarts => $composableBuilder(
+    column: $table.pageStarts,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9808,6 +9869,11 @@ class $$AttachmentTextsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pageStarts => $composableBuilder(
+    column: $table.pageStarts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -9877,6 +9943,11 @@ class $$AttachmentTextsTableAnnotationComposer
 
   GeneratedColumn<String> get source =>
       $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get pageStarts => $composableBuilder(
+    column: $table.pageStarts,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
@@ -9963,6 +10034,7 @@ class $$AttachmentTextsTableTableManager
                 Value<String> content = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> source = const Value.absent(),
+                Value<String> pageStarts = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AttachmentTextsCompanion(
@@ -9971,6 +10043,7 @@ class $$AttachmentTextsTableTableManager
                 content: content,
                 status: status,
                 source: source,
+                pageStarts: pageStarts,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -9981,6 +10054,7 @@ class $$AttachmentTextsTableTableManager
                 Value<String> content = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> source = const Value.absent(),
+                Value<String> pageStarts = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AttachmentTextsCompanion.insert(
@@ -9989,6 +10063,7 @@ class $$AttachmentTextsTableTableManager
                 content: content,
                 status: status,
                 source: source,
+                pageStarts: pageStarts,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),

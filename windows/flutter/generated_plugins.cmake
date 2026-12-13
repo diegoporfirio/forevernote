@@ -10,6 +10,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   local_auth_windows
   share_plus
   url_launcher_windows
+  winrt_ocr_flutter
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

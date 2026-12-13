@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-13
+
+### Added
+
+- Windows image OCR through the native `Windows.Media.Ocr` engine.
+- PDF page-aware search: results show the page and open the PDF at the matched page.
+- Formal Argon2id and NIST AES-256-GCM test vectors.
+- Security audit checklist covering key derivation, AEAD, payloads, storage, sync, and open items.
+
+### Changed
+
+- Added `winrt_ocr_flutter` and regenerated the Windows plugin registrant.
+- PDF extraction stores page offsets alongside the extracted text.
+
 ## [0.15.0] - 2026-12-13
 
 ### Added

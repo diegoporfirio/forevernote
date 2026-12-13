@@ -30,6 +30,9 @@ void main() {
     expect(result.usedOcr, isFalse);
     expect(result.text, contains('ForeverNote PDF search test'));
     expect(result.text, contains('Contrato de aluguel do apartamento 123.'));
+    expect(result.pageStarts, hasLength(1));
+    expect(result.pageStarts.single.page, 1);
+    expect(result.pageStarts.single.offset, 0);
   });
 
   test('falls back to OCR for pages without a text layer', () async {
@@ -40,6 +43,7 @@ void main() {
     expect(result.pageCount, 1);
     expect(result.usedOcr, isTrue);
     expect(result.text, contains('scanned page text'));
+    expect(result.pageStarts.single.page, 1);
     expect(ocr.calls, hasLength(1));
     expect(ocr.calls.single.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
   });

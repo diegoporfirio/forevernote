@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.15.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches, in-app attachment and YouTube viewers, and per-snippet encryption are implemented. An external security audit and formal crypto vectors are next.
+**Status:** MVP `0.16.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -12,7 +12,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
 - Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, links, and images).
-- Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files, with highlighted match snippets and the source (note, PDF, or image).
+- Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files, with highlighted match snippets, the source (note, PDF, or image), and the PDF page.
 - File attachments and images (images are optimized before being stored).
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
@@ -43,7 +43,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - Google Drive only receives unreadable `.fnec` files. Vault metadata (KDF parameters and wrapped keys) travels with the backup so a new device can restore it.
 - Without the password **and** without the recovery key, nobody can recover the data.
 
-See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model and limitations.
+See [docs/SECURITY.md](docs/SECURITY.md) for the full threat model and [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) for the audit checklist and formal crypto vectors.
 
 ## Architecture
 
@@ -155,7 +155,8 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Evernote `<en-crypt>` blocks are not decrypted during import.
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
-- OCR uses Apple Vision on iOS/macOS, Tesseract on Android, and Tesseract.js on the web. Windows currently supports PDF text extraction but not image OCR. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
+- OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
+- Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.
 - YouTube playback uses an embedded WebView on Android/iOS/macOS and an iframe on the web. On Windows the video opens in the default browser.
 - The conflict comparison is shown on the device that detected the conflict; the preserved copy note syncs to the other devices like any other note.
 - Offline detection uses the operating system/browser connectivity signal; a connected network without internet access may still be reported as online until a sync attempt fails.

@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/search/attachment_text_extractor.dart';
+import 'package:forevernote/services/search/page_start.dart';
 import 'package:forevernote/services/search/search_fts_query.dart';
 import 'package:forevernote/services/search/search_index_service.dart';
 
@@ -18,13 +19,23 @@ class _FakeExtractor implements AttachmentExtractor {
   @override
   Future<AttachmentExtraction> extract(Attachment attachment) async {
     calls++;
-    return AttachmentExtraction(text: text, status: 'done', source: 'fake');
+    return AttachmentExtraction(
+      text: text,
+      status: 'done',
+      source: 'fake',
+      pageStarts: const [PageStart(page: 1, offset: 0)],
+    );
   }
 
   @override
   Future<AttachmentExtraction> extractImage(Uint8List imageBytes) async {
     calls++;
-    return AttachmentExtraction(text: text, status: 'done', source: 'fake');
+    return AttachmentExtraction(
+      text: text,
+      status: 'done',
+      source: 'fake',
+      pageStarts: const [PageStart(page: 1, offset: 0)],
+    );
   }
 }
 
@@ -74,6 +85,7 @@ void main() {
     final indexed = await database.getAttachmentText('pdf-1');
     expect(indexed?.status, 'done');
     expect(indexed?.content, contains('aluguel'));
+    expect(indexed?.pageStarts, contains('"page":1'));
   });
 
   test('does not index plaintext inside encrypted snippets', () async {

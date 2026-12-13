@@ -141,6 +141,7 @@ class AttachmentTexts extends Table {
   TextColumn get content => text().withDefault(const Constant(''))();
   TextColumn get status => text().withDefault(const Constant('pending'))();
   TextColumn get source => text().withDefault(const Constant(''))();
+  TextColumn get pageStarts => text().withDefault(const Constant('[]'))();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 
   @override

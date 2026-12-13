@@ -89,12 +89,12 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 - The search index contains note text, PDF text layers, and OCR text from images
   embedded in notes and from attached files. It lives in the encrypted database
   and is not included in snapshots.
-- OCR runs on the device: Apple Vision on iOS/macOS, Tesseract on Android, and
-  Tesseract.js in the browser. On the web, the Tesseract.js runtime is loaded
+- OCR runs on the device: Apple Vision on iOS/macOS, Tesseract on Android,
+  Windows.Media.Ocr on Windows, and Tesseract.js in the browser. On the web, the Tesseract.js runtime is loaded
   from a CDN, but the image bytes are processed locally and never uploaded.
 - Encrypted snippets are represented by a placeholder in the search index; their
   ciphertext and plaintext are never indexed.
-- Windows supports PDF text extraction; image OCR is not available there yet.
+- Windows uses the native Windows.Media.Ocr engine for image text.
 
 ## Is the cloud data end-to-end encrypted?
 
@@ -223,6 +223,7 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 
 ## Security roadmap
 
-- External security audit and formal crypto test vectors.
+- External security audit. Formal primitive vectors and the internal checklist
+  are in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 - Optional hidden notification previews.
 - Sharing with per-recipient key envelopes.

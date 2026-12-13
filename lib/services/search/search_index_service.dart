@@ -156,6 +156,9 @@ class SearchIndexService {
       text: result.text,
       status: result.status,
       source: result.source,
+      pageStarts: jsonEncode(
+        result.pageStarts.map((start) => start.toJson()).toList(),
+      ),
     );
   }
 
