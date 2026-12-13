@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/search/attachment_text_extractor.dart';
 import 'package:forevernote/services/search/ocr_service.dart';
+import 'package:forevernote/services/search/page_start.dart';
 import 'package:forevernote/services/search/pdf_text_extractor.dart';
 
 class _FakePdf extends PdfTextExtractor {
@@ -41,8 +42,12 @@ void main() {
       pdf: _FakePdf(
         const PdfExtractionResult(
           text: 'conteúdo do PDF',
-          pageCount: 1,
+          pageCount: 2,
           usedOcr: false,
+          pageStarts: [
+            PageStart(page: 1, offset: 0),
+            PageStart(page: 2, offset: 5),
+          ],
         ),
       ),
       ocr: const NoopOcrService(),
@@ -53,6 +58,8 @@ void main() {
     expect(pdfResult.status, 'done');
     expect(pdfResult.text, contains('conteúdo do PDF'));
     expect(pdfResult.source, 'pdf');
+    expect(pdfResult.pageStarts, hasLength(2));
+    expect(pdfResult.pageStarts.last.page, 2);
 
     final image = AttachmentTextExtractor(
       pdf: _FakePdf(
