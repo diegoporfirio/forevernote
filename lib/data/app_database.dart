@@ -660,9 +660,11 @@ class AppDatabase extends _$AppDatabase {
       if (match != null) {
         if (match.source == SearchMatchSource.pdf) {
           final starts = _parsePageStarts(row.read<String>('page_starts'));
-          return match.copyWith(
-            page: pageForOffset(starts, match.sourceOffset ?? 0),
-          );
+          if (starts.isNotEmpty) {
+            return match.copyWith(
+              page: pageForOffset(starts, match.sourceOffset ?? 0),
+            );
+          }
         }
         return match;
       }
