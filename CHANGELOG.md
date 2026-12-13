@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-13
+
+### Fixed
+
+- Google Drive now reports “configured” only when the current platform has its own OAuth client ID, so the backup screen shows the correct setup hint.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added

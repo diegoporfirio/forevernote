@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'dart:async';
 
 import 'package:http/http.dart' as http;
@@ -30,4 +32,25 @@ abstract class GoogleAuthService {
   Future<http.Client> client();
 
   Future<void> signOut();
+}
+
+/// Whether this build has the OAuth client required by the current platform.
+bool isGoogleAuthConfiguredForPlatform({
+  required bool isWeb,
+  required TargetPlatform platform,
+  required String webClientId,
+  required String androidClientId,
+  required String iosClientId,
+  required String macosClientId,
+}) {
+  if (isWeb) {
+    return webClientId.isNotEmpty;
+  }
+  return switch (platform) {
+    TargetPlatform.android =>
+      webClientId.isNotEmpty || androidClientId.isNotEmpty,
+    TargetPlatform.iOS => iosClientId.isNotEmpty,
+    TargetPlatform.macOS => macosClientId.isNotEmpty || iosClientId.isNotEmpty,
+    _ => webClientId.isNotEmpty,
+  };
 }
