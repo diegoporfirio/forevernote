@@ -22,6 +22,7 @@ import '../../providers.dart';
 import '../../services/share_service.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
+import 'encrypted_text_embed.dart';
 import 'note_history_dialog.dart';
 import 'reminder_dialog.dart';
 import 'notes_providers.dart';
@@ -221,6 +222,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       });
     }
     await _persist(content, title);
+    if (mounted) {
+      unawaited(
+        ref
+            .read(searchIndexServiceProvider)
+            .indexInlineImagesForNote(widget.noteId),
+      );
+    }
     _saveInFlight = false;
     if (_pendingSave) {
       _pendingSave = false;
@@ -285,6 +293,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         ChangeSource.local,
       );
       _scheduleSave();
+      await _save();
     } on Exception catch (error) {
       if (mounted) {
         showAppSnack(context, error.toString(), error: true);
@@ -765,6 +774,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               controller: quill,
               onInsertImage: _insertImage,
               onAttach: _attachFile,
+              onEncryptSelection: () =>
+                  showEncryptSnippetDialog(context, quill),
             ),
           if (_busyMedia) const LinearProgressIndicator(minHeight: 2),
           Expanded(
@@ -784,9 +795,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   padding: const EdgeInsets.fromLTRB(32, 6, 32, 48),
                   maxContentWidth: 760,
                   expands: true,
-                  embedBuilders: FlutterQuillEmbeds.editorBuilders(
-                    videoEmbedConfig: null,
-                  ),
+                  embedBuilders: [
+                    ...FlutterQuillEmbeds.editorBuilders(
+                      videoEmbedConfig: null,
+                    ),
+                    const EncryptedTextEmbedBuilder(),
+                  ],
                   onLaunchUrl: (url) async {
                     final uri = Uri.tryParse(url);
                     if (uri != null) {
@@ -1206,11 +1220,13 @@ class _EditorToolbar extends StatelessWidget {
     required this.controller,
     required this.onInsertImage,
     required this.onAttach,
+    required this.onEncryptSelection,
   });
 
   final QuillController controller;
   final VoidCallback onInsertImage;
   final VoidCallback onAttach;
+  final VoidCallback onEncryptSelection;
 
   @override
   Widget build(BuildContext context) {
@@ -1269,6 +1285,11 @@ class _EditorToolbar extends StatelessWidget {
                     tooltip: context.tr('Anexar arquivo'),
                     icon: const Icon(Icons.attach_file, size: 17),
                     onPressed: onAttach,
+                  ),
+                  QuillToolbarCustomButtonOptions(
+                    tooltip: context.tr('Criptografar trecho'),
+                    icon: const Icon(Icons.lock_outline, size: 17),
+                    onPressed: onEncryptSelection,
                   ),
                 ],
               ),

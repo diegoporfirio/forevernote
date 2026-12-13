@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
 import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
 
+import '../core/delta_utils.dart';
+
 import '../l10n/app_strings.dart';
 
 class HtmlService {
@@ -12,7 +14,7 @@ class HtmlService {
   String exportDelta(String deltaJson, {String? title}) {
     final effectiveTitle = title ?? AppStrings.tr('Nota');
     try {
-      final decoded = jsonDecode(deltaJson);
+      final decoded = jsonDecode(deltaJsonForExport(deltaJson));
       if (decoded is! List) {
         return '';
       }

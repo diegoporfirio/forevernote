@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_quill/quill_delta.dart' show Delta;
 import 'package:markdown/markdown.dart' as md;
+
+import '../core/delta_utils.dart';
+
 import 'package:markdown_quill/markdown_quill.dart';
 
 class MarkdownService {
@@ -10,7 +13,7 @@ class MarkdownService {
   /// Converts a note Delta to Markdown for export.
   String exportDelta(String deltaJson) {
     try {
-      final decoded = jsonDecode(deltaJson);
+      final decoded = jsonDecode(deltaJsonForExport(deltaJson));
       if (decoded is! List) {
         return '';
       }

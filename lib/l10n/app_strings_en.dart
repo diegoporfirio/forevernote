@@ -406,6 +406,8 @@ const Map<String, String> englishStrings = <String, String>{
 
   '{count} dias': '{count} days',
 
+  'Buscar em notas, PDFs e imagens…': 'Search notes, PDFs, and images…',
+
   // Notes
   'Escreva algo...': 'Write something...',
   'Título': 'Title',
@@ -1047,6 +1049,64 @@ const Map<String, String> englishStrings = <String, String>{
   'Lembretes vencidos': 'Due reminders',
 
   'Concluir todos': 'Mark all done',
+
+  '[texto criptografado]': '[encrypted text]',
+
+  'Texto criptografado inválido': 'Invalid encrypted text',
+
+  'Texto criptografado inválido ou corrompido.':
+      'Invalid or corrupted encrypted text.',
+
+  'Texto criptografado': 'Encrypted text',
+
+  'Texto criptografado • {hint}': 'Encrypted text • {hint}',
+
+  'Selecione um texto para criptografar.': 'Select text to encrypt.',
+
+  'Selecione apenas texto, sem imagens ou anexos.':
+      'Select text only, without images or attachments.',
+
+  'Texto criptografado.': 'Text encrypted.',
+
+  'Criptografar trecho': 'Encrypt selection',
+
+  'O trecho será substituído por um bloco criptografado. Sem esta senha, o conteúdo não pode ser lido nem recuperado.': 'The selection will be replaced by an encrypted block. Without this password, the content cannot be read or recovered.',
+
+  'Senha do trecho': 'Snippet password',
+
+  'Confirmar senha do trecho': 'Confirm snippet password',
+
+  'Dica (opcional)': 'Hint (optional)',
+
+  'Ex.: senha do banco': 'E.g. bank password',
+
+  'Criptografar': 'Encrypt',
+
+  'Informe uma senha para criptografar.': 'Enter a password to encrypt.',
+
+  'Informe a senha do texto criptografado.':
+      'Enter the encrypted text password.',
+
+  'Senha incorreta ou texto criptografado corrompido.':
+      'Incorrect password or corrupted encrypted text.',
+
+  'Versão de texto criptografado não suportada.':
+      'Unsupported encrypted text version.',
+
+  'Não foi possível criptografar: {error}': 'Could not encrypt: {error}',
+
+  'Não foi possível descriptografar: {error}': 'Could not decrypt: {error}',
+
+  'Dica: {hint}': 'Hint: {hint}',
+
+  'Descriptografar': 'Decrypt',
+
+  'Reindexar PDFs e imagens': 'Reindex PDFs and images',
+
+  'Atualiza o texto pesquisável dos anexos.':
+      'Refreshes the searchable text of attachments.',
+
+  'Reindexação iniciada.': 'Reindexing started.',
 
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',

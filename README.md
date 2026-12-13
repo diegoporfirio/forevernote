@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.13.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync, web clipper, reminders, delta retention, and rollback detection are implemented. An external security audit and formal crypto vectors are next.
+**Status:** MVP `0.14.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync, web clipper, reminders, delta retention, rollback detection, full-text search with PDF/image OCR, and per-snippet encryption are implemented. An external security audit and formal crypto vectors are next.
 
 ## Features
 
@@ -12,7 +12,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
 - Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, links, and images).
-- Notebooks, tags, pinned notes, trash, and search by title or content.
+- Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files.
 - File attachments and images (images are optimized before being stored).
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
@@ -21,6 +21,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, and attachments. A full encrypted snapshot is kept for new-device bootstrap.
 - **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot.
 - **Note version history** with restore.
+- **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. Encrypted snippets are never indexed or shown without the password.
 - **Note templates** (meeting, journal, idea, checklist), create from a template, and save any note as a template.
 - **Share notes** through the system sheet as text, HTML, or PDF.
 - **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.
@@ -52,7 +53,7 @@ lib/
   data/          Drift database, tables, migrations, encrypted bootstrap
   features/      UI and Riverpod controllers grouped by feature
   security/      vault, Argon2id, AES-GCM, recovery key
-  services/      attachments, import/export, backup, Google Drive, sync
+  services/      attachments, import/export, backup, Google Drive, sync, search, OCR
   widgets/       shared widgets
   l10n/          generated localizations and ARB files
 ```
@@ -117,7 +118,7 @@ fvm flutter build apk --release
 
 ### Windows
 
-Flutter cannot build Windows on macOS. The repository includes a GitHub Actions workflow (`windows-latest`). On Windows, Drive sign-in uses the **Desktop** OAuth client and the loopback flow in the browser.
+Flutter cannot build Windows on macOS. The repository includes a GitHub Actions workflow (`windows-latest`). On Windows, Drive sign-in uses the **Desktop** OAuth client and the loopback flow in the browser. Enable Windows **Developer Mode** before building: `pdfrx` uses Dart native assets that create symbolic links.
 
 ## Testing
 
@@ -152,6 +153,8 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Evernote `<en-crypt>` blocks are not decrypted during import.
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
+- OCR uses Apple Vision on iOS/macOS, Tesseract on Android, and Tesseract.js on the web. Windows currently supports PDF text extraction but not image OCR. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
+- Encrypted snippets cannot be recovered without their password. The password is never stored; losing it means losing that snippet.
 - Deleting all data requires typing `DELETE`; if Google Drive is connected, the ForeverNote folder and every cloud backup are deleted too.
 - The UI is localized in English and Brazilian Portuguese; other locales fall back to English. The language can be overridden in Settings.
 

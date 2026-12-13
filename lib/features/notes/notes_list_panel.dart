@@ -211,7 +211,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                 onChanged: (value) =>
                     ref.read(notesFilterProvider.notifier).setQuery(value),
                 decoration: InputDecoration(
-                  hintText: context.tr('Buscar nas notas…'),
+                  hintText: context.tr('Buscar em notas, PDFs e imagens…'),
                   prefixIcon: const Icon(Icons.search, size: 18),
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(

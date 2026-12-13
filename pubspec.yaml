@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.13.0+13
+version: 0.14.0+14
 
 environment:
   sdk: ^3.13.7
@@ -76,6 +76,8 @@ dependencies:
   web: ^1.1.2
   flutter_local_notifications: ^23.0.4
   timezone: ^0.11.2
+  tesseract_ocr: ^0.6.0
+  pdfrx: ^2.13.1
 
 dev_dependencies:
   flutter_test:
@@ -104,6 +106,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/tessdata_config.json
+    - assets/tessdata/
 
   fonts:
     - family: Inter
@@ -188,3 +194,10 @@ hooks:
   user_defines:
     sqlite3:
       source: sqlcipher
+
+
+# Vendored to remove the macOS/iOS podspec entries that conflict with
+# CocoaPods. Apple platforms use the Vision OCR channel instead.
+dependency_overrides:
+  tesseract_ocr:
+    path: third_party/tesseract_ocr
