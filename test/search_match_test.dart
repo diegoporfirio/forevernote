@@ -78,4 +78,37 @@ void main() {
 
     expect(await database.findSearchMatch(noteId, 'inexistente'), equals(null));
   });
+
+  test('does not invent a PDF page when page offsets are missing', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Documento',
+      content: jsonEncode([
+        {'insert': 'texto\n'},
+      ]),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-old',
+        noteId: noteId,
+        name: 'antigo.pdf',
+        mimeType: 'application/pdf',
+        size: 1,
+        sha256: 'b',
+        bytes: Uint8List.fromList([1]),
+      ),
+    );
+    await database.upsertAttachmentText(
+      attachmentId: 'pdf-old',
+      noteId: noteId,
+      text: 'conteúdo antigo',
+      status: 'done',
+      source: 'pdf',
+    );
+
+    final match = await database.findSearchMatch(noteId, 'antigo');
+    expect(match?.source, SearchMatchSource.pdf);
+    expect(match?.page, equals(null));
+  });
 }
