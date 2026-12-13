@@ -156,6 +156,7 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
 - OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
+- Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.
 - YouTube playback uses an embedded WebView on Android/iOS/macOS and an iframe on the web. On Windows the video opens in the default browser.
 - The conflict comparison is shown on the device that detected the conflict; the preserved copy note syncs to the other devices like any other note.
 - Offline detection uses the operating system/browser connectivity signal; a connected network without internet access may still be reported as online until a sync attempt fails.
