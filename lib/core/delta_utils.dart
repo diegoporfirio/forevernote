@@ -21,6 +21,8 @@ String plainTextFromDeltaJson(String content) {
         buffer.write(insert);
       } else if (insert is Map && insert.containsKey('encrypted_text')) {
         buffer.write(' ${AppStrings.tr('[texto criptografado]')} ');
+      } else if (insert is Map && insert['youtube'] is String) {
+        buffer.write(' https://youtu.be/${insert['youtube']} ');
       }
     }
     return buffer.toString().replaceAll('﻿', '');
@@ -52,6 +54,11 @@ String deltaJsonForExport(String content) {
         if (insert is Map && insert.containsKey('encrypted_text')) {
           return <String, dynamic>{
             'insert': ' [${AppStrings.tr('[texto criptografado]')}] ',
+          };
+        }
+        if (insert is Map && insert['youtube'] is String) {
+          return <String, dynamic>{
+            'insert': 'https://youtu.be/${insert['youtube']}',
           };
         }
       }
