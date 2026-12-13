@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../providers.dart';
 import 'attachment_service.dart';
@@ -6,6 +7,7 @@ import 'enex_importer.dart';
 import 'html_service.dart';
 import 'pdf_service.dart';
 import 'share_service.dart';
+import 'web_clipper_service.dart';
 import 'markdown_service.dart';
 
 final attachmentServiceProvider = Provider<AttachmentService>((ref) {
@@ -30,4 +32,13 @@ final pdfServiceProvider = Provider<PdfService>((ref) {
 
 final shareServiceProvider = Provider<ShareService>((ref) {
   return const ShareService(SharePlusGateway());
+});
+
+final webClipperServiceProvider = Provider<WebClipperService>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return WebClipperService(
+    client: client,
+    htmlService: ref.watch(htmlServiceProvider),
+  );
 });
