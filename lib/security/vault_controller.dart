@@ -223,6 +223,7 @@ class VaultController extends Notifier<VaultState> {
         biometricsAvailable: true,
         biometricsEnabled: true,
         hasCachedKey: true,
+        biometricType: state.biometricType,
       );
       return;
     }
@@ -236,6 +237,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: false,
       hasCachedKey: false,
+      biometricType: state.biometricType,
     );
   }
 
@@ -249,6 +251,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: state.biometricsEnabled,
       hasCachedKey: state.hasCachedKey,
+      biometricType: state.biometricType,
     );
   }
 
@@ -277,6 +280,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: state.biometricsEnabled,
       hasCachedKey: state.hasCachedKey,
+      biometricType: state.biometricType,
     );
   }
 
@@ -300,6 +304,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: state.biometricsEnabled,
       hasCachedKey: state.hasCachedKey,
+      biometricType: state.biometricType,
     );
     return recovery;
   }
@@ -325,6 +330,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: false,
       hasCachedKey: false,
+      biometricType: state.biometricType,
     );
   }
 }
