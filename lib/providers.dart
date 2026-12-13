@@ -169,14 +169,29 @@ final autoLockSettingsProvider =
     );
 
 class SyncSettings {
-  const SyncSettings({this.autoSyncOnOpen = true, this.backupRetention = 20});
+  const SyncSettings({
+    this.autoSyncOnOpen = true,
+    this.autoSyncOnChange = true,
+    this.autoSyncIntervalMinutes = 5,
+    this.backupRetention = 20,
+  });
 
   final bool autoSyncOnOpen;
+  final bool autoSyncOnChange;
+  final int autoSyncIntervalMinutes;
   final int backupRetention;
 
-  SyncSettings copyWith({bool? autoSyncOnOpen, int? backupRetention}) {
+  SyncSettings copyWith({
+    bool? autoSyncOnOpen,
+    bool? autoSyncOnChange,
+    int? autoSyncIntervalMinutes,
+    int? backupRetention,
+  }) {
     return SyncSettings(
       autoSyncOnOpen: autoSyncOnOpen ?? this.autoSyncOnOpen,
+      autoSyncOnChange: autoSyncOnChange ?? this.autoSyncOnChange,
+      autoSyncIntervalMinutes:
+          autoSyncIntervalMinutes ?? this.autoSyncIntervalMinutes,
       backupRetention: backupRetention ?? this.backupRetention,
     );
   }
@@ -188,11 +203,20 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     final database = ref.watch(databaseProvider);
     final auto =
         (await database.getSetting('autoSyncOnOpen') ?? 'true') != 'false';
+    final autoOnChange =
+        (await database.getSetting('autoSyncOnChange') ?? 'true') != 'false';
+    final interval =
+        int.tryParse(
+          await database.getSetting('autoSyncIntervalMinutes') ?? '',
+        ) ??
+        5;
     final retention =
         int.tryParse(await database.getSetting('backupRetentionCount') ?? '') ??
         20;
     return SyncSettings(
       autoSyncOnOpen: auto,
+      autoSyncOnChange: autoOnChange,
+      autoSyncIntervalMinutes: interval.clamp(0, 120).toInt(),
       backupRetention: retention.clamp(0, 500).toInt(),
     );
   }
@@ -203,6 +227,23 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     await ref
         .read(databaseProvider)
         .setSetting('autoSyncOnOpen', value ? 'true' : 'false');
+  }
+
+  Future<void> setAutoSyncOnChange(bool value) async {
+    final current = state.value ?? const SyncSettings();
+    state = AsyncData(current.copyWith(autoSyncOnChange: value));
+    await ref
+        .read(databaseProvider)
+        .setSetting('autoSyncOnChange', value ? 'true' : 'false');
+  }
+
+  Future<void> setAutoSyncInterval(int minutes) async {
+    final current = state.value ?? const SyncSettings();
+    final normalized = minutes.clamp(0, 120).toInt();
+    state = AsyncData(current.copyWith(autoSyncIntervalMinutes: normalized));
+    await ref
+        .read(databaseProvider)
+        .setSetting('autoSyncIntervalMinutes', '$normalized');
   }
 
   Future<void> setBackupRetention(int value) async {
