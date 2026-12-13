@@ -1,0 +1,77 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import 'features/backup/backup_screen.dart';
+import 'features/import/import_screen.dart';
+import 'features/notes/note_editor.dart';
+import 'features/settings/settings_screen.dart';
+import 'features/shell/app_shell.dart';
+import 'features/vault/vault_gate.dart';
+import 'l10n/app_strings.dart';
+
+final routerProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    initialLocation: '/',
+    routes: [
+      ShellRoute(
+        builder: (context, state, child) => VaultGate(child: child),
+        routes: [
+          GoRoute(path: '/', builder: (context, state) => const AppShell()),
+          GoRoute(
+            path: '/note/:id',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '');
+              if (id == null) {
+                return const _RouteError();
+              }
+              return NoteEditorPage(noteId: id);
+            },
+          ),
+          GoRoute(
+            path: '/settings',
+            builder: (context, state) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: '/backup',
+            builder: (context, state) => const BackupScreen(),
+          ),
+          GoRoute(
+            path: '/import',
+            builder: (context, state) => const ImportScreen(),
+          ),
+        ],
+      ),
+    ],
+    errorBuilder: (context, state) => const _RouteError(),
+  );
+});
+
+class _RouteError extends StatelessWidget {
+  const _RouteError();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.explore_off_outlined, size: 36),
+            const SizedBox(height: 12),
+            Text(
+              context.tr('Página não encontrada'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => context.go('/'),
+              child: Text(context.tr('Voltar ao início')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

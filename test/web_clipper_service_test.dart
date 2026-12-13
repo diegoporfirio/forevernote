@@ -1,0 +1,90 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/services/html_service.dart';
+import 'package:forevernote/services/web_clipper_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  const html = '''
+<!doctype html>
+<html>
+  <head>
+    <title>Fallback title</title>
+    <meta property="og:title" content="My article" />
+    <meta property="og:site_name" content="Example" />
+  </head>
+  <body>
+    <nav>Menu</nav>
+    <article>
+      <h1>Hello</h1>
+      <p>Hello world from the article.</p>
+      <script>alert('xss')</script>
+    </article>
+    <footer>Footer</footer>
+  </body>
+</html>
+''';
+
+  WebClipperService service(
+    http.Client client, {
+    int maxBytes = 2 * 1024 * 1024,
+  }) {
+    return WebClipperService(
+      client: client,
+      htmlService: const HtmlService(),
+      maxBytes: maxBytes,
+    );
+  }
+
+  test('extracts the title, readable content, and source URL', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        html,
+        200,
+        headers: {'content-type': 'text/html; charset=utf-8'},
+      ),
+    );
+    final page = await service(client).clip('https://example.com/post');
+
+    expect(page.title, 'My article');
+    expect(page.siteName, 'Example');
+    final delta = jsonDecode(page.deltaJson) as List;
+    final text = delta
+        .whereType<Map>()
+        .map((row) => row['insert'])
+        .whereType<String>()
+        .join();
+    expect(text, contains('Hello world from the article.'));
+    expect(text, isNot(contains('alert')));
+    expect(text, isNot(contains('Menu')));
+    expect(text, contains('https://example.com/post'));
+  });
+
+  test('rejects invalid URLs and non-success responses', () async {
+    final client = MockClient((_) async => http.Response('nope', 500));
+    await expectLater(
+      service(client).clip('ftp://example.com'),
+      throwsA(isA<WebClipException>()),
+    );
+    await expectLater(
+      service(client).clip('https://example.com/error'),
+      throwsA(isA<WebClipException>()),
+    );
+  });
+
+  test('rejects pages larger than the configured limit', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        '<html><body>${'x' * 1000}</body></html>',
+        200,
+        headers: {'content-type': 'text/html; charset=utf-8'},
+      ),
+    );
+    await expectLater(
+      service(client, maxBytes: 100).clip('https://example.com/big'),
+      throwsA(isA<WebClipException>()),
+    );
+  });
+}

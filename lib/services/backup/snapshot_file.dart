@@ -1,0 +1,147 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+
+import '../../l10n/app_strings.dart';
+import '../../security/vault_crypto.dart';
+import '../../security/vault_models.dart';
+import 'snapshot_document.dart';
+
+/// `.fnec` backup file.
+///
+/// Structure:
+/// ```
+/// "FNEC" (4 bytes) | version (1 byte) | header size (uint32 BE)
+/// JSON header (vault metadata) | sealed payload (AES-256-GCM)
+/// ```
+///
+/// The header is authenticated by the AAD, so changing it invalidates the backup.
+FormatException _formatError(String message) =>
+    FormatException(AppStrings.tr(message));
+
+class SnapshotFile {
+  const SnapshotFile({
+    required this.metadata,
+    required this.headerBytes,
+    required this.sealedPayload,
+  });
+
+  static const List<int> magic = [0x46, 0x4E, 0x45, 0x43]; // FNEC
+  static const int currentVersion = 1;
+  static const int _maxHeaderBytes = 64 * 1024;
+  static const int maxBackupBytes = 512 * 1024 * 1024;
+
+  final VaultMetadata metadata;
+  final Uint8List headerBytes;
+  final Uint8List sealedPayload;
+
+  static String fileNameFor(DateTime date) {
+    final local = date.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return 'forevernote-${local.year}${two(local.month)}${two(local.day)}'
+        '-${two(local.hour)}${two(local.minute)}${two(local.second)}.fnec';
+  }
+
+  static Future<Uint8List> seal({
+    required SnapshotDocument document,
+    required VaultMetadata metadata,
+    required Uint8List masterKey,
+  }) async {
+    final headerJson = jsonEncode(<String, dynamic>{
+      'kind': 'forevernote-snapshot',
+      'version': currentVersion,
+      'metadata': metadata.toJson(),
+    });
+    final headerBytes = Uint8List.fromList(utf8.encode(headerJson));
+    final headerHash = sha256.convert(headerBytes).bytes;
+    final aad = _aadFor(headerHash);
+    final snapshotJson = encodeSnapshotJson(document);
+    final compressed = GZipEncoder().encodeBytes(snapshotJson);
+    final sealed = await VaultCrypto.seal(
+      keyBytes: masterKey,
+      clearBytes: compressed,
+      aad: aad,
+    );
+
+    final builder = BytesBuilder(copy: false)
+      ..add(magic)
+      ..addByte(currentVersion);
+    final lengthBytes = ByteData(4)
+      ..setUint32(0, headerBytes.length, Endian.big);
+    builder
+      ..add(lengthBytes.buffer.asUint8List())
+      ..add(headerBytes)
+      ..add(sealed);
+    return builder.toBytes();
+  }
+
+  static SnapshotFile parse(Uint8List bytes) {
+    if (bytes.length < magic.length + 1 + 4 + 12 + 16) {
+      throw _formatError('Arquivo de backup muito curto ou corrompido.');
+    }
+    for (var index = 0; index < magic.length; index++) {
+      if (bytes[index] != magic[index]) {
+        throw _formatError('Este arquivo não é um backup do ForeverNote.');
+      }
+    }
+    final version = bytes[4];
+    if (version != currentVersion) {
+      throw FormatException(
+        AppStrings.tr(
+          'Versão de backup não suportada ({version}).',
+          args: {'version': version},
+        ),
+      );
+    }
+    final headerLength = ByteData.sublistView(
+      bytes,
+      5,
+      9,
+    ).getUint32(0, Endian.big);
+    if (headerLength <= 0 || headerLength > _maxHeaderBytes) {
+      throw _formatError('Cabeçalho de backup inválido.');
+    }
+    final headerStart = 9;
+    final headerEnd = headerStart + headerLength;
+    if (headerEnd >= bytes.length) {
+      throw _formatError('Cabeçalho de backup truncado.');
+    }
+    final headerBytes = Uint8List.sublistView(bytes, headerStart, headerEnd);
+    final sealedPayload = Uint8List.sublistView(bytes, headerEnd);
+    final headerJson = jsonDecode(utf8.decode(headerBytes));
+    if (headerJson is! Map) {
+      throw _formatError('Cabeçalho de backup inválido.');
+    }
+    final map = headerJson.cast<String, dynamic>();
+    final metadataJson = map['metadata'];
+    if (metadataJson is! Map) {
+      throw _formatError('Metadados do cofre não encontrados.');
+    }
+    return SnapshotFile(
+      metadata: VaultMetadata.fromJson(metadataJson.cast<String, dynamic>()),
+      headerBytes: headerBytes,
+      sealedPayload: sealedPayload,
+    );
+  }
+
+  Future<SnapshotDocument> decrypt(Uint8List masterKey) async {
+    final headerHash = sha256.convert(headerBytes).bytes;
+    final clear = await VaultCrypto.open(
+      keyBytes: masterKey,
+      sealedBytes: sealedPayload,
+      aad: _aadFor(headerHash),
+    );
+    final decompressed = GZipDecoder().decodeBytes(
+      clear,
+      verify: true,
+      maxOutputSize: maxBackupBytes,
+    );
+    return decodeSnapshotJson(decompressed);
+  }
+
+  static List<int> _aadFor(List<int> headerHash) {
+    return utf8.encode('forevernote:snapshot:v1:${base64Encode(headerHash)}');
+  }
+}

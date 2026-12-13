@@ -1,0 +1,133 @@
+import 'package:drift/drift.dart';
+
+class Notebooks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 120)();
+  TextColumn get color => text().nullable()();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+class Notes extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get notebookId => integer().nullable().references(
+    Notebooks,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get content => text()();
+  TextColumn get plainText => text().withDefault(const Constant(''))();
+  BoolColumn get isPinned => boolean().withDefault(const Constant(false))();
+  BoolColumn get isTrashed => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+  IntColumn get revision => integer().withDefault(const Constant(1))();
+}
+
+class Tags extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 60).unique()();
+  TextColumn get color => text().nullable()();
+}
+
+class NoteTags extends Table {
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  IntColumn get tagId =>
+      integer().references(Tags, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {noteId, tagId};
+}
+
+class Attachments extends Table {
+  TextColumn get id => text()();
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  TextColumn get name => text()();
+  TextColumn get mimeType => text()();
+  IntColumn get size => integer()();
+  TextColumn get sha256 => text()();
+  BlobColumn get bytes => blob()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class Settings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
+}
+
+/// Maps local IDs (integers, specific to each database) to stable
+/// identifiers used in sync between devices.
+class SyncIds extends Table {
+  TextColumn get entity => text()();
+  IntColumn get localId => integer()();
+  TextColumn get syncId => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {entity, localId};
+}
+
+/// Tombstones of permanently deleted entities, so the deletion
+/// propagates during sync instead of the note being resurrected.
+class SyncTombstones extends Table {
+  TextColumn get entity => text()();
+  TextColumn get syncId => text()();
+  DateTimeColumn get deletedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {entity, syncId};
+}
+
+/// Reusable note templates (meeting, journal, idea, etc.).
+class NoteTemplates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 80)();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get content => text()();
+  TextColumn get plainText => text().withDefault(const Constant(''))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Local version history of a note, preserved before each change.
+class NoteVersions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  TextColumn get title => text()();
+  TextColumn get content => text()();
+  TextColumn get plainText => text()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Local recovery points created before syncs and restorations.
+///
+/// They hold a full compressed snapshot inside the encrypted database
+/// itself, to undo an unexpected merge without relying on the cloud.
+class RecoveryPoints extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  TextColumn get reason => text()();
+  IntColumn get noteCount => integer().withDefault(const Constant(0))();
+  IntColumn get attachmentCount => integer().withDefault(const Constant(0))();
+  BlobColumn get data => blob()();
+}
+
+/// Local reminders attached to notes.
+class Reminders extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  DateTimeColumn get remindAt => dateTime()();
+  TextColumn get message => text().withDefault(const Constant(''))();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}

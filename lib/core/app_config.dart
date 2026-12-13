@@ -1,0 +1,61 @@
+/// Static application configuration.
+///
+/// Google Cloud IDs are injected at build time with `--dart-define`,
+/// for example:
+///
+/// ```
+/// flutter run -d macos \
+///   --dart-define=GOOGLE_MACOS_CLIENT_ID=...apps.googleusercontent.com
+/// ```
+///
+/// See `docs/GOOGLE_DRIVE_SETUP.md` for the complete walkthrough.
+class AppConfig {
+  const AppConfig._();
+
+  static const String appName = 'ForeverNote';
+  static const String appTagline = 'Suas notas, para sempre.';
+  static const String appVersion = '0.13.0';
+
+  static const String googleAndroidClientId = String.fromEnvironment(
+    'GOOGLE_ANDROID_CLIENT_ID',
+  );
+  static const String googleIosClientId = String.fromEnvironment(
+    'GOOGLE_IOS_CLIENT_ID',
+  );
+  static const String googleMacosClientId = String.fromEnvironment(
+    'GOOGLE_MACOS_CLIENT_ID',
+  );
+  static const String googleWebClientId = String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+  );
+  static const String googleDesktopClientId = String.fromEnvironment(
+    'GOOGLE_DESKTOP_CLIENT_ID',
+  );
+  static const String googleDesktopClientSecret = String.fromEnvironment(
+    'GOOGLE_DESKTOP_CLIENT_SECRET',
+  );
+
+  /// Minimal Drive scope: the app only sees files it created itself.
+  static const String driveScope = 'https://www.googleapis.com/auth/drive.file';
+
+  static const String driveFolderName = 'ForeverNote';
+  static const String driveVaultFileName = 'vault.json';
+  static const String driveSyncManifestFileName = 'sync-manifest.fnmn';
+  static const String driveSnapshotsFolderName = 'snapshots';
+  static const String driveDeltasFolderName = 'deltas';
+
+  /// Name of the local backup file, without extension.
+  static const String backupFilePrefix = 'forevernote-backup';
+
+  static bool get hasDesktopClientId =>
+      googleDesktopClientId.isNotEmpty && googleDesktopClientSecret.isNotEmpty;
+
+  static bool get hasGoogleClientId =>
+      googleWebClientId.isNotEmpty ||
+      googleAndroidClientId.isNotEmpty ||
+      googleIosClientId.isNotEmpty ||
+      googleMacosClientId.isNotEmpty ||
+      hasDesktopClientId;
+
+  static bool get driveConfigured => hasGoogleClientId;
+}

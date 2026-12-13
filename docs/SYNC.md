@@ -1,0 +1,125 @@
+# Device synchronization (v3 — incremental with integrity checks)
+
+Sync uses Google Drive as transport and the same `.fnec` format as backups, but
+each device publishes only what changed since its last sync. The app syncs when
+it opens or resumes, periodically while open, and shortly after local changes.
+
+## Flow
+
+1. Read the authenticated `sync-manifest.fnmn` from the `ForeverNote` folder.
+   If rollback checking is enabled and the remote sequence is lower than the
+   last sequence seen on this device, abort without applying anything.
+2. If the device never synced, or the latest full snapshot is newer than
+   `lastSyncAt`, download and merge the full snapshot first.
+3. List `ForeverNote/deltas`, ignore this device's own deltas and deltas already
+   applied, decrypt each one with the master key, and merge.
+4. Merge rules:
+   - notebooks and tags are created or updated;
+   - new notes are imported with attachments and tags;
+   - existing notes use `updatedAt` as the version criterion;
+   - if both sides changed the same note since the last sync, the losing version
+     is preserved as a copy with `(conflict …)` in the title;
+   - remote tombstones move the note to the local trash (the content is not
+     destroyed) and prevent it from coming back;
+   - attachments are merged by name/hash and are never deleted by an incomplete
+     remote snapshot;
+   - edits made in the same second as a remote deletion are preserved as a copy
+     before the original goes to the trash.
+5. Capture a delta with everything changed since `lastSyncAt` minus two seconds
+   and upload it as `<deviceId>_<timestamp>.fnec`.
+6. If there is no full snapshot or the last one is older than 24 hours, upload a
+   full snapshot and refresh `vault.json`.
+7. Prune deltas that are older than both the configured retention and the
+   latest full snapshot. Deltas not covered by a snapshot are never deleted.
+8. Seal and upload a new sync manifest with a higher sequence.
+9. Store `lastSyncAt`, the applied-delta list, and the manifest sequence.
+
+## Automatic sync and retention
+
+- **Sync on open** (Settings → Data) syncs when the vault is unlocked and Drive
+  is connected, at most once per minute.
+- **Sync after changes** debounces database writes for 20 seconds and uploads
+  the local delta.
+- **Sync while open** runs every 1, 5, 15, 30, or 60 minutes, or is disabled.
+- **Keep backups** controls how many full snapshots stay on Drive (5, 10, 20,
+  50, 100, or never).
+- **Keep sync deltas** keeps covered deltas for 7, 30, or 90 days, or never
+  deletes them.
+- **Check for rollback** compares the manifest sequence. Disable it only when
+  you intentionally reset or replace the Drive folder.
+
+## Data-loss safeguards
+
+- A **recovery point** (a full encrypted snapshot stored inside the database) is
+  created before any sync or restore that may change many notes. The last five
+  are available in Settings → Data.
+- Remote deletions never hard-delete note content; they move the note to trash.
+- Conflict copies preserve both sides, including edits made in the same second.
+- The upload is rejected unless the bytes are a sealed `.fnec` file. The Drive
+  size is checked after upload and the expected size is checked after download.
+- The AES-GCM tag authenticates the payload; truncated or modified files fail
+  before merging.
+- If the cloud deletion fails during **Delete all data**, local data is kept.
+- Interrupted database migrations are recovered from the original plaintext or
+  encrypted copy.
+
+## Stable identities
+
+Every note, notebook, and tag receives a UUID in `syncIds`, mapped to the local
+integer ID. Snapshots include this map. The welcome note and default notebook use
+fixed UUIDs so a new installation does not duplicate them on first sync.
+
+## Conflicts
+
+- Both sides edited: a copy is created with a `(local conflict …)` or
+  `(remote conflict …)` suffix.
+- A permanent deletion wins over an older edit; a newer edit "resurrects" the
+  note.
+- A remote deletion moves the note to the local trash instead of erasing it.
+- Edit and delete in the same second: the local edit is preserved as a copy
+  before the original goes to trash.
+- The "changed since last sync" check uses a two-second margin because SQLite
+  stores timestamps with second precision. This avoids losing an edit made in
+  the same second as the previous sync.
+- Note templates merge by name: templates from another device are added without
+  overwriting local ones.
+- Tags have no timestamp: the local name wins in this version. Renaming a tag
+  does not propagate.
+
+## Integrity
+
+- `.fnec` uploads are validated before they reach Drive.
+- Downloads check the expected size, and AES-GCM authenticates the content.
+- `sync-manifest.fnmn` is sealed with the master key and contains a monotonic
+  sequence. A lower remote sequence is a rollback and aborts the sync.
+- A missing manifest with a local sequence greater than zero is treated as
+  suspicious; the user can disable the check to rebuild it.
+
+## Known limitations
+
+- No real-time push or background sync while the app is closed.
+- Two devices syncing at the same time can create a conflict copy; there is no
+  distributed lock.
+- Changes only to tags/templates without a note or notebook change may not
+  produce a delta until the next change.
+- Old backups v1 remain restorable; merging requires snapshots v2+.
+
+## Tests
+
+`test/snapshot_merge_test.dart` covers:
+- initial merge of notes, notebooks, tags, and attachments;
+- conflicts when both devices edit the same note;
+- partial remote snapshots that do not delete local notes;
+- attachments preserved when the remote snapshot omits them;
+- permanent deletion through a tombstone (note goes to trash);
+- same-second edit/delete preservation.
+
+`test/backup_controller_test.dart` covers:
+- encrypted backup and restore;
+- snapshot bootstrap when the remote snapshot is newer than `lastSyncAt`;
+- delta retention only for deltas covered by a snapshot;
+- rollback detection and missing-manifest protection;
+- authenticated manifest upload after sync.
+
+`test/sync_manifest_test.dart` covers sealing, tamper detection, wrong keys, and
+sequence generation.

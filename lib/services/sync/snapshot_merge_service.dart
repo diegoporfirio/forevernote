@@ -1,0 +1,873 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/delta_utils.dart';
+import '../../data/app_database.dart';
+import '../../l10n/app_strings.dart';
+import '../backup/snapshot_document.dart';
+
+class SnapshotMergeException implements Exception {
+  const SnapshotMergeException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class SnapshotMergeResult {
+  int notesAdded = 0;
+  int notesUpdated = 0;
+  int notesDeleted = 0;
+  int conflicts = 0;
+  int notebooksAdded = 0;
+  int notebooksUpdated = 0;
+  int tagsAdded = 0;
+
+  int get totalChanges =>
+      notesAdded +
+      notesUpdated +
+      notesDeleted +
+      conflicts +
+      notebooksAdded +
+      notebooksUpdated +
+      tagsAdded;
+
+  bool get changedSomething => totalChanges > 0;
+
+  void add(SnapshotMergeResult other) {
+    notesAdded += other.notesAdded;
+    notesUpdated += other.notesUpdated;
+    notesDeleted += other.notesDeleted;
+    conflicts += other.conflicts;
+    notebooksAdded += other.notebooksAdded;
+    notebooksUpdated += other.notebooksUpdated;
+    tagsAdded += other.tagsAdded;
+  }
+}
+
+/// Merges a remote snapshot (v2) into the local database.
+///
+/// Sync is done by full snapshot: the device downloads the most recent backup,
+/// merges it with the local state using stable identities (`syncIds`), and then
+/// uploads a new snapshot with the result.
+class SnapshotMergeService {
+  SnapshotMergeService(this._db);
+
+  final AppDatabase _db;
+
+  Future<SnapshotMergeResult> merge(
+    SnapshotDocument remote, {
+    DateTime? now,
+  }) async {
+    if (remote.schemaVersion < 2 ||
+        (remote.notes.isNotEmpty && remote.syncIds.isEmpty)) {
+      throw SnapshotMergeException(
+        AppStrings.tr(
+          'O backup remoto é de uma versão anterior e não tem identificadores de sincronização. Crie um novo backup no aparelho que o gerou.',
+        ),
+      );
+    }
+
+    final result = SnapshotMergeResult();
+    final moment = now ?? DateTime.now();
+    final lastSyncAt = DateTime.tryParse(
+      await _db.getSetting('lastSyncAt') ?? '',
+    );
+    final remoteData = _RemoteSnapshotData.parse(remote);
+
+    await _db.transaction(() async {
+      await _db.ensureAllSyncIds();
+      final local = await _LocalState.load(_db);
+
+      // 1. Apply remote tombstones that still beat the local state.
+      for (final tombstone in remoteData.tombstones) {
+        await _applyRemoteTombstone(tombstone, local, result);
+      }
+
+      // 2. Merge notebooks.
+      for (final notebook in remoteData.notebooks) {
+        final tombstoneAt =
+            local.tombstoneAt('notebook', notebook.syncId) ??
+            remoteData.tombstoneAt('notebook', notebook.syncId);
+        if (tombstoneAt != null && !notebook.updatedAt.isAfter(tombstoneAt)) {
+          continue;
+        }
+
+        final localId = local.notebookIdBySyncId[notebook.syncId];
+        if (localId == null) {
+          final newId = await _db
+              .into(_db.notebooks)
+              .insert(
+                NotebooksCompanion.insert(
+                  name: notebook.name,
+                  color: Value(notebook.color),
+                  sortOrder: Value(notebook.sortOrder),
+                  createdAt: Value(notebook.createdAt),
+                  updatedAt: Value(notebook.updatedAt),
+                ),
+              );
+          await _writeMapping('notebook', newId, notebook.syncId);
+          local.notebookIdBySyncId[notebook.syncId] = newId;
+          result.notebooksAdded++;
+          continue;
+        }
+
+        final localRow = local.notebooks[localId];
+        if (localRow == null) {
+          continue;
+        }
+        if (notebook.updatedAt.isAfter(localRow.updatedAt)) {
+          await (_db.update(
+            _db.notebooks,
+          )..where((row) => row.id.equals(localId))).write(
+            NotebooksCompanion(
+              name: Value(notebook.name),
+              color: Value(notebook.color),
+              sortOrder: Value(notebook.sortOrder),
+              updatedAt: Value(notebook.updatedAt),
+            ),
+          );
+          result.notebooksUpdated++;
+        }
+      }
+
+      // 3. Merge tags. Tags have no timestamp of their own; the local name wins.
+      for (final tag in remoteData.tags) {
+        final tombstoneAt = local.tombstoneAt('tag', tag.syncId);
+        if (tombstoneAt != null) {
+          continue;
+        }
+        final localId = local.tagIdBySyncId[tag.syncId];
+        if (localId == null) {
+          final newId = await _db
+              .into(_db.tags)
+              .insert(
+                TagsCompanion.insert(name: tag.name, color: Value(tag.color)),
+              );
+          await _writeMapping('tag', newId, tag.syncId);
+          local.tagIdBySyncId[tag.syncId] = newId;
+          result.tagsAdded++;
+        }
+      }
+
+      // 4. Merge templates by name; local templates win when names are equal.
+      final localTemplates = await _db.allTemplates();
+      final templateNames = localTemplates.map((row) => row.name).toSet();
+      for (final row in remote.templates) {
+        final name = row['name'] as String?;
+        final content = row['content'] as String?;
+        if (name == null || name.isEmpty || content == null) {
+          continue;
+        }
+        if (templateNames.contains(name)) {
+          continue;
+        }
+        await _db
+            .into(_db.noteTemplates)
+            .insert(
+              NoteTemplatesCompanion.insert(
+                name: name,
+                title: Value(row['title'] as String? ?? ''),
+                content: content,
+                plainText: Value(
+                  row['plainText'] as String? ??
+                      plainTextFromDeltaJson(content),
+                ),
+                createdAt: Value(_date(row['createdAt'])),
+              ),
+            );
+        templateNames.add(name);
+      }
+
+      // 5. Merge notes.
+      for (final remoteNote in remoteData.notes) {
+        final localId = local.noteIdBySyncId[remoteNote.syncId];
+        final localNote = localId == null ? null : local.notes[localId];
+        final tombstoneAt = local.tombstoneAt('note', remoteNote.syncId);
+
+        if (tombstoneAt != null && !remoteNote.updatedAt.isAfter(tombstoneAt)) {
+          continue;
+        }
+
+        final notebookId = remoteNote.notebookSyncId == null
+            ? null
+            : local.notebookIdBySyncId[remoteNote.notebookSyncId];
+        final tagIds = remoteNote.tagSyncIds
+            .map((syncId) => local.tagIdBySyncId[syncId])
+            .whereType<int>()
+            .toSet();
+
+        if (localNote == null || localId == null) {
+          final newId = await _insertRemoteNote(
+            remoteNote,
+            notebookId: notebookId,
+            tagIds: tagIds,
+            syncId: remoteNote.syncId,
+            titleSuffix: '',
+            updatedAt: remoteNote.updatedAt,
+            attachments: remoteNote.attachments,
+          );
+          local.noteIdBySyncId[remoteNote.syncId] = newId;
+          result.notesAdded++;
+          continue;
+        }
+
+        // SQLite stores timestamps with second precision. The 2s margin
+        // prevents treating a local edit as "already synced" just
+        // because it happened in the same second as the last sync.
+        final syncFloor = lastSyncAt?.subtract(const Duration(seconds: 2));
+        final localChanged =
+            syncFloor == null || localNote.updatedAt.isAfter(syncFloor);
+        final remoteChanged =
+            syncFloor == null || remoteNote.updatedAt.isAfter(syncFloor);
+        final differs =
+            localNote.title != remoteNote.title ||
+            localNote.content != remoteNote.content;
+
+        if (remoteNote.updatedAt.isAfter(localNote.updatedAt)) {
+          await _db.recordNoteVersion(localId);
+          if (localChanged && remoteChanged && differs) {
+            await _createConflictCopyFromLocal(
+              localNote,
+              local,
+              suffix: ' (conflito local ${_conflictSuffix(moment)})',
+              now: moment,
+            );
+            result.conflicts++;
+          }
+          await _applyRemoteNote(
+            localId,
+            remoteNote,
+            notebookId: notebookId,
+            tagIds: tagIds,
+            attachments: remoteNote.attachments,
+          );
+          result.notesUpdated++;
+        } else if (localNote.updatedAt.isAfter(remoteNote.updatedAt)) {
+          if (localChanged && remoteChanged && differs) {
+            await _insertRemoteNote(
+              remoteNote,
+              notebookId: notebookId,
+              tagIds: tagIds,
+              syncId: const Uuid().v4(),
+              titleSuffix: ' (conflito remoto ${_conflictSuffix(moment)})',
+              updatedAt: moment,
+              attachments: remoteNote.attachments,
+            );
+            result.conflicts++;
+          }
+        } else if (differs) {
+          // Equal timestamps with different contents: preserve the remote
+          // as a copy and mark the local one as changed so it wins next time.
+          await _insertRemoteNote(
+            remoteNote,
+            notebookId: notebookId,
+            tagIds: tagIds,
+            syncId: const Uuid().v4(),
+            titleSuffix: ' (conflito ${_conflictSuffix(moment)})',
+            updatedAt: moment,
+            attachments: remoteNote.attachments,
+          );
+          await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
+              .write(NotesCompanion(updatedAt: Value(moment)));
+          result.conflicts++;
+        }
+      }
+    });
+
+    return result;
+  }
+
+  Future<void> _applyRemoteTombstone(
+    _RemoteTombstone tombstone,
+    _LocalState local,
+    SnapshotMergeResult result,
+  ) async {
+    switch (tombstone.entity) {
+      case 'note':
+        final localId = local.noteIdBySyncId[tombstone.syncId];
+        if (localId == null) {
+          return;
+        }
+        final note = local.notes[localId];
+        if (note == null) {
+          return;
+        }
+        final deletedAt = tombstone.deletedAt;
+        if (note.updatedAt.isAfter(deletedAt.add(const Duration(seconds: 2)))) {
+          return;
+        }
+        // Deletion and edit in the same second: preserve the local edit as
+        // a copy before moving the original to the trash.
+        if (!note.updatedAt.isBefore(
+          deletedAt.subtract(const Duration(seconds: 2)),
+        )) {
+          await _createConflictCopyFromLocal(
+            note,
+            local,
+            suffix: ' (preservada antes da exclusão)',
+            now: DateTime.now(),
+          );
+          result.conflicts++;
+        }
+        // Does not delete the content: moves it to the local trash. Thus a
+        // deletion from another device does not destroy data that can still be
+        // restored, and the tombstone prevents the note from resurrecting on its own.
+        await _db.recordNoteVersion(localId);
+        await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
+            .write(const NotesCompanion(isTrashed: Value(true)));
+        await _db.recordTombstone(
+          'note',
+          tombstone.syncId,
+          deletedAt: tombstone.deletedAt,
+        );
+        local.notes[localId] = Note(
+          id: note.id,
+          notebookId: note.notebookId,
+          title: note.title,
+          content: note.content,
+          plainText: note.plainText,
+          isPinned: note.isPinned,
+          isTrashed: true,
+          createdAt: note.createdAt,
+          updatedAt: note.updatedAt,
+          revision: note.revision,
+        );
+        result.notesDeleted++;
+        break;
+      case 'notebook':
+        final localId = local.notebookIdBySyncId[tombstone.syncId];
+        if (localId == null) {
+          return;
+        }
+        final notebook = local.notebooks[localId];
+        if (notebook != null &&
+            notebook.updatedAt.isAfter(tombstone.deletedAt)) {
+          return;
+        }
+        await (_db.delete(
+          _db.notebooks,
+        )..where((row) => row.id.equals(localId))).go();
+        await _db.deleteSyncMapping('notebook', localId);
+        await _db.recordTombstone(
+          'notebook',
+          tombstone.syncId,
+          deletedAt: tombstone.deletedAt,
+        );
+        local.notebookIdBySyncId.remove(tombstone.syncId);
+        local.notebooks.remove(localId);
+        for (final entry in local.notes.entries) {
+          if (entry.value.notebookId == localId) {
+            local.notes[entry.key] = Note(
+              id: entry.value.id,
+              notebookId: null,
+              title: entry.value.title,
+              content: entry.value.content,
+              plainText: entry.value.plainText,
+              isPinned: entry.value.isPinned,
+              isTrashed: entry.value.isTrashed,
+              createdAt: entry.value.createdAt,
+              updatedAt: entry.value.updatedAt,
+              revision: entry.value.revision,
+            );
+          }
+        }
+        break;
+      case 'tag':
+        final localId = local.tagIdBySyncId[tombstone.syncId];
+        if (localId == null) {
+          return;
+        }
+        await (_db.delete(
+          _db.tags,
+        )..where((row) => row.id.equals(localId))).go();
+        await _db.deleteSyncMapping('tag', localId);
+        await _db.recordTombstone(
+          'tag',
+          tombstone.syncId,
+          deletedAt: tombstone.deletedAt,
+        );
+        local.tagIdBySyncId.remove(tombstone.syncId);
+        break;
+    }
+  }
+
+  Future<int> _insertRemoteNote(
+    _RemoteNote remoteNote, {
+    required int? notebookId,
+    required Set<int> tagIds,
+    required String syncId,
+    required String titleSuffix,
+    required DateTime updatedAt,
+    required List<Map<String, dynamic>> attachments,
+  }) async {
+    final content = remoteNote.content;
+    final title =
+        '${remoteNote.title}${titleSuffix.trim().isEmpty ? '' : titleSuffix}';
+    final noteId = await _db
+        .into(_db.notes)
+        .insert(
+          NotesCompanion.insert(
+            notebookId: Value(notebookId),
+            title: Value(title),
+            content: content,
+            plainText: Value(
+              remoteNote.plainText.isNotEmpty
+                  ? remoteNote.plainText
+                  : plainTextFromDeltaJson(content),
+            ),
+            isPinned: Value(remoteNote.isPinned),
+            isTrashed: Value(remoteNote.isTrashed),
+            createdAt: Value(remoteNote.createdAt),
+            updatedAt: Value(updatedAt),
+            revision: Value(remoteNote.revision),
+          ),
+        );
+    await _writeMapping('note', noteId, syncId);
+    await _replaceAttachments(noteId, attachments);
+    await _db.setNoteTags(noteId, tagIds);
+    return noteId;
+  }
+
+  Future<void> _applyRemoteNote(
+    int localId,
+    _RemoteNote remoteNote, {
+    required int? notebookId,
+    required Set<int> tagIds,
+    required List<Map<String, dynamic>> attachments,
+  }) async {
+    await (_db.update(_db.notes)..where((row) => row.id.equals(localId))).write(
+      NotesCompanion(
+        notebookId: Value(notebookId),
+        title: Value(remoteNote.title),
+        content: Value(remoteNote.content),
+        plainText: Value(
+          remoteNote.plainText.isNotEmpty
+              ? remoteNote.plainText
+              : plainTextFromDeltaJson(remoteNote.content),
+        ),
+        isPinned: Value(remoteNote.isPinned),
+        isTrashed: Value(remoteNote.isTrashed),
+        updatedAt: Value(remoteNote.updatedAt),
+        revision: Value(remoteNote.revision),
+      ),
+    );
+    await _replaceAttachments(localId, attachments);
+    await _db.setNoteTags(localId, tagIds);
+  }
+
+  Future<void> _replaceAttachments(
+    int noteId,
+    List<Map<String, dynamic>> attachments,
+  ) async {
+    // Attachments are merged, never deleted: an incomplete remote snapshot
+    // (or one from an old version) must not destroy local files.
+    final existing = await (_db.select(
+      _db.attachments,
+    )..where((row) => row.noteId.equals(noteId))).get();
+    final known = {
+      for (final row in existing) '${row.sha256}|${row.name}|${row.size}',
+    };
+    for (final row in attachments) {
+      final encoded = row['bytes'] as String?;
+      if (encoded == null) {
+        continue;
+      }
+      final bytes = base64Decode(encoded);
+      final name = row['name'] as String? ?? 'anexo';
+      final size = row['size'] as int? ?? bytes.length;
+      final sha256 = row['sha256'] as String? ?? '';
+      final key = '$sha256|$name|$size';
+      if (known.contains(key)) {
+        continue;
+      }
+      await _db
+          .into(_db.attachments)
+          .insert(
+            AttachmentsCompanion.insert(
+              id: const Uuid().v4(),
+              noteId: noteId,
+              name: name,
+              mimeType:
+                  row['mimeType'] as String? ?? 'application/octet-stream',
+              size: size,
+              sha256: sha256,
+              bytes: bytes,
+              createdAt: Value(_date(row['createdAt'])),
+            ),
+          );
+      known.add(key);
+    }
+  }
+
+  Future<void> _createConflictCopyFromLocal(
+    Note localNote,
+    _LocalState local, {
+    required String suffix,
+    required DateTime now,
+  }) async {
+    final newId = await _db
+        .into(_db.notes)
+        .insert(
+          NotesCompanion.insert(
+            notebookId: Value(localNote.notebookId),
+            title: Value('${localNote.title}$suffix'),
+            content: localNote.content,
+            plainText: Value(localNote.plainText),
+            isPinned: Value(localNote.isPinned),
+            isTrashed: Value(localNote.isTrashed),
+            createdAt: Value(localNote.createdAt),
+            updatedAt: Value(now),
+            revision: Value(localNote.revision),
+          ),
+        );
+    await _writeMapping('note', newId, const Uuid().v4());
+
+    final localAttachments = await (_db.select(
+      _db.attachments,
+    )..where((row) => row.noteId.equals(localNote.id))).get();
+    for (final attachment in localAttachments) {
+      await _db
+          .into(_db.attachments)
+          .insert(
+            AttachmentsCompanion.insert(
+              id: const Uuid().v4(),
+              noteId: newId,
+              name: attachment.name,
+              mimeType: attachment.mimeType,
+              size: attachment.size,
+              sha256: attachment.sha256,
+              bytes: attachment.bytes,
+              createdAt: Value(attachment.createdAt),
+            ),
+          );
+    }
+
+    final tagIds = (await _db.watchNoteTags(localNote.id).first)
+        .map((tag) => tag.id)
+        .toSet();
+    if (tagIds.isNotEmpty) {
+      await _db.setNoteTags(newId, tagIds);
+    }
+  }
+
+  Future<void> _writeMapping(String entity, int localId, String syncId) {
+    return _db
+        .into(_db.syncIds)
+        .insertOnConflictUpdate(
+          SyncIdsCompanion.insert(
+            entity: entity,
+            localId: localId,
+            syncId: syncId,
+          ),
+        );
+  }
+
+  static String _conflictSuffix(DateTime date) {
+    return DateFormat('dd/MM HH:mm').format(date);
+  }
+
+  static DateTime _date(Object? value) {
+    if (value is String) {
+      return DateTime.tryParse(value)?.toLocal() ?? DateTime.now();
+    }
+    return DateTime.now();
+  }
+}
+
+class _LocalState {
+  _LocalState({
+    required this.notebooks,
+    required this.notes,
+    required this.tags,
+    required this.notebookIdBySyncId,
+    required this.noteIdBySyncId,
+    required this.tagIdBySyncId,
+    required this.tombstones,
+  });
+
+  final Map<int, Notebook> notebooks;
+  final Map<int, Note> notes;
+  final Map<int, Tag> tags;
+  final Map<String, int> notebookIdBySyncId;
+  final Map<String, int> noteIdBySyncId;
+  final Map<String, int> tagIdBySyncId;
+  final Map<String, DateTime> tombstones;
+
+  static Future<_LocalState> load(AppDatabase db) async {
+    final notebooks = {for (final row in await db.allNotebooks()) row.id: row};
+    final notes = {for (final row in await db.allNotes()) row.id: row};
+    final tags = {for (final row in await db.allTags()) row.id: row};
+    final mappings = await db.allSyncIds();
+    final tombstones = <String, DateTime>{};
+    for (final row in await db.allTombstones()) {
+      final key = '${row.entity}:${row.syncId}';
+      final current = tombstones[key];
+      if (current == null || row.deletedAt.isAfter(current)) {
+        tombstones[key] = row.deletedAt;
+      }
+    }
+
+    final notebookIdBySyncId = <String, int>{};
+    final noteIdBySyncId = <String, int>{};
+    final tagIdBySyncId = <String, int>{};
+    for (final row in mappings) {
+      switch (row.entity) {
+        case 'notebook':
+          if (notebooks.containsKey(row.localId)) {
+            notebookIdBySyncId[row.syncId] = row.localId;
+          }
+        case 'note':
+          if (notes.containsKey(row.localId)) {
+            noteIdBySyncId[row.syncId] = row.localId;
+          }
+        case 'tag':
+          if (tags.containsKey(row.localId)) {
+            tagIdBySyncId[row.syncId] = row.localId;
+          }
+      }
+    }
+
+    return _LocalState(
+      notebooks: notebooks,
+      notes: notes,
+      tags: tags,
+      notebookIdBySyncId: notebookIdBySyncId,
+      noteIdBySyncId: noteIdBySyncId,
+      tagIdBySyncId: tagIdBySyncId,
+      tombstones: tombstones,
+    );
+  }
+
+  DateTime? tombstoneAt(String entity, String syncId) {
+    return tombstones['$entity:$syncId'];
+  }
+}
+
+class _RemoteSnapshotData {
+  _RemoteSnapshotData({
+    required this.notebooks,
+    required this.tags,
+    required this.notes,
+    required this.tombstones,
+  });
+
+  final List<_RemoteNotebook> notebooks;
+  final List<_RemoteTag> tags;
+  final List<_RemoteNote> notes;
+  final List<_RemoteTombstone> tombstones;
+
+  DateTime? tombstoneAt(String entity, String syncId) {
+    for (final row in tombstones) {
+      if (row.entity == entity && row.syncId == syncId) {
+        return row.deletedAt;
+      }
+    }
+    return null;
+  }
+
+  static _RemoteSnapshotData parse(SnapshotDocument remote) {
+    final mappings = <String, Map<int, String>>{};
+    for (final row in remote.syncIds) {
+      final entity = row['entity'] as String?;
+      final localId = row['localId'] as int?;
+      final syncId = row['syncId'] as String?;
+      if (entity == null || localId == null || syncId == null) {
+        continue;
+      }
+      mappings.putIfAbsent(entity, () => {})[localId] = syncId;
+    }
+
+    final notebooks = <_RemoteNotebook>[];
+    for (final row in remote.notebooks) {
+      final localId = row['id'] as int?;
+      final syncId = localId == null ? null : mappings['notebook']?[localId];
+      if (syncId == null) {
+        continue;
+      }
+      notebooks.add(
+        _RemoteNotebook(
+          syncId: syncId,
+          name: row['name'] as String? ?? 'Caderno',
+          color: row['color'] as String?,
+          sortOrder: row['sortOrder'] as int? ?? 0,
+          createdAt: SnapshotMergeService._date(row['createdAt']),
+          updatedAt: SnapshotMergeService._date(row['updatedAt']),
+        ),
+      );
+    }
+
+    final tags = <_RemoteTag>[];
+    for (final row in remote.tags) {
+      final localId = row['id'] as int?;
+      final syncId = localId == null ? null : mappings['tag']?[localId];
+      if (syncId == null) {
+        continue;
+      }
+      tags.add(
+        _RemoteTag(
+          syncId: syncId,
+          name: row['name'] as String? ?? 'tag',
+          color: row['color'] as String?,
+        ),
+      );
+    }
+
+    final tagSyncIdByLocalId = {
+      for (final row in remote.tags)
+        if (row['id'] is int && mappings['tag']?[row['id'] as int] != null)
+          row['id'] as int: mappings['tag']![row['id'] as int]!,
+    };
+    final noteTags = <int, List<String>>{};
+    for (final row in remote.noteTags) {
+      final noteId = row['noteId'] as int?;
+      final tagId = row['tagId'] as int?;
+      if (noteId == null || tagId == null) {
+        continue;
+      }
+      final syncId = tagSyncIdByLocalId[tagId];
+      if (syncId == null) {
+        continue;
+      }
+      noteTags.putIfAbsent(noteId, () => []).add(syncId);
+    }
+
+    final attachments = <int, List<Map<String, dynamic>>>{};
+    for (final row in remote.attachments) {
+      final noteId = row['noteId'] as int?;
+      if (noteId == null) {
+        continue;
+      }
+      attachments.putIfAbsent(noteId, () => []).add(row);
+    }
+
+    final notes = <_RemoteNote>[];
+    for (final row in remote.notes) {
+      final localId = row['id'] as int?;
+      final syncId = localId == null ? null : mappings['note']?[localId];
+      if (syncId == null) {
+        continue;
+      }
+      String? notebookSyncId;
+      final notebookLocalId = row['notebookId'];
+      if (notebookLocalId is int) {
+        notebookSyncId = mappings['notebook']?[notebookLocalId];
+      }
+      notes.add(
+        _RemoteNote(
+          syncId: syncId,
+          title: row['title'] as String? ?? '',
+          content: row['content'] as String? ?? emptyDeltaJson,
+          plainText: row['plainText'] as String? ?? '',
+          isPinned: row['isPinned'] as bool? ?? false,
+          isTrashed: row['isTrashed'] as bool? ?? false,
+          createdAt: SnapshotMergeService._date(row['createdAt']),
+          updatedAt: SnapshotMergeService._date(row['updatedAt']),
+          revision: row['revision'] as int? ?? 1,
+          notebookSyncId: notebookSyncId,
+          tagSyncIds: noteTags[localId] ?? const [],
+          attachments: attachments[localId] ?? const [],
+        ),
+      );
+    }
+
+    final tombstones = <_RemoteTombstone>[];
+    for (final row in remote.tombstones) {
+      final entity = row['entity'] as String?;
+      final syncId = row['syncId'] as String?;
+      if (entity == null || syncId == null) {
+        continue;
+      }
+      tombstones.add(
+        _RemoteTombstone(
+          entity: entity,
+          syncId: syncId,
+          deletedAt: SnapshotMergeService._date(row['deletedAt']),
+        ),
+      );
+    }
+
+    return _RemoteSnapshotData(
+      notebooks: notebooks,
+      tags: tags,
+      notes: notes,
+      tombstones: tombstones,
+    );
+  }
+}
+
+class _RemoteNotebook {
+  const _RemoteNotebook({
+    required this.syncId,
+    required this.name,
+    required this.color,
+    required this.sortOrder,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String syncId;
+  final String name;
+  final String? color;
+  final int sortOrder;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+}
+
+class _RemoteTag {
+  const _RemoteTag({
+    required this.syncId,
+    required this.name,
+    required this.color,
+  });
+
+  final String syncId;
+  final String name;
+  final String? color;
+}
+
+class _RemoteNote {
+  const _RemoteNote({
+    required this.syncId,
+    required this.title,
+    required this.content,
+    required this.plainText,
+    required this.isPinned,
+    required this.isTrashed,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.revision,
+    required this.notebookSyncId,
+    required this.tagSyncIds,
+    required this.attachments,
+  });
+
+  final String syncId;
+  final String title;
+  final String content;
+  final String plainText;
+  final bool isPinned;
+  final bool isTrashed;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final int revision;
+  final String? notebookSyncId;
+  final List<String> tagSyncIds;
+  final List<Map<String, dynamic>> attachments;
+}
+
+class _RemoteTombstone {
+  const _RemoteTombstone({
+    required this.entity,
+    required this.syncId,
+    required this.deletedAt,
+  });
+
+  final String entity;
+  final String syncId;
+  final DateTime deletedAt;
+}

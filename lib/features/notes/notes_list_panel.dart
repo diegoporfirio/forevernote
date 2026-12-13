@@ -1,0 +1,512 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/app_theme.dart';
+import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
+import '../../data/app_database.dart';
+import '../../providers.dart';
+import '../../widgets/dialogs.dart';
+import '../../widgets/empty_state.dart';
+import 'notes_actions.dart';
+import 'web_clip_dialog.dart';
+import 'template_picker_dialog.dart';
+import 'notes_providers.dart';
+
+class NotesListPanel extends ConsumerStatefulWidget {
+  const NotesListPanel({
+    super.key,
+    required this.onOpenNote,
+    this.showSidebarButton = false,
+    this.onOpenSidebar,
+    this.embedded = false,
+  });
+
+  final ValueChanged<Note> onOpenNote;
+  final bool showSidebarButton;
+  final VoidCallback? onOpenSidebar;
+  final bool embedded;
+
+  @override
+  ConsumerState<NotesListPanel> createState() => _NotesListPanelState();
+}
+
+class _NotesListPanelState extends ConsumerState<NotesListPanel> {
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  String _title(
+    BuildContext context,
+    NotesFilterState filter,
+    List<Notebook> notebooks,
+    List<Tag> tags,
+  ) {
+    if (filter.query.trim().isNotEmpty) {
+      return context.tr('Resultados');
+    }
+    switch (filter.view) {
+      case NotesView.trash:
+        return context.tr('Lixeira');
+      case NotesView.pinned:
+        return context.tr('Fixadas');
+      case NotesView.all:
+        if (filter.notebookId != null) {
+          for (final notebook in notebooks) {
+            if (notebook.id == filter.notebookId) {
+              return notebook.name;
+            }
+          }
+          return context.tr('Caderno');
+        }
+        if (filter.tagId != null) {
+          for (final tag in tags) {
+            if (tag.id == filter.tagId) {
+              return '# ${tag.name}';
+            }
+          }
+          return context.tr('Tag');
+        }
+        return context.tr('Todas as notas');
+    }
+  }
+
+  Future<void> _newFromTemplate() async {
+    final template = await showTemplatePickerDialog(context, ref);
+    if (template == null || !mounted) {
+      return;
+    }
+    await createNoteFromTemplate(ref, context, template);
+  }
+
+  Future<void> _emptyTrash() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: context.tr('Esvaziar lixeira?'),
+      message: context.tr(
+        'Todas as notas da lixeira serão excluídas para sempre.',
+      ),
+      confirmLabel: context.tr('Esvaziar'),
+      destructive: true,
+    );
+    if (!confirmed) {
+      return;
+    }
+    await ref.read(databaseProvider).emptyTrash();
+    ref.read(selectedNoteIdProvider.notifier).clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final filter = ref.watch(notesFilterProvider);
+    final notes = ref.watch(notesListProvider).value ?? const <Note>[];
+    final notebooks = ref.watch(notebooksProvider).value ?? const [];
+    final tags = ref.watch(tagsProvider).value ?? const [];
+    final selectedId = ref.watch(selectedNoteIdProvider);
+
+    ref.listen(notesFilterProvider.select((state) => state.query), (_, next) {
+      if (_searchController.text != next) {
+        _searchController.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: next.length),
+        );
+      }
+    });
+
+    final notebooksById = {
+      for (final notebook in notebooks) notebook.id: notebook,
+    };
+    final title = _title(context, filter, notebooks, tags);
+
+    return Container(
+      color: palette.paper,
+      child: SafeArea(
+        right: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (widget.showSidebarButton)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4, top: 2),
+                      child: IconButton(
+                        tooltip: context.tr('Menu'),
+                        onPressed: widget.onOpenSidebar,
+                        icon: const Icon(Icons.menu, size: 21),
+                      ),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.texts.headlineSmall?.copyWith(
+                            fontFamily: 'Lora',
+                            fontWeight: FontWeight.w600,
+                            fontSize: 24,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Text(
+                              '${notes.length} ${notes.length == 1 ? 'nota' : 'notas'}',
+                              style: context.texts.bodySmall?.copyWith(
+                                color: palette.inkMuted,
+                              ),
+                            ),
+                            if (filter.view == NotesView.trash &&
+                                notes.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              InkWell(
+                                onTap: _emptyTrash,
+                                child: Text(
+                                  context.tr('Esvaziar'),
+                                  style: context.texts.bodySmall?.copyWith(
+                                    color: Theme.of(context).colorScheme.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Novo a partir de modelo'),
+                    onPressed: _newFromTemplate,
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Recortar página da web'),
+                    onPressed: () => showWebClipDialog(context, ref),
+                    icon: const Icon(Icons.link, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Nova nota'),
+                    onPressed: () => createNewNote(ref, context),
+                    icon: const Icon(Icons.add_circle_outline, size: 21),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (value) =>
+                    ref.read(notesFilterProvider.notifier).setQuery(value),
+                decoration: InputDecoration(
+                  hintText: context.tr('Buscar nas notas…'),
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    vertical: 11,
+                    horizontal: 12,
+                  ),
+                  suffixIcon: filter.query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: context.tr('Limpar busca'),
+                          onPressed: () {
+                            _searchController.clear();
+                            ref.read(notesFilterProvider.notifier).setQuery('');
+                          },
+                          icon: const Icon(Icons.close, size: 16),
+                        ),
+                ),
+                style: context.texts.bodyMedium,
+              ),
+            ),
+            Expanded(
+              child: notes.isEmpty
+                  ? EmptyState(
+                      icon: filter.query.isNotEmpty
+                          ? Icons.search_off
+                          : filter.view == NotesView.trash
+                          ? Icons.delete_outline
+                          : filter.view == NotesView.pinned
+                          ? Icons.push_pin_outlined
+                          : Icons.edit_note_outlined,
+                      title: filter.query.isNotEmpty
+                          ? context.tr('Nada encontrado')
+                          : filter.view == NotesView.trash
+                          ? context.tr('Lixeira vazia')
+                          : filter.view == NotesView.pinned
+                          ? context.tr('Nenhuma nota fixada')
+                          : context.tr('Nenhuma nota ainda'),
+                      message: filter.query.isNotEmpty
+                          ? context.tr('Tente outra palavra ou limpe a busca.')
+                          : filter.view == NotesView.trash
+                          ? context.tr(
+                              'Notas excluídas aparecem aqui antes de sumir de vez.',
+                            )
+                          : filter.view == NotesView.pinned
+                          ? context.tr(
+                              'Fixe as notas importantes para encontrá-las rápido.',
+                            )
+                          : context.tr(
+                              'Crie sua primeira nota e comece a escrever.',
+                            ),
+                      action:
+                          filter.query.isNotEmpty ||
+                              filter.view == NotesView.trash
+                          ? null
+                          : FilledButton.icon(
+                              onPressed: () => createNewNote(ref, context),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text(context.tr('Criar nota')),
+                            ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+                      itemCount: notes.length,
+                      itemBuilder: (context, index) {
+                        final note = notes[index];
+                        return _NoteListItem(
+                          note: note,
+                          selected: note.id == selectedId,
+                          notebook: note.notebookId == null
+                              ? null
+                              : notebooksById[note.notebookId],
+                          showNotebook:
+                              filter.notebookId == null && filter.tagId == null,
+                          onTap: () => widget.onOpenNote(note),
+                          onTogglePin: () =>
+                              ref.read(databaseProvider).togglePinned(note),
+                          onMove: () => moveNoteToNotebook(ref, context, note),
+                          onTrash: () => toggleNoteTrash(ref, context, note),
+                          onDelete: () =>
+                              deleteNotePermanently(ref, context, note),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoteListItem extends StatelessWidget {
+  const _NoteListItem({
+    required this.note,
+    required this.selected,
+    required this.notebook,
+    required this.showNotebook,
+    required this.onTap,
+    required this.onTogglePin,
+    required this.onMove,
+    required this.onTrash,
+    required this.onDelete,
+  });
+
+  final Note note;
+  final bool selected;
+  final Notebook? notebook;
+  final bool showNotebook;
+  final VoidCallback onTap;
+  final VoidCallback onTogglePin;
+  final VoidCallback onMove;
+  final VoidCallback onTrash;
+  final VoidCallback onDelete;
+
+  Color _notebookColor(BuildContext context) {
+    final raw = notebook?.color;
+    if (raw != null && raw.startsWith('#') && raw.length == 7) {
+      final value = int.tryParse(raw.substring(1), radix: 16);
+      if (value != null) {
+        return Color(0xFF000000 | value);
+      }
+    }
+    return Theme.of(context).colorScheme.primary;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final title = note.title.trim().isEmpty
+        ? context.tr('Sem título')
+        : note.title.trim();
+    final preview = notePreview(note.plainText);
+    final timestamp = formatNoteTimestamp(note.updatedAt);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
+        color: selected ? palette.surface : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? palette.divider : Colors.transparent,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (note.isPinned) ...[
+                      Icon(
+                        Icons.push_pin,
+                        size: 13,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.texts.titleSmall?.copyWith(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.1,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      timestamp,
+                      style: context.texts.bodySmall?.copyWith(
+                        fontSize: 10.5,
+                        color: palette.inkMuted,
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: context.tr('Ações da nota'),
+                      iconSize: 16,
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.more_vert, color: palette.inkMuted),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'pin':
+                            onTogglePin();
+                          case 'move':
+                            onMove();
+                          case 'trash':
+                          case 'restore':
+                            onTrash();
+                          case 'delete':
+                            onDelete();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'pin',
+                          child: Text(
+                            note.isPinned
+                                ? context.tr('Desafixar')
+                                : context.tr('Fixar'),
+                          ),
+                        ),
+                        if (!note.isTrashed)
+                          PopupMenuItem(
+                            value: 'move',
+                            child: Text(context.tr('Mover para caderno')),
+                          ),
+                        if (note.isTrashed)
+                          PopupMenuItem(
+                            value: 'restore',
+                            child: Text(context.tr('Restaurar')),
+                          )
+                        else
+                          PopupMenuItem(
+                            value: 'trash',
+                            child: Text(context.tr('Mover para lixeira')),
+                          ),
+                        if (note.isTrashed)
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text(context.tr('Excluir para sempre')),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (preview.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      preview,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.texts.bodySmall?.copyWith(
+                        color: palette.inkMuted,
+                        height: 1.45,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+                if (showNotebook && notebook != null) ...[
+                  const SizedBox(height: 7),
+                  Row(
+                    children: [
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: _notebookColor(context),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        notebook!.name,
+                        style: context.texts.bodySmall?.copyWith(
+                          fontSize: 10.5,
+                          color: palette.inkMuted,
+                        ),
+                      ),
+                      if (note.isTrashed) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.delete_outline,
+                          size: 11,
+                          color: palette.inkMuted,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          context.tr('na lixeira'),
+                          style: context.texts.bodySmall?.copyWith(
+                            fontSize: 10.5,
+                            color: palette.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -6,14 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-13
+
 ### Added
 
-- English and Brazilian Portuguese localization, defaulting to the device locale.
-- Professional repository structure, contribution guide, security policy, and CI.
-- Automatic sync while the app is open.
-- Delete-all-data flow with an uppercase `DELETE` confirmation.
-- Sync delta retention and rollback detection.
-- Web clipper and note reminders.
+- English and Brazilian Portuguese localization, defaulting to the device locale with a manual override.
+- Professional repository structure, contribution guide, security policy, architecture guide, and CI.
+- Automatic sync while the app is open and after local changes.
+- Delete-all-data flow with an uppercase `DELETE` confirmation, including the Google Drive folder.
+- Sync delta retention and authenticated rollback detection.
+- Web clipper for turning a URL into a note.
+- Note reminders with local notifications.
+
+### Changed
+
+- The Android application ID is now `com.forevernote`.
+- Dependencies were updated to the latest compatible versions.
+- Code comments and documentation are in English.
 
 ## [0.12.0] - 2026-12-13
 
