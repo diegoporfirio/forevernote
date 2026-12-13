@@ -1126,6 +1126,14 @@ const Map<String, String> englishStrings = <String, String>{
   'As notas ficam neste aparelho e serão sincronizadas quando o Drive estiver conectado.':
       'Notes stay on this device and sync when Drive is connected.',
 
+  'Abrir': 'Open',
+  'Não foi possível abrir a imagem.': 'Could not open the image.',
+  'Arquivo de texto vazio.': 'Empty text file.',
+  'Pré-visualização indisponível para este formato.':
+      'Preview unavailable for this format.',
+  'Use “Salvar como…” para abrir o arquivo em outro aplicativo.':
+      'Use “Save as…” to open the file in another app.',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
