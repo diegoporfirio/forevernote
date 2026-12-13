@@ -6,6 +6,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-13
+
+### Added
+
+- Cloud sync status in the sidebar and per-note sync badges (synced, pending, offline, local only, error).
+- Automatic sync retry when connectivity returns, and an offline/local state that explains that changes will sync later.
+- Conflict review: both versions are preserved, a banner appears inside the note, and a colored side-by-side view allows restoring the local or cloud version.
+- Search result snippets with highlighted matches from note text, PDFs, and OCR images, labeled with the source.
+- In-app viewer for PDF, image, and text attachments.
+- YouTube embeds with an in-app player on Android, iOS, macOS, and the web; Windows opens the video in the browser.
+- Face ID, fingerprint, iris, and generic biometric labels on the unlock screen, with password entry always available.
+
+### Changed
+
+- Updated dependencies to the latest versions compatible with Flutter 3.47.9: `pdfrx` 3.x, `connectivity_plus`, and `youtube_player_iframe`.
+
+### Security
+
+- Restoring a conflict records the previous note version first, so both versions remain recoverable.
+
 ## [0.14.0] - 2026-12-13
 
 ### Added

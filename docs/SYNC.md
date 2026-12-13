@@ -95,11 +95,29 @@ fixed UUIDs so a new installation does not duplicate them on first sync.
 - A missing manifest with a local sequence greater than zero is treated as
   suspicious; the user can disable the check to rebuild it.
 
+## Sync status and conflicts
+
+- The sidebar chip combines the Drive connection, connectivity, pending local
+  changes, and the last sync: synced, syncing, pending, offline, local-only, or
+  error. Each note compares its `updatedAt` with `lastSyncAt` and shows its own
+  badge.
+- Local changes mark the vault as pending. When connectivity returns, the app
+  schedules a sync automatically.
+- When both devices edit the same note, `SnapshotMergeService` keeps a copy and
+  records both versions in `note_conflicts`. The editor shows a banner and a
+  colored side-by-side comparison; restoring a version records a note version
+  first and marks the conflict resolved. Both notes remain until the user
+  deletes them.
+- The conflict table is local to the device that detected the merge; the
+  preserved copy note syncs like any other note.
+
 ## Known limitations
 
 - No real-time push or background sync while the app is closed.
 - Two devices syncing at the same time can create a conflict copy; there is no
   distributed lock.
+- The conflict comparison is shown only on the device that detected the
+  conflict. The copy note is available everywhere.
 - Changes only to tags/templates without a note or notebook change may not
   produce a delta until the next change.
 - Old backups v1 remain restorable; merging requires snapshots v2+.

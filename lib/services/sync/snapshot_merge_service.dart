@@ -231,11 +231,19 @@ class SnapshotMergeService {
         if (remoteNote.updatedAt.isAfter(localNote.updatedAt)) {
           await _db.recordNoteVersion(localId);
           if (localChanged && remoteChanged && differs) {
-            await _createConflictCopyFromLocal(
+            final copyId = await _createConflictCopyFromLocal(
               localNote,
               local,
               suffix: ' (conflito local ${_conflictSuffix(moment)})',
               now: moment,
+            );
+            await _db.recordNoteConflict(
+              noteId: localId,
+              otherNoteId: copyId,
+              localTitle: localNote.title,
+              localContent: localNote.content,
+              remoteTitle: remoteNote.title,
+              remoteContent: remoteNote.content,
             );
             result.conflicts++;
           }
@@ -249,7 +257,7 @@ class SnapshotMergeService {
           result.notesUpdated++;
         } else if (localNote.updatedAt.isAfter(remoteNote.updatedAt)) {
           if (localChanged && remoteChanged && differs) {
-            await _insertRemoteNote(
+            final copyId = await _insertRemoteNote(
               remoteNote,
               notebookId: notebookId,
               tagIds: tagIds,
@@ -258,12 +266,20 @@ class SnapshotMergeService {
               updatedAt: moment,
               attachments: remoteNote.attachments,
             );
+            await _db.recordNoteConflict(
+              noteId: localId,
+              otherNoteId: copyId,
+              localTitle: localNote.title,
+              localContent: localNote.content,
+              remoteTitle: remoteNote.title,
+              remoteContent: remoteNote.content,
+            );
             result.conflicts++;
           }
         } else if (differs) {
           // Equal timestamps with different contents: preserve the remote
           // as a copy and mark the local one as changed so it wins next time.
-          await _insertRemoteNote(
+          final copyId = await _insertRemoteNote(
             remoteNote,
             notebookId: notebookId,
             tagIds: tagIds,
@@ -271,6 +287,14 @@ class SnapshotMergeService {
             titleSuffix: ' (conflito ${_conflictSuffix(moment)})',
             updatedAt: moment,
             attachments: remoteNote.attachments,
+          );
+          await _db.recordNoteConflict(
+            noteId: localId,
+            otherNoteId: copyId,
+            localTitle: localNote.title,
+            localContent: localNote.content,
+            remoteTitle: remoteNote.title,
+            remoteContent: remoteNote.content,
           );
           await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
               .write(NotesCompanion(updatedAt: Value(moment)));
@@ -504,7 +528,7 @@ class SnapshotMergeService {
     }
   }
 
-  Future<void> _createConflictCopyFromLocal(
+  Future<int> _createConflictCopyFromLocal(
     Note localNote,
     _LocalState local, {
     required String suffix,
@@ -553,6 +577,7 @@ class SnapshotMergeService {
     if (tagIds.isNotEmpty) {
       await _db.setNoteTags(newId, tagIds);
     }
+    return newId;
   }
 
   Future<void> _writeMapping(String entity, int localId, String syncId) {

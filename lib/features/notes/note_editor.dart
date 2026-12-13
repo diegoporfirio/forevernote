@@ -15,6 +15,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../services/service_providers.dart';
+import '../backup/sync_status_widgets.dart';
+import 'attachment_viewer.dart';
+import 'note_conflict_banner.dart';
+import 'youtube_embed.dart';
 import '../../widgets/dialogs.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
@@ -129,8 +133,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     super.dispose();
   }
 
-  void _initialize(Note note) {
-    if (_loadedNoteId == note.id) {
+  void _initialize(Note note, {bool force = false}) {
+    if (!force && _loadedNoteId == note.id) {
       return;
     }
     _saveTimer?.cancel();
@@ -237,6 +241,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
     if (mounted) {
       setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _reloadNote() async {
+    final note = await _database.getNote(widget.noteId);
+    if (note != null && mounted) {
+      _initialize(note, force: true);
     }
   }
 
@@ -769,6 +780,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   ref.read(reminderServiceProvider).complete(reminder),
               onDelete: (reminder) => _deleteReminder(reminder),
             ),
+          NoteConflictBanner(noteId: note.id, onReload: _reloadNote),
           if (!note.isTrashed)
             _EditorToolbar(
               controller: quill,
@@ -776,6 +788,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               onAttach: _attachFile,
               onEncryptSelection: () =>
                   showEncryptSnippetDialog(context, quill),
+              onInsertYoutube: () => showInsertYoutubeDialog(context, quill),
             ),
           if (_busyMedia) const LinearProgressIndicator(minHeight: 2),
           Expanded(
@@ -800,8 +813,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                       videoEmbedConfig: null,
                     ),
                     const EncryptedTextEmbedBuilder(),
+                    const YoutubeEmbedBuilder(),
                   ],
                   onLaunchUrl: (url) async {
+                    final videoId = youtubeVideoId(url);
+                    if (videoId != null) {
+                      await showYoutubePlayerDialog(context, videoId);
+                      return;
+                    }
                     final uri = Uri.tryParse(url);
                     if (uri != null) {
                       await launchUrl(
@@ -817,6 +836,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           if (attachments.isNotEmpty)
             _AttachmentsBar(
               attachments: attachments,
+              onOpen: (attachment) => showAttachmentViewer(context, attachment),
               onSave: (attachment) => ref
                   .read(attachmentServiceProvider)
                   .saveAttachment(attachment),
@@ -981,6 +1001,8 @@ class _EditorHeader extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           _SaveIndicator(saving: saving, error: saveError, savedAt: savedAt),
+          const SizedBox(width: 6),
+          NoteSyncBadge(note: note),
           const SizedBox(width: 4),
           IconButton(
             tooltip: note.isPinned
@@ -1221,12 +1243,14 @@ class _EditorToolbar extends StatelessWidget {
     required this.onInsertImage,
     required this.onAttach,
     required this.onEncryptSelection,
+    required this.onInsertYoutube,
   });
 
   final QuillController controller;
   final VoidCallback onInsertImage;
   final VoidCallback onAttach;
   final VoidCallback onEncryptSelection;
+  final VoidCallback onInsertYoutube;
 
   @override
   Widget build(BuildContext context) {
@@ -1287,6 +1311,11 @@ class _EditorToolbar extends StatelessWidget {
                     onPressed: onAttach,
                   ),
                   QuillToolbarCustomButtonOptions(
+                    tooltip: context.tr('Inserir vídeo do YouTube'),
+                    icon: const Icon(Icons.smart_display_outlined, size: 17),
+                    onPressed: onInsertYoutube,
+                  ),
+                  QuillToolbarCustomButtonOptions(
                     tooltip: context.tr('Criptografar trecho'),
                     icon: const Icon(Icons.lock_outline, size: 17),
                     onPressed: onEncryptSelection,
@@ -1304,11 +1333,13 @@ class _EditorToolbar extends StatelessWidget {
 class _AttachmentsBar extends StatelessWidget {
   const _AttachmentsBar({
     required this.attachments,
+    required this.onOpen,
     required this.onSave,
     required this.onDelete,
   });
 
   final List<Attachment> attachments;
+  final ValueChanged<Attachment> onOpen;
   final ValueChanged<Attachment> onSave;
   final ValueChanged<Attachment> onDelete;
 
@@ -1340,63 +1371,74 @@ class _AttachmentsBar extends StatelessWidget {
         runSpacing: 6,
         children: [
           for (final attachment in attachments)
-            Container(
-              padding: const EdgeInsets.fromLTRB(9, 5, 4, 5),
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: palette.divider),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _iconFor(attachment.mimeType),
-                    size: 13,
-                    color: palette.inkMuted,
-                  ),
-                  const SizedBox(width: 6),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: Text(
-                      attachment.name,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.bodySmall?.copyWith(fontSize: 11),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    formatBytes(attachment.size),
-                    style: context.texts.bodySmall?.copyWith(
-                      fontSize: 10,
-                      color: palette.inkMuted,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  PopupMenuButton<String>(
-                    tooltip: context.tr('Ações do anexo'),
-                    padding: EdgeInsets.zero,
-                    iconSize: 14,
-                    icon: Icon(Icons.more_horiz, color: palette.inkMuted),
-                    onSelected: (value) {
-                      if (value == 'save') {
-                        onSave(attachment);
-                      } else if (value == 'delete') {
-                        onDelete(attachment);
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: 'save',
-                        child: Text(context.tr('Salvar como…')),
+            Material(
+              color: palette.surface,
+              shape: StadiumBorder(side: BorderSide(color: palette.divider)),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onOpen(attachment),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(9, 5, 4, 5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _iconFor(attachment.mimeType),
+                        size: 13,
+                        color: palette.inkMuted,
                       ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text(context.tr('Remover')),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(
+                          attachment.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.texts.bodySmall?.copyWith(
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        formatBytes(attachment.size),
+                        style: context.texts.bodySmall?.copyWith(
+                          fontSize: 10,
+                          color: palette.inkMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      PopupMenuButton<String>(
+                        tooltip: context.tr('Ações do anexo'),
+                        padding: EdgeInsets.zero,
+                        iconSize: 14,
+                        icon: Icon(Icons.more_horiz, color: palette.inkMuted),
+                        onSelected: (value) {
+                          if (value == 'open') {
+                            onOpen(attachment);
+                          } else if (value == 'save') {
+                            onSave(attachment);
+                          } else if (value == 'delete') {
+                            onDelete(attachment);
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: 'open',
+                            child: Text(context.tr('Abrir')),
+                          ),
+                          PopupMenuItem(
+                            value: 'save',
+                            child: Text(context.tr('Salvar como…')),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text(context.tr('Remover')),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
         ],

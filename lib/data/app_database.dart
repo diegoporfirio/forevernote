@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/delta_utils.dart';
+import '../services/search/search_text.dart';
 import '../services/search/search_fts_query.dart';
 import 'tables.dart';
 
@@ -26,6 +27,7 @@ part 'app_database.g.dart';
     Reminders,
     AttachmentTexts,
     NoteImageTexts,
+    NoteConflicts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -48,7 +50,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -85,6 +87,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 8) {
         await migrator.createTable(noteImageTexts);
+      }
+      if (from < 9) {
+        await migrator.createTable(noteConflicts);
       }
     },
     beforeOpen: (details) async {
@@ -602,6 +607,73 @@ class AppDatabase extends _$AppDatabase {
     ).watch().map((rows) => rows.map((row) => notes.map(row.data)).toList());
   }
 
+  Future<SearchMatch?> findSearchMatch(int noteId, String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    final note = await getNote(noteId);
+    if (note == null) {
+      return null;
+    }
+    final titleMatch = buildSearchMatch(
+      text: note.title,
+      query: trimmed,
+      source: SearchMatchSource.note,
+    );
+    if (titleMatch != null) {
+      return titleMatch;
+    }
+    final bodyMatch = buildSearchMatch(
+      text: note.plainText,
+      query: trimmed,
+      source: SearchMatchSource.note,
+    );
+    if (bodyMatch != null) {
+      return bodyMatch;
+    }
+
+    final attachments = await customSelect(
+      'SELECT a.name, a.mime_type, t.content FROM attachment_texts t '
+      'JOIN attachments a ON a.id = t.attachment_id '
+      "WHERE t.note_id = ? AND t.content <> ''",
+      variables: [Variable.withInt(noteId)],
+    ).get();
+    for (final row in attachments) {
+      final mime = row.read<String>('mime_type');
+      final match = buildSearchMatch(
+        text: row.read<String>('content'),
+        query: trimmed,
+        source: mime == 'application/pdf'
+            ? SearchMatchSource.pdf
+            : mime.startsWith('image/')
+            ? SearchMatchSource.image
+            : SearchMatchSource.attachment,
+        label: row.read<String>('name'),
+      );
+      if (match != null) {
+        return match;
+      }
+    }
+
+    final images = await customSelect(
+      'SELECT content FROM note_image_texts '
+      "WHERE note_id = ? AND content <> ''",
+      variables: [Variable.withInt(noteId)],
+    ).get();
+    for (final row in images) {
+      final match = buildSearchMatch(
+        text: row.read<String>('content'),
+        query: trimmed,
+        source: SearchMatchSource.image,
+      );
+      if (match != null) {
+        return match;
+      }
+    }
+    return null;
+  }
+
   Stream<Note?> watchNote(int id) {
     return (select(notes)..where((t) => t.id.equals(id))).watchSingleOrNull();
   }
@@ -1032,12 +1104,79 @@ class AppDatabase extends _$AppDatabase {
       await delete(reminders).go();
       await delete(attachmentTexts).go();
       await delete(noteImageTexts).go();
+      await delete(noteConflicts).go();
       try {
         await customStatement('DELETE FROM image_search');
       } catch (_) {
         // FTS is optional; the table may not exist.
       }
     });
+  }
+
+  Future<int> recordNoteConflict({
+    required int noteId,
+    int? otherNoteId,
+    required String localTitle,
+    required String localContent,
+    required String remoteTitle,
+    required String remoteContent,
+  }) {
+    return into(noteConflicts).insert(
+      NoteConflictsCompanion.insert(
+        noteId: noteId,
+        otherNoteId: Value(otherNoteId),
+        localTitle: localTitle,
+        localContent: localContent,
+        remoteTitle: remoteTitle,
+        remoteContent: remoteContent,
+      ),
+    );
+  }
+
+  Stream<List<NoteConflict>> watchNoteConflicts(int noteId) {
+    return (select(noteConflicts)
+          ..where((row) => row.noteId.equals(noteId) & row.resolvedAt.isNull()))
+        .watch();
+  }
+
+  Future<List<NoteConflict>> unresolvedNoteConflicts(int noteId) {
+    return (select(noteConflicts)
+          ..where((row) => row.noteId.equals(noteId) & row.resolvedAt.isNull()))
+        .get();
+  }
+
+  Future<int> unresolvedConflictCount() async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS total FROM note_conflicts WHERE resolved_at IS NULL',
+    ).getSingle();
+    return row.read<int>('total');
+  }
+
+  Stream<int> watchUnresolvedConflictCount() {
+    return customSelect(
+      'SELECT COUNT(*) AS total FROM note_conflicts WHERE resolved_at IS NULL',
+      readsFrom: {noteConflicts},
+    ).watchSingle().map((row) => row.read<int>('total'));
+  }
+
+  Future<void> resolveNoteConflict(int conflictId) {
+    return (update(noteConflicts)..where((row) => row.id.equals(conflictId)))
+        .write(NoteConflictsCompanion(resolvedAt: Value(DateTime.now())));
+  }
+
+  Future<void> restoreNoteConflict({
+    required int conflictId,
+    required bool local,
+  }) async {
+    final conflict = await (select(
+      noteConflicts,
+    )..where((row) => row.id.equals(conflictId))).getSingle();
+    await updateNoteFields(
+      conflict.noteId,
+      title: local ? conflict.localTitle : conflict.remoteTitle,
+      content: local ? conflict.localContent : conflict.remoteContent,
+    );
+    await resolveNoteConflict(conflictId);
   }
 
   Future<List<NoteImageText>> allNoteImageTexts() {

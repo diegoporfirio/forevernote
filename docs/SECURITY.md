@@ -96,6 +96,24 @@ payload: nonce (12) + ciphertext + GCM tag (16)
   ciphertext and plaintext are never indexed.
 - Windows supports PDF text extraction; image OCR is not available there yet.
 
+## Is the cloud data end-to-end encrypted?
+
+- Note titles, note content, and attachments (including PDFs and images) are
+  sealed on the device with AES-256-GCM before any upload. Google Drive only
+  stores ciphertext (`.fnec` files) and public vault metadata. The master key is
+  derived from the vault password and never leaves the device.
+- OCR text and the search index are derived locally, stay inside the encrypted
+  database, and are not uploaded.
+- The local database is encrypted at rest: SQLCipher on native platforms and
+  SQLite3MultipleCiphers on the web, with a key derived from the vault and kept
+  in memory while unlocked.
+- Individual snippets add a second, independent layer: Argon2id + AES-256-GCM
+  with a per-snippet password. The vault password does not reveal them.
+- Caveats: on the web, a compromised page or extension can read the key while
+  the vault is unlocked (the usual XSS threat model). Drive still sees file
+  sizes, timestamps, and the public vault id. There has not been an external
+  security audit yet.
+
 ## Sync manifest
 
 - `sync-manifest.fnmn` is sealed with the MK using AAD

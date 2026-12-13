@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:local_auth/local_auth.dart';
 
 import '../../core/app_theme.dart';
 import '../../l10n/app_strings.dart';
@@ -91,6 +93,26 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
   }
 
+  String _biometricLabel(BuildContext context, BiometricType? type) {
+    return switch (type) {
+      BiometricType.face =>
+        defaultTargetPlatform == TargetPlatform.iOS
+            ? context.tr('Desbloquear com Face ID')
+            : context.tr('Desbloquear com reconhecimento facial'),
+      BiometricType.fingerprint => context.tr('Desbloquear com digital'),
+      BiometricType.iris => context.tr('Desbloquear com íris'),
+      _ => context.tr('Desbloquear com biometria'),
+    };
+  }
+
+  IconData _biometricIcon(BiometricType? type) {
+    return switch (type) {
+      BiometricType.face => Icons.face_retouching_natural,
+      BiometricType.iris => Icons.visibility_outlined,
+      _ => Icons.fingerprint,
+    };
+  }
+
   Future<void> _openRecoveryDialog() async {
     final unlocked = await showDialog<bool>(
       context: context,
@@ -170,11 +192,27 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
               ),
             ),
             if (vault.canQuickUnlock) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: Divider(color: palette.divider)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      context.tr('ou'),
+                      style: context.texts.bodySmall?.copyWith(
+                        color: palette.inkMuted,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: Divider(color: palette.divider)),
+                ],
+              ),
+              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _unlockWithBiometrics,
-                icon: const Icon(Icons.fingerprint, size: 20),
-                label: Text(context.tr('Desbloquear com biometria')),
+                icon: Icon(_biometricIcon(vault.biometricType), size: 20),
+                label: Text(_biometricLabel(context, vault.biometricType)),
               ),
             ],
             const SizedBox(height: 14),

@@ -9,6 +9,7 @@ import '../../providers.dart';
 import '../../widgets/app_logo.dart';
 import '../../l10n/app_strings.dart';
 import '../../widgets/dialogs.dart';
+import '../backup/sync_status_widgets.dart';
 import '../notes/notes_actions.dart';
 import '../notes/notes_providers.dart';
 import '../../security/vault_controller.dart';
@@ -313,7 +314,9 @@ class Sidebar extends ConsumerWidget {
                                     fontSize: 12,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 5),
+                                const SyncStatusChip(compact: true),
+                                const SizedBox(height: 3),
                                 Text(
                                   backup.lastBackupAt != null
                                       ? context.tr(

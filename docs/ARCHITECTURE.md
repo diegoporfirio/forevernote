@@ -63,6 +63,27 @@ lib/
 - Extracted text is derived data: it stays inside the encrypted database and is
   recreated after restore. It is not part of the sync snapshot.
 
+### Sync status and conflicts
+
+- `BackupController` tracks the last successful sync, pending local changes, and
+  the current error. `connectivity_plus` provides the online/offline signal.
+- `syncStatusProvider` combines those signals into the sidebar chip; each note
+  compares its `updatedAt` with the last sync to show its own badge.
+- When both devices changed the same note, `SnapshotMergeService` keeps a copy
+  note and records both versions in `note_conflicts`. The editor shows a banner
+  and a colored side-by-side comparison; restoring a version records a note
+  version first and marks the conflict resolved.
+
+### Media
+
+- Attachment chips open `attachment_viewer.dart`: PDFium for PDFs, an
+  `InteractiveViewer` for images, and a text viewer for text files.
+- YouTube links can be inserted as a Quill `youtube` embed. The card opens an
+  in-app player (`youtube_player_iframe`) on Android, iOS, macOS, and the web;
+  Windows opens the URL in the browser.
+- Search result snippets come from `search_text.dart`, which folds accents and
+  highlights the match inside the source text (note, PDF, image, or attachment).
+
 ### Encrypted snippets
 
 - `SnippetCrypto` derives a key with Argon2id per snippet and seals the text with

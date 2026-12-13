@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.14.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync, web clipper, reminders, delta retention, rollback detection, full-text search with PDF/image OCR, and per-snippet encryption are implemented. An external security audit and formal crypto vectors are next.
+**Status:** MVP `0.15.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches, in-app attachment and YouTube viewers, and per-snippet encryption are implemented. An external security audit and formal crypto vectors are next.
 
 ## Features
 
@@ -12,13 +12,15 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
 - Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, links, and images).
-- Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files.
+- Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files, with highlighted match snippets and the source (note, PDF, or image).
 - File attachments and images (images are optimized before being stored).
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
 - Encrypted local `.fnec` backups and **Google Drive** backups; every byte is sealed before leaving the device.
 - Restore on a new device using the password or the recovery key.
-- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, and attachments. A full encrypted snapshot is kept for new-device bootstrap.
+- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, and attachments. A full encrypted snapshot is kept for new-device bootstrap. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
+- **Conflict review:** when two devices edit the same note, both versions are kept. A banner in the note opens a colored side-by-side comparison with restore actions.
+- **In-app media:** open PDFs, images, and text attachments without leaving the app, and embed YouTube videos that play inside the note.
 - **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot.
 - **Note version history** with restore.
 - **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. Encrypted snippets are never indexed or shown without the password.
@@ -154,6 +156,9 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
 - OCR uses Apple Vision on iOS/macOS, Tesseract on Android, and Tesseract.js on the web. Windows currently supports PDF text extraction but not image OCR. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
+- YouTube playback uses an embedded WebView on Android/iOS/macOS and an iframe on the web. On Windows the video opens in the default browser.
+- The conflict comparison is shown on the device that detected the conflict; the preserved copy note syncs to the other devices like any other note.
+- Offline detection uses the operating system/browser connectivity signal; a connected network without internet access may still be reported as online until a sync attempt fails.
 - Encrypted snippets cannot be recovered without their password. The password is never stored; losing it means losing that snippet.
 - Deleting all data requires typing `DELETE`; if Google Drive is connected, the ForeverNote folder and every cloud backup are deleted too.
 - The UI is localized in English and Brazilian Portuguese; other locales fall back to English. The language can be overridden in Settings.

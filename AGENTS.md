@@ -18,6 +18,17 @@ fvm flutter test --no-pub
 fvm flutter test integration_test/app_test.dart -d macos   # UI/flow changes
 ```
 
+## Dependencies
+
+- Keep every dependency at the latest version compatible with the pinned
+  Flutter SDK. Do **not** upgrade Flutter itself unless the user explicitly asks
+  for it.
+- Run `fvm flutter pub outdated` before finishing. Update direct dependencies
+  when a compatible newer version exists; keep `pubspec.lock` committed.
+- Fix analyzer deprecation warnings instead of suppressing them. Suppress only
+  when the replacement requires a newer Flutter SDK, and document why.
+- Prefer APIs that are not deprecated in the current SDK and package versions.
+
 ## Environment
 
 - Flutter 3.47.9 via FVM (`.fvmrc`).

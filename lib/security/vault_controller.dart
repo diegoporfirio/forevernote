@@ -27,6 +27,7 @@ class VaultState {
     this.biometricsAvailable = false,
     this.biometricsEnabled = false,
     this.hasCachedKey = false,
+    this.biometricType,
   });
 
   final VaultStatus status;
@@ -35,6 +36,7 @@ class VaultState {
   final bool biometricsAvailable;
   final bool biometricsEnabled;
   final bool hasCachedKey;
+  final BiometricType? biometricType;
 
   bool get isUnlocked => status == VaultStatus.unlocked;
 
@@ -76,11 +78,25 @@ class VaultController extends Notifier<VaultState> {
       final cached = await _storage.readCachedMasterKey();
 
       var available = false;
+      BiometricType? biometricType;
       if (supportsLocalBiometrics) {
         try {
           available = await _localAuth.isDeviceSupported();
+          if (available) {
+            final types = await _localAuth.getAvailableBiometrics();
+            biometricType = types.contains(BiometricType.face)
+                ? BiometricType.face
+                : types.contains(BiometricType.fingerprint)
+                ? BiometricType.fingerprint
+                : types.contains(BiometricType.iris)
+                ? BiometricType.iris
+                : types.isEmpty
+                ? null
+                : types.first;
+          }
         } catch (_) {
           available = false;
+          biometricType = null;
         }
       }
 
@@ -88,6 +104,7 @@ class VaultController extends Notifier<VaultState> {
         state = VaultState(
           status: VaultStatus.absent,
           biometricsAvailable: available,
+          biometricType: biometricType,
         );
         return;
       }
@@ -98,6 +115,7 @@ class VaultController extends Notifier<VaultState> {
         biometricsAvailable: available,
         biometricsEnabled: enabled,
         hasCachedKey: cached != null,
+        biometricType: biometricType,
       );
     } catch (error) {
       state = const VaultState(status: VaultStatus.absent);
@@ -146,6 +164,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: state.biometricsEnabled,
       hasCachedKey: state.biometricsEnabled,
+      biometricType: state.biometricType,
     );
   }
 
