@@ -27,6 +27,7 @@ part 'app_database.g.dart';
     Reminders,
     AttachmentTexts,
     NoteImageTexts,
+    NoteConflicts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -49,7 +50,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -86,6 +87,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 8) {
         await migrator.createTable(noteImageTexts);
+      }
+      if (from < 9) {
+        await migrator.createTable(noteConflicts);
       }
     },
     beforeOpen: (details) async {
@@ -1100,12 +1104,72 @@ class AppDatabase extends _$AppDatabase {
       await delete(reminders).go();
       await delete(attachmentTexts).go();
       await delete(noteImageTexts).go();
+      await delete(noteConflicts).go();
       try {
         await customStatement('DELETE FROM image_search');
       } catch (_) {
         // FTS is optional; the table may not exist.
       }
     });
+  }
+
+  Future<int> recordNoteConflict({
+    required int noteId,
+    int? otherNoteId,
+    required String localTitle,
+    required String localContent,
+    required String remoteTitle,
+    required String remoteContent,
+  }) {
+    return into(noteConflicts).insert(
+      NoteConflictsCompanion.insert(
+        noteId: noteId,
+        otherNoteId: Value(otherNoteId),
+        localTitle: localTitle,
+        localContent: localContent,
+        remoteTitle: remoteTitle,
+        remoteContent: remoteContent,
+      ),
+    );
+  }
+
+  Stream<List<NoteConflict>> watchNoteConflicts(int noteId) {
+    return (select(noteConflicts)
+          ..where((row) => row.noteId.equals(noteId) & row.resolvedAt.isNull()))
+        .watch();
+  }
+
+  Future<List<NoteConflict>> unresolvedNoteConflicts(int noteId) {
+    return (select(noteConflicts)
+          ..where((row) => row.noteId.equals(noteId) & row.resolvedAt.isNull()))
+        .get();
+  }
+
+  Future<int> unresolvedConflictCount() async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS total FROM note_conflicts WHERE resolved_at IS NULL',
+    ).getSingle();
+    return row.read<int>('total');
+  }
+
+  Future<void> resolveNoteConflict(int conflictId) {
+    return (update(noteConflicts)..where((row) => row.id.equals(conflictId)))
+        .write(NoteConflictsCompanion(resolvedAt: Value(DateTime.now())));
+  }
+
+  Future<void> restoreNoteConflict({
+    required int conflictId,
+    required bool local,
+  }) async {
+    final conflict = await (select(
+      noteConflicts,
+    )..where((row) => row.id.equals(conflictId))).getSingle();
+    await updateNoteFields(
+      conflict.noteId,
+      title: local ? conflict.localTitle : conflict.remoteTitle,
+      content: local ? conflict.localContent : conflict.remoteContent,
+    );
+    await resolveNoteConflict(conflictId);
   }
 
   Future<List<NoteImageText>> allNoteImageTexts() {

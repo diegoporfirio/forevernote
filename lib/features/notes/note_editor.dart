@@ -17,6 +17,8 @@ import '../../core/formatting.dart';
 import '../../services/service_providers.dart';
 import '../backup/sync_status_widgets.dart';
 import 'attachment_viewer.dart';
+import 'note_conflict_banner.dart';
+import 'youtube_embed.dart';
 import '../../widgets/dialogs.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
@@ -131,8 +133,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     super.dispose();
   }
 
-  void _initialize(Note note) {
-    if (_loadedNoteId == note.id) {
+  void _initialize(Note note, {bool force = false}) {
+    if (!force && _loadedNoteId == note.id) {
       return;
     }
     _saveTimer?.cancel();
@@ -239,6 +241,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
     if (mounted) {
       setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _reloadNote() async {
+    final note = await _database.getNote(widget.noteId);
+    if (note != null && mounted) {
+      _initialize(note, force: true);
     }
   }
 
@@ -771,6 +780,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   ref.read(reminderServiceProvider).complete(reminder),
               onDelete: (reminder) => _deleteReminder(reminder),
             ),
+          NoteConflictBanner(noteId: note.id, onReload: _reloadNote),
           if (!note.isTrashed)
             _EditorToolbar(
               controller: quill,
@@ -778,6 +788,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               onAttach: _attachFile,
               onEncryptSelection: () =>
                   showEncryptSnippetDialog(context, quill),
+              onInsertYoutube: () => showInsertYoutubeDialog(context, quill),
             ),
           if (_busyMedia) const LinearProgressIndicator(minHeight: 2),
           Expanded(
@@ -802,8 +813,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                       videoEmbedConfig: null,
                     ),
                     const EncryptedTextEmbedBuilder(),
+                    const YoutubeEmbedBuilder(),
                   ],
                   onLaunchUrl: (url) async {
+                    final videoId = youtubeVideoId(url);
+                    if (videoId != null) {
+                      await showYoutubePlayerDialog(context, videoId);
+                      return;
+                    }
                     final uri = Uri.tryParse(url);
                     if (uri != null) {
                       await launchUrl(
@@ -1226,12 +1243,14 @@ class _EditorToolbar extends StatelessWidget {
     required this.onInsertImage,
     required this.onAttach,
     required this.onEncryptSelection,
+    required this.onInsertYoutube,
   });
 
   final QuillController controller;
   final VoidCallback onInsertImage;
   final VoidCallback onAttach;
   final VoidCallback onEncryptSelection;
+  final VoidCallback onInsertYoutube;
 
   @override
   Widget build(BuildContext context) {
@@ -1290,6 +1309,11 @@ class _EditorToolbar extends StatelessWidget {
                     tooltip: context.tr('Anexar arquivo'),
                     icon: const Icon(Icons.attach_file, size: 17),
                     onPressed: onAttach,
+                  ),
+                  QuillToolbarCustomButtonOptions(
+                    tooltip: context.tr('Inserir vídeo do YouTube'),
+                    icon: const Icon(Icons.smart_display_outlined, size: 17),
+                    onPressed: onInsertYoutube,
                   ),
                   QuillToolbarCustomButtonOptions(
                     tooltip: context.tr('Criptografar trecho'),

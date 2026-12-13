@@ -145,3 +145,14 @@ final searchMatchProvider =
     ) {
       return ref.watch(databaseProvider).findSearchMatch(key.noteId, key.query);
     });
+
+final noteConflictsProvider = StreamProvider.family<List<NoteConflict>, int>((
+  ref,
+  noteId,
+) {
+  return ref.watch(databaseProvider).watchNoteConflicts(noteId);
+});
+
+final unresolvedConflictCountProvider = FutureProvider<int>((ref) {
+  return ref.watch(databaseProvider).unresolvedConflictCount();
+});

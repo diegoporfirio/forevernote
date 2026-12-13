@@ -1134,6 +1134,28 @@ const Map<String, String> englishStrings = <String, String>{
   'Use “Salvar como…” para abrir o arquivo em outro aplicativo.':
       'Use “Save as…” to open the file in another app.',
 
+  'Inserir vídeo do YouTube': 'Insert YouTube video',
+  'Link do vídeo': 'Video link',
+  'Inserir': 'Insert',
+  'Link do YouTube inválido.': 'Invalid YouTube link.',
+  'Vídeo do YouTube': 'YouTube video',
+  'Não foi possível abrir o vídeo.': 'Could not open the video.',
+
+  'Conflito de sincronização': 'Sync conflict',
+  'Duas versões desta nota foram preservadas. Compare e escolha qual manter.': 'Two versions of this note were preserved. Compare them and choose which one to keep.',
+  'Comparar versões': 'Compare versions',
+  'Manter atual': 'Keep current',
+  'Versão local': 'Local version',
+  'Versão da nuvem': 'Cloud version',
+  'Neste aparelho': 'On this device',
+  'Recebida da nuvem': 'Received from the cloud',
+  'Restaurar local': 'Restore local',
+  'Restaurar nuvem': 'Restore cloud',
+  'Abrir cópia': 'Open copy',
+  'Conflito resolvido.': 'Conflict resolved.',
+  'Versão restaurada.': 'Version restored.',
+  '(nota vazia)': '(empty note)',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
