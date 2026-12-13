@@ -408,6 +408,29 @@ class GoogleDriveService {
     }
   }
 
+  /// Permanently deletes the ForeverNote folder and everything inside it.
+  ///
+  /// This removes full snapshots, sync deltas, and the public vault metadata.
+  /// A missing folder is treated as already deleted.
+  Future<void> deleteAllData() async {
+    await _withClient((api) async {
+      await _ensureFolders(api);
+      final rootId = _rootFolderId;
+      if (rootId != null) {
+        try {
+          await api.files.delete(rootId);
+        } on drive.DetailedApiRequestError catch (error) {
+          if (error.status != 404) {
+            rethrow;
+          }
+        }
+      }
+      _rootFolderId = null;
+      _snapshotsFolderId = null;
+      _deltasFolderId = null;
+    });
+  }
+
   /// Usado apenas para diagnóstico na tela de backup.
   Future<http.Client> rawClient() => _auth.client();
 }

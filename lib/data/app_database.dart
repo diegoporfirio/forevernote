@@ -885,6 +885,27 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Deletes every user row while keeping the schema and migrations intact.
+  ///
+  /// Used by the "delete all data" flow after the cloud backups have been
+  /// removed. The local database key is intentionally kept on native platforms
+  /// so a new vault can reuse the empty database.
+  Future<void> clearAllData() async {
+    await transaction(() async {
+      await delete(attachments).go();
+      await delete(noteVersions).go();
+      await delete(noteTags).go();
+      await delete(notes).go();
+      await delete(notebooks).go();
+      await delete(tags).go();
+      await delete(noteTemplates).go();
+      await delete(syncIds).go();
+      await delete(syncTombstones).go();
+      await delete(settings).go();
+      await delete(recoveryPoints).go();
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Configurações
   // ---------------------------------------------------------------------------
