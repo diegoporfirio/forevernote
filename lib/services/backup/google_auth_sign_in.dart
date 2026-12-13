@@ -19,7 +19,14 @@ class GoogleSignInAuthService implements GoogleAuthService {
   static const List<String> _scopes = [AppConfig.driveScope];
 
   @override
-  bool get isConfigured => AppConfig.hasGoogleClientId;
+  bool get isConfigured => isGoogleAuthConfiguredForPlatform(
+    isWeb: kIsWeb,
+    platform: defaultTargetPlatform,
+    webClientId: AppConfig.googleWebClientId,
+    androidClientId: AppConfig.googleAndroidClientId,
+    iosClientId: AppConfig.googleIosClientId,
+    macosClientId: AppConfig.googleMacosClientId,
+  );
 
   @override
   bool get requiresWebButton => kIsWeb;
