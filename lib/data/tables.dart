@@ -146,3 +146,16 @@ class AttachmentTexts extends Table {
   @override
   Set<Column<Object>> get primaryKey => {attachmentId};
 }
+
+/// OCR text for images embedded directly in a note's rich content.
+class NoteImageTexts extends Table {
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  TextColumn get imageHash => text()();
+  TextColumn get content => text().withDefault(const Constant(''))();
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {noteId, imageHash};
+}

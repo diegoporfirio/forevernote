@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-13
+
+### Added
+
+- Full-text search with SQLite FTS5 and a LIKE fallback, covering note titles, note text, PDF text layers, and OCR of images embedded in notes or attached files.
+- On-device OCR: Apple Vision on iOS/macOS, Tesseract on Android, and Tesseract.js on the web.
+- PDF text extraction with PDFium; scanned PDF pages can be OCRed.
+- Per-snippet encrypted text blocks with Argon2id + AES-256-GCM and an independent password per snippet.
+- Reindex action for PDF and image attachments.
+
+### Security
+
+- Encrypted snippets are never indexed or exported in plaintext.
+- Search indexes and OCR text remain inside the encrypted database.
+
 ## [0.13.0] - 2026-12-13
 
 ### Added

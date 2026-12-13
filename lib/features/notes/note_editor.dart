@@ -286,6 +286,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         ChangeSource.local,
       );
       _scheduleSave();
+      await _save();
+      if (mounted) {
+        unawaited(
+          ref
+              .read(searchIndexServiceProvider)
+              .indexInlineImagesForNote(widget.noteId),
+        );
+      }
     } on Exception catch (error) {
       if (mounted) {
         showAppSnack(context, error.toString(), error: true);

@@ -25,6 +25,7 @@ part 'app_database.g.dart';
     RecoveryPoints,
     Reminders,
     AttachmentTexts,
+    NoteImageTexts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -47,7 +48,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -81,6 +82,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 7) {
         await migrator.createTable(attachmentTexts);
+      }
+      if (from < 8) {
+        await migrator.createTable(noteImageTexts);
       }
     },
     beforeOpen: (details) async {
@@ -537,11 +541,15 @@ class AppDatabase extends _$AppDatabase {
       final matchingAttachments = selectOnly(attachmentTexts)
         ..addColumns([attachmentTexts.noteId])
         ..where(attachmentTexts.content.like('%$trimmed%'));
+      final matchingImages = selectOnly(noteImageTexts)
+        ..addColumns([noteImageTexts.noteId])
+        ..where(noteImageTexts.content.like('%$trimmed%'));
       statement.where(
         (t) =>
             t.title.like('%$trimmed%') |
             t.plainText.like('%$trimmed%') |
-            t.id.isInQuery(matchingAttachments),
+            t.id.isInQuery(matchingAttachments) |
+            t.id.isInQuery(matchingImages),
       );
     }
     statement.orderBy([
@@ -576,9 +584,12 @@ class AppDatabase extends _$AppDatabase {
     conditions.add(
       '(n.id IN (SELECT note_id FROM note_search WHERE note_search MATCH ?) '
       'OR n.id IN (SELECT note_id FROM attachment_search '
-      'WHERE attachment_search MATCH ?))',
+      'WHERE attachment_search MATCH ?) '
+      'OR n.id IN (SELECT note_id FROM image_search '
+      'WHERE image_search MATCH ?))',
     );
     variables
+      ..add(Variable.withString(match))
       ..add(Variable.withString(match))
       ..add(Variable.withString(match));
     final sql =
@@ -587,7 +598,7 @@ class AppDatabase extends _$AppDatabase {
     return customSelect(
       sql,
       variables: variables,
-      readsFrom: {notes, attachmentTexts},
+      readsFrom: {notes, attachmentTexts, noteImageTexts},
     ).watch().map((rows) => rows.map((row) => notes.map(row.data)).toList());
   }
 
@@ -1020,7 +1031,42 @@ class AppDatabase extends _$AppDatabase {
       await delete(recoveryPoints).go();
       await delete(reminders).go();
       await delete(attachmentTexts).go();
+      await delete(noteImageTexts).go();
     });
+  }
+
+  Future<List<NoteImageText>> allNoteImageTexts() {
+    return select(noteImageTexts).get();
+  }
+
+  Future<List<NoteImageText>> pendingNoteImageTexts() {
+    return (select(
+      noteImageTexts,
+    )..where((row) => row.status.equals('pending'))).get();
+  }
+
+  Future<void> upsertNoteImageText({
+    required int noteId,
+    required String imageHash,
+    required String content,
+    required String status,
+  }) {
+    return into(noteImageTexts).insertOnConflictUpdate(
+      NoteImageTextsCompanion.insert(
+        noteId: noteId,
+        imageHash: imageHash,
+        content: Value(content),
+        status: Value(status),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> deleteNoteImageText(int noteId, String imageHash) {
+    return (delete(noteImageTexts)..where(
+          (row) => row.noteId.equals(noteId) & row.imageHash.equals(imageHash),
+        ))
+        .go();
   }
 
   // ---------------------------------------------------------------------------

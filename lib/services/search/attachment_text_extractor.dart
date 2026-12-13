@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../data/app_database.dart';
 import 'ocr_service.dart';
 import 'pdf_text_extractor.dart';
@@ -16,6 +18,8 @@ class AttachmentExtraction {
 
 abstract class AttachmentExtractor {
   Future<AttachmentExtraction> extract(Attachment attachment);
+
+  Future<AttachmentExtraction> extractImage(Uint8List imageBytes);
 }
 
 /// Chooses PDF text extraction or image OCR based on the attachment type.
@@ -51,27 +55,7 @@ class AttachmentTextExtractor implements AttachmentExtractor {
 
     if (mime.startsWith('image/') ||
         RegExp(r'\.(png|jpe?g|webp|gif|bmp|heic|heif|tiff?)$').hasMatch(name)) {
-      try {
-        final text = await ocr.recognize(attachment.bytes);
-        if (text == null || text.trim().isEmpty) {
-          return const AttachmentExtraction(
-            text: '',
-            status: 'unsupported',
-            source: 'ocr',
-          );
-        }
-        return AttachmentExtraction(
-          text: _limit(normalizeExtractedText(text)),
-          status: 'done',
-          source: 'ocr',
-        );
-      } on Object {
-        return const AttachmentExtraction(
-          text: '',
-          status: 'failed',
-          source: 'ocr',
-        );
-      }
+      return extractImage(attachment.bytes);
     }
 
     return const AttachmentExtraction(
@@ -79,6 +63,31 @@ class AttachmentTextExtractor implements AttachmentExtractor {
       status: 'unsupported',
       source: 'none',
     );
+  }
+
+  @override
+  Future<AttachmentExtraction> extractImage(Uint8List imageBytes) async {
+    try {
+      final text = await ocr.recognize(imageBytes);
+      if (text == null || text.trim().isEmpty) {
+        return const AttachmentExtraction(
+          text: '',
+          status: 'unsupported',
+          source: 'ocr',
+        );
+      }
+      return AttachmentExtraction(
+        text: _limit(normalizeExtractedText(text)),
+        status: 'done',
+        source: 'ocr',
+      );
+    } on Object {
+      return const AttachmentExtraction(
+        text: '',
+        status: 'failed',
+        source: 'ocr',
+      );
+    }
   }
 
   String _limit(String value) {

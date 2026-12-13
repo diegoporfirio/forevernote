@@ -19,6 +19,12 @@ class _FakeExtractor implements AttachmentExtractor {
     calls++;
     return AttachmentExtraction(text: text, status: 'done', source: 'fake');
   }
+
+  @override
+  Future<AttachmentExtraction> extractImage(Uint8List imageBytes) async {
+    calls++;
+    return AttachmentExtraction(text: text, status: 'done', source: 'fake');
+  }
 }
 
 String _delta(String text) => jsonEncode([
@@ -99,6 +105,36 @@ void main() {
       (await database.watchNotes(query: 'visível').first).map((n) => n.id),
       contains(noteId),
     );
+  });
+
+  test('indexes OCR text from inline images', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final content = jsonEncode([
+      {'insert': 'antes '},
+      {
+        'insert': {'image': 'data:image/png;base64,AQID'},
+      },
+      {'insert': ' depois\n'},
+    ]);
+    final noteId = await database.createNote(
+      title: 'Com imagem',
+      content: content,
+    );
+    final extractor = _FakeExtractor('texto escrito na imagem inline');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+
+    expect(
+      (await database.watchNotes(query: 'inline').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect((await database.allNoteImageTexts()).single.status, 'done');
   });
 
   test('supports multiple terms and falls back to LIKE', () async {
