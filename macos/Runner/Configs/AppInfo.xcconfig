@@ -8,7 +8,7 @@
 PRODUCT_NAME = ForeverNote
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = br.com.forevernote.forevernote
+PRODUCT_BUNDLE_IDENTIFIER = com.forevernote
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 br.com.forevernote. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 com.forevernote. All rights reserved.

@@ -46,7 +46,7 @@ credentials → OAuth client ID**.
 ### iOS
 
 - Type: **iOS**.
-- Bundle ID: `br.com.forevernote.forevernote`.
+- Bundle ID: `com.forevernote`.
 - Put the ID in `GOOGLE_IOS_CLIENT_ID`.
 - In Xcode, under **Info → URL Types**, add the reversed client ID scheme:
   `com.googleusercontent.apps.XXXX` (the client ID without the
@@ -63,7 +63,7 @@ credentials → OAuth client ID**.
 - Type: **iOS** (the macOS plugin reuses the iOS client) or **Desktop**,
   depending on your configuration.
 - Bundle ID: the one in `macos/Runner/Configs/AppInfo.xcconfig`
-  (`br.com.forevernote.forevernote`).
+  (`com.forevernote`).
 - Put the ID in `GOOGLE_MACOS_CLIENT_ID`.
 - Add the reversed scheme under **URL Types** in `Info.plist`.
 - Network and user-selected file entitlements are already configured. For

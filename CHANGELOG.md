@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-13
+
+### Changed
+
+- The iOS and macOS bundle identifier is now `com.forevernote`, matching Android and the Google OAuth client.
+
+### Notes
+
+- An existing iOS/macOS install with `br.com.forevernote.forevernote` is a different app identity. Export a backup before switching; local data is not migrated automatically.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added
