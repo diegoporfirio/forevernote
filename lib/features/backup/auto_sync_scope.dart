@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
+import 'sync_status.dart';
 
 enum AutoSyncTrigger { open, resume, periodic, change }
 
@@ -48,6 +49,7 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   StreamSubscription<Set<TableUpdate>>? _updates;
   bool _syncing = false;
   bool _scheduled = false;
+  DateTime? _suppressChangesUntil;
 
   @override
   void initState() {
@@ -134,6 +136,9 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
     if (_syncing) {
       return;
     }
+    if (ref.read(connectivityProvider).value == false) {
+      return;
+    }
     final vault = ref.read(vaultControllerProvider);
     final settings = ref.read(syncSettingsProvider).value;
     final backup = ref.read(backupControllerProvider);
@@ -155,6 +160,9 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
       await ref.read(backupControllerProvider.notifier).syncNow(session);
     } finally {
       _syncing = false;
+      // Remote merges write to local tables; ignore those events so the UI
+      // does not report the just-synced data as pending again.
+      _suppressChangesUntil = DateTime.now().add(const Duration(seconds: 3));
       _debounce?.cancel();
       _reschedulePeriodic();
     }
@@ -199,6 +207,16 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   }
 
   void _onLocalChange() {
+    if (_syncing || ref.read(backupControllerProvider).busy) {
+      return;
+    }
+    final suppressUntil = _suppressChangesUntil;
+    if (suppressUntil != null && DateTime.now().isBefore(suppressUntil)) {
+      return;
+    }
+    if (ref.read(vaultControllerProvider).isUnlocked) {
+      ref.read(backupControllerProvider.notifier).markPendingChanges();
+    }
     final settings = ref.read(syncSettingsProvider).value;
     if (settings == null || !settings.autoSyncOnChange) {
       return;
@@ -234,6 +252,13 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
         }
       },
     );
+    ref.listen(connectivityProvider, (previous, next) {
+      final wasOffline = previous?.value == false;
+      final isOnline = next.value ?? true;
+      if (wasOffline && isOnline) {
+        _schedule(AutoSyncTrigger.change);
+      }
+    });
     ref.listen<bool>(
       backupControllerProvider.select((state) => state.connected),
       (previous, next) {

@@ -1108,6 +1108,24 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Reindexação iniciada.': 'Reindexing started.',
 
+  'Sincronizado': 'Synced',
+  'Tudo sincronizado': 'Everything synced',
+  'Sincronizando': 'Syncing',
+  'Sincronizando…': 'Syncing…',
+  'Alterações pendentes': 'Pending changes',
+  'Pendente': 'Pending',
+  'Sem internet — sincroniza depois': 'Offline — will sync later',
+  'Offline': 'Offline',
+  'Erro ao sincronizar': 'Sync error',
+  'Local': 'Local',
+  'Somente local': 'This device only',
+  'Sincronizada': 'Synced',
+  'Estado desta nota no backup em nuvem: {status}':
+      'This note in the cloud backup: {status}',
+  'Última sincronização: {time}': 'Last sync: {time}',
+  'As notas ficam neste aparelho e serão sincronizadas quando o Drive estiver conectado.':
+      'Notes stay on this device and sync when Drive is connected.',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',

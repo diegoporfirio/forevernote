@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../services/service_providers.dart';
+import '../backup/sync_status_widgets.dart';
 import '../../widgets/dialogs.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
@@ -981,6 +982,8 @@ class _EditorHeader extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           _SaveIndicator(saving: saving, error: saveError, savedAt: savedAt),
+          const SizedBox(width: 6),
+          NoteSyncBadge(note: note),
           const SizedBox(width: 4),
           IconButton(
             tooltip: note.isPinned
