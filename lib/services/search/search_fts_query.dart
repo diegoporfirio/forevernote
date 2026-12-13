@@ -4,8 +4,8 @@ class SearchFtsQuery {
 
   static String? build(String raw) {
     final tokens = <String>[];
-    for (final part in raw.trim().split(RegExp(r'\s+'))) {
-      final token = part.replaceAll(RegExp(r'[^0-9A-Za-zÀ-ÿ]'), '').trim();
+    for (final part in raw.trim().split(RegExp(r'[^0-9A-Za-zÀ-ÿ]+'))) {
+      final token = part.trim();
       if (token.isEmpty) {
         continue;
       }

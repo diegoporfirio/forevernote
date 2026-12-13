@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/search/attachment_text_extractor.dart';
+import 'package:forevernote/services/search/search_fts_query.dart';
 import 'package:forevernote/services/search/search_index_service.dart';
 
 class _FakeExtractor implements AttachmentExtractor {
@@ -135,6 +136,31 @@ void main() {
       contains(noteId),
     );
     expect((await database.allNoteImageTexts()).single.status, 'done');
+  });
+
+  test('splits hyphenated and punctuated queries into tokens', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Bem-vindo ao ForeverNote',
+      content: _delta('nota inicial'),
+    );
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor(''),
+    );
+    await service.initialize();
+
+    expect(SearchFtsQuery.build('Bem-vindo'), 'Bem* AND vindo*');
+    expect(SearchFtsQuery.build('  ---  '), equals(null));
+    expect(
+      (await database.watchNotes(query: 'Bem-vindo').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect(
+      (await database.watchNotes(query: 'bem vindo').first).map((n) => n.id),
+      contains(noteId),
+    );
   });
 
   test('supports multiple terms and falls back to LIKE', () async {
