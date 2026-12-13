@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/app_database.dart';
+import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import 'notes_providers.dart';
 
@@ -73,7 +74,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
   Widget build(BuildContext context) {
     final tags = ref.watch(tagsProvider).value ?? const <Tag>[];
     return AlertDialog(
-      title: const Text('Tags da nota'),
+      title: Text(context.tr('Tags da nota')),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -81,7 +82,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (tags.isEmpty)
-              const Text('Nenhuma tag ainda. Crie a primeira abaixo.')
+              Text(context.tr('Nenhuma tag ainda. Crie a primeira abaixo.'))
             else
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 260),
@@ -114,8 +115,8 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
                 Expanded(
                   child: TextField(
                     controller: _newTagController,
-                    decoration: const InputDecoration(
-                      labelText: 'Criar tag',
+                    decoration: InputDecoration(
+                      labelText: context.tr('Criar tag'),
                       isDense: true,
                     ),
                     onSubmitted: (_) => _addTag(),
@@ -124,7 +125,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
                 const SizedBox(width: 8),
                 IconButton(
                   onPressed: _addTag,
-                  tooltip: 'Adicionar tag',
+                  tooltip: context.tr('Adicionar tag'),
                   icon: const Icon(Icons.add),
                 ),
               ],
@@ -135,7 +136,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
+          child: Text(context.tr('Cancelar')),
         ),
         FilledButton(
           onPressed: _saving ? null : _apply,

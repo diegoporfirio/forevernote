@@ -17,6 +17,8 @@ class ForeverNoteApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final localeMode =
+        ref.watch(localeModeProvider).value ?? AppLocaleMode.system;
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: AppConfig.appName,
@@ -25,6 +27,11 @@ class ForeverNoteApp extends ConsumerWidget {
       darkTheme: AppTheme.dark(),
       themeMode: themeMode,
       routerConfig: router,
+      locale: switch (localeMode) {
+        AppLocaleMode.system => null,
+        AppLocaleMode.en => const Locale('en', 'US'),
+        AppLocaleMode.pt => const Locale('pt', 'BR'),
+      },
       localeListResolutionCallback: (locales, supported) =>
           resolveAppLocale(locales),
       supportedLocales: const [Locale('en', 'US'), Locale('pt', 'BR')],

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../core/platform_support.dart';
+import '../l10n/app_strings.dart';
 import '../data/database_key_gate.dart';
 import 'vault_crypto.dart';
 import 'vault_models.dart';
@@ -52,6 +53,9 @@ class VaultState {
     return VaultSession(metadata: metadata, masterKey: masterKey);
   }
 }
+
+VaultUnlockException _unlockError(String message) =>
+    VaultUnlockException(AppStrings.tr(message));
 
 class VaultController extends Notifier<VaultState> {
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -104,9 +108,7 @@ class VaultController extends Notifier<VaultState> {
   /// que guardou a chave de recuperação.
   Future<VaultCreation> createVault({required String password}) async {
     if (password.trim().length < 8) {
-      throw const VaultUnlockException(
-        'Use uma senha com pelo menos 8 caracteres.',
-      );
+      throw _unlockError('Use uma senha com pelo menos 8 caracteres.');
     }
     return _crypto.createVault(password: password);
   }
@@ -114,9 +116,7 @@ class VaultController extends Notifier<VaultState> {
   Future<void> unlockWithPassword(String password) async {
     final metadata = state.metadata ?? await _storage.readMetadata();
     if (metadata == null) {
-      throw const VaultUnlockException(
-        'Nenhum cofre encontrado neste aparelho.',
-      );
+      throw _unlockError('Nenhum cofre encontrado neste aparelho.');
     }
     final masterKey = await _crypto.unlockWithPassword(metadata, password);
     await _afterUnlock(metadata, masterKey);
@@ -125,9 +125,7 @@ class VaultController extends Notifier<VaultState> {
   Future<void> unlockWithRecoveryKey(String recoveryKey) async {
     final metadata = state.metadata ?? await _storage.readMetadata();
     if (metadata == null) {
-      throw const VaultUnlockException(
-        'Nenhum cofre encontrado neste aparelho.',
-      );
+      throw _unlockError('Nenhum cofre encontrado neste aparelho.');
     }
     final masterKey = await _crypto.unlockWithRecoveryKey(
       metadata,
@@ -154,22 +152,18 @@ class VaultController extends Notifier<VaultState> {
   Future<void> unlockWithBiometrics() async {
     final metadata = state.metadata;
     if (metadata == null) {
-      throw const VaultUnlockException('Nenhum cofre encontrado.');
+      throw _unlockError('Nenhum cofre encontrado.');
     }
     final cached = await _storage.readCachedMasterKey();
     if (cached == null) {
-      throw const VaultUnlockException(
-        'Desbloqueio rápido indisponível. Entre com a senha.',
-      );
+      throw _unlockError('Desbloqueio rápido indisponível. Entre com a senha.');
     }
     final authenticated = await _localAuth.authenticate(
       localizedReason: 'Desbloquear o ForeverNote',
       biometricOnly: false,
     );
     if (!authenticated) {
-      throw const VaultUnlockException(
-        'Não foi possível confirmar sua identidade.',
-      );
+      throw _unlockError('Não foi possível confirmar sua identidade.');
     }
     await DatabaseKeyGate.instance.unlock(cached);
     state = VaultState(
@@ -186,21 +180,19 @@ class VaultController extends Notifier<VaultState> {
     if (enabled) {
       final session = state.session;
       if (session == null) {
-        throw const VaultUnlockException('Desbloqueie o cofre primeiro.');
+        throw _unlockError('Desbloqueie o cofre primeiro.');
       }
       final authenticated = await _localAuth.authenticate(
         localizedReason: 'Ativar o desbloqueio rápido',
         biometricOnly: false,
       );
       if (!authenticated) {
-        throw const VaultUnlockException(
-          'Não foi possível ativar o desbloqueio rápido.',
-        );
+        throw _unlockError('Não foi possível ativar o desbloqueio rápido.');
       }
       final cached = await _storage.writeCachedMasterKey(session.masterKey);
       final saved = await _storage.setBiometricsEnabled(true);
       if (!cached || !saved) {
-        throw const VaultUnlockException(
+        throw _unlockError(
           'O armazenamento seguro deste aparelho não está disponível. '
           'Assine o app ou use a senha.',
         );
@@ -247,12 +239,10 @@ class VaultController extends Notifier<VaultState> {
   }) async {
     final session = state.session;
     if (session == null) {
-      throw const VaultUnlockException('Desbloqueie o cofre primeiro.');
+      throw _unlockError('Desbloqueie o cofre primeiro.');
     }
     if (newPassword.trim().length < 8) {
-      throw const VaultUnlockException(
-        'Use uma senha com pelo menos 8 caracteres.',
-      );
+      throw _unlockError('Use uma senha com pelo menos 8 caracteres.');
     }
     await _crypto.unlockWithPassword(session.metadata, currentPassword);
     final updated = await _crypto.rewrapPassword(
@@ -276,7 +266,7 @@ class VaultController extends Notifier<VaultState> {
   }) async {
     final session = state.session;
     if (session == null) {
-      throw const VaultUnlockException('Desbloqueie o cofre primeiro.');
+      throw _unlockError('Desbloqueie o cofre primeiro.');
     }
     await _crypto.unlockWithPassword(session.metadata, currentPassword);
     final (updated, recovery) = await _crypto.rewrapRecovery(

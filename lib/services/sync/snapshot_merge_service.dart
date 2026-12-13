@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/delta_utils.dart';
 import '../../data/app_database.dart';
+import '../../l10n/app_strings.dart';
 import '../backup/snapshot_document.dart';
 
 class SnapshotMergeException implements Exception {
@@ -64,9 +65,10 @@ class SnapshotMergeService {
   }) async {
     if (remote.schemaVersion < 2 ||
         (remote.notes.isNotEmpty && remote.syncIds.isEmpty)) {
-      throw const SnapshotMergeException(
-        'O backup remoto é de uma versão anterior e não tem identificadores '
-        'de sincronização. Crie um novo backup no aparelho que o gerou.',
+      throw SnapshotMergeException(
+        AppStrings.tr(
+          'O backup remoto é de uma versão anterior e não tem identificadores de sincronização. Crie um novo backup no aparelho que o gerou.',
+        ),
       );
     }
 

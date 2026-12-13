@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../../core/app_config.dart';
 import '../../core/delta_utils.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 
 /// Representa um retrato completo do banco local, pronto para ser compactado
@@ -315,8 +316,10 @@ class SnapshotDocument {
 
   Future<void> restoreInto(AppDatabase database) async {
     if (schemaVersion > currentSchemaVersion) {
-      throw const FormatException(
-        'Este backup foi criado por uma versão mais nova do ForeverNote.',
+      throw FormatException(
+        AppStrings.tr(
+          'Este backup foi criado por uma versão mais nova do ForeverNote.',
+        ),
       );
     }
 
@@ -563,7 +566,7 @@ Uint8List encodeSnapshotJson(SnapshotDocument document) {
 SnapshotDocument decodeSnapshotJson(List<int> clearBytes) {
   final decoded = jsonDecode(utf8.decode(clearBytes));
   if (decoded is! Map) {
-    throw const FormatException('Backup inválido.');
+    throw FormatException(AppStrings.tr('Backup inválido.'));
   }
   return SnapshotDocument.fromJson(decoded.cast<String, dynamic>());
 }

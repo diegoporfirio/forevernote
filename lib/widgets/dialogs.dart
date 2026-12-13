@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
+
 Future<bool> showConfirmDialog(
   BuildContext context, {
   required String title,
   required String message,
-  String confirmLabel = 'Confirmar',
-  String cancelLabel = 'Cancelar',
+  String? confirmLabel,
+  String? cancelLabel,
   bool destructive = false,
 }) async {
   final result = await showDialog<bool>(
@@ -17,7 +19,7 @@ Future<bool> showConfirmDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(cancelLabel),
+            child: Text(cancelLabel ?? context.tr('Cancelar')),
           ),
           FilledButton(
             style: destructive
@@ -27,7 +29,7 @@ Future<bool> showConfirmDialog(
                   )
                 : null,
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(confirmLabel),
+            child: Text(confirmLabel ?? context.tr('Confirmar')),
           ),
         ],
       );
@@ -42,7 +44,7 @@ Future<String?> showTextPromptDialog(
   required String label,
   String? hint,
   String initialValue = '',
-  String confirmLabel = 'Salvar',
+  String? confirmLabel,
   int maxLength = 120,
   String? Function(String value)? validator,
 }) async {
@@ -63,7 +65,7 @@ Future<String?> showTextPromptDialog(
             validator: (value) {
               final text = (value ?? '').trim();
               if (text.isEmpty) {
-                return 'Informe um nome.';
+                return context.tr('Informe um nome.');
               }
               return validator?.call(text);
             },
@@ -77,7 +79,7 @@ Future<String?> showTextPromptDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
+            child: Text(context.tr('Cancelar')),
           ),
           FilledButton(
             onPressed: () {
@@ -85,7 +87,7 @@ Future<String?> showTextPromptDialog(
                 Navigator.of(context).pop(controller.text.trim());
               }
             },
-            child: Text(confirmLabel),
+            child: Text(confirmLabel ?? context.tr('Confirmar')),
           ),
         ],
       );

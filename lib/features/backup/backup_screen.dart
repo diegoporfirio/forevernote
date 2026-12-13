@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/app_config.dart';
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
@@ -32,7 +33,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   VaultSession? _session() {
     final session = ref.read(vaultControllerProvider).session;
     if (session == null) {
-      showAppSnack(context, 'Desbloqueie o cofre primeiro.', error: true);
+      showAppSnack(
+        context,
+        AppStrings.tr('Desbloqueie o cofre primeiro.'),
+        error: true,
+      );
     }
     return session;
   }
@@ -78,7 +83,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       }
     } catch (error) {
       if (mounted) {
-        showAppSnack(context, 'Não foi possível salvar: $error', error: true);
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível salvar: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
       }
     } finally {
       if (mounted) {
@@ -88,12 +100,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _importLocal() async {
-    const typeGroup = XTypeGroup(
-      label: 'Backup ForeverNote',
+    final typeGroup = XTypeGroup(
+      label: AppStrings.tr('Backup ForeverNote'),
       extensions: ['fnec'],
       mimeTypes: ['application/octet-stream'],
     );
-    final file = await openFile(acceptedTypeGroups: const [typeGroup]);
+    final file = await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null || !mounted) {
       return;
     }
@@ -104,11 +116,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Future<void> _restoreRemote(DriveBackupFile file) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Restaurar este backup?',
-      message:
-          'O conteúdo atual deste aparelho será substituído pelas notas do '
-          'backup "${file.name}".',
-      confirmLabel: 'Restaurar',
+      title: context.tr('Restaurar este backup?'),
+      message: context.tr(
+        'O conteúdo atual deste aparelho será substituído pelas notas do backup "{name}".',
+        args: {'name': file.name},
+      ),
+      confirmLabel: context.tr('Restaurar'),
       destructive: true,
     );
     if (!confirmed || !mounted) {
@@ -122,7 +135,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       await _restoreBytes(bytes, source: file.name, askConfirmation: false);
     } catch (error) {
       if (mounted) {
-        showAppSnack(context, 'Falha ao baixar o backup: $error', error: true);
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Falha ao baixar o backup: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
       }
     } finally {
       if (mounted) {
@@ -141,7 +161,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       parsed = SnapshotFile.parse(bytes);
     } on FormatException catch (error) {
       if (mounted) {
-        showAppSnack(context, error.message, error: true);
+        showAppSnack(context, AppStrings.tr(error.message), error: true);
       }
       return;
     }
@@ -149,11 +169,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (askConfirmation) {
       final confirmed = await showConfirmDialog(
         context,
-        title: 'Restaurar backup?',
-        message:
-            'Todas as notas, cadernos, tags, anexos e ajustes deste aparelho '
-            'serão substituídos pelo conteúdo de "$source".',
-        confirmLabel: 'Restaurar',
+        title: context.tr('Restaurar backup?'),
+        message: context.tr(
+          'Todas as notas, cadernos, tags, anexos e ajustes deste aparelho serão substituídos pelo conteúdo de "{source}".',
+          args: {'source': source},
+        ),
+        confirmLabel: context.tr('Restaurar'),
         destructive: true,
       );
       if (!confirmed || !mounted) {
@@ -188,8 +209,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (outcome != null && mounted) {
         showAppSnack(
           context,
-          'Backup restaurado: ${outcome.document.noteCount} nota(s), '
-          '${outcome.document.attachmentCount} anexo(s).',
+          context.tr(
+            'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
+            args: {
+              'notes': outcome.document.noteCount,
+              'attachments': outcome.document.attachmentCount,
+            },
+          ),
         );
         ref.read(selectedNoteIdProvider.notifier).clear();
         context.go('/');
@@ -198,7 +224,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (mounted) {
         showAppSnack(
           context,
-          'Este backup pertence a outro cofre. Informe a senha ou a chave.',
+          context.tr(
+            'Este backup pertence a outro cofre. Informe a senha ou a chave.',
+          ),
           error: true,
         );
       }
@@ -206,7 +234,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (mounted) {
         showAppSnack(
           context,
-          'Não foi possível restaurar: $error',
+          context.tr(
+            'Não foi possível restaurar: {error}',
+            args: {'error': error},
+          ),
           error: true,
         );
       }
@@ -242,9 +273,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Future<void> _deleteRemote(DriveBackupFile file) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Apagar backup do Drive?',
-      message: '"${file.name}" será removido permanentemente do Google Drive.',
-      confirmLabel: 'Apagar',
+      title: context.tr('Apagar backup do Drive?'),
+      message: context.tr(
+        '"{name}" será removido permanentemente do Google Drive.',
+        args: {'name': file.name},
+      ),
+      confirmLabel: context.tr('Apagar'),
       destructive: true,
     );
     if (!confirmed) {
@@ -265,10 +299,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
-          tooltip: 'Voltar',
+          tooltip: context.tr('Voltar'),
         ),
         title: Text(
-          'Backup',
+          context.tr('Backup'),
           style: context.texts.titleLarge?.copyWith(fontSize: 20),
         ),
         actions: [
@@ -278,7 +312,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               child: TextButton.icon(
                 onPressed: state.busy ? null : _createBackup,
                 icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                label: const Text('Fazer backup'),
+                label: Text(context.tr('Fazer backup')),
               ),
             ),
         ],
@@ -321,10 +355,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 ],
                 const SizedBox(height: 20),
                 _SectionCard(
-                  title: 'Google Drive',
-                  subtitle:
-                      'O ForeverNote cria a pasta "ForeverNote" e só acessa os '
-                      'arquivos que ele mesmo criou (escopo drive.file).',
+                  title: context.tr('Google Drive'),
+                  subtitle: context.tr(
+                    'O ForeverNote cria a pasta "ForeverNote" e só acessa os arquivos que ele mesmo criou (escopo drive.file).',
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -360,14 +394,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                       Text(
                                         state.accountEmail?.isNotEmpty == true
                                             ? state.accountEmail!
-                                            : 'Conta Google conectada',
+                                            : context.tr(
+                                                'Conta Google conectada',
+                                              ),
                                         style: context.texts.titleSmall,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${state.backups.length} backup(s) na nuvem',
+                                        context.tr(
+                                          '{count} backup(s) na nuvem',
+                                          args: {'count': state.backups.length},
+                                        ),
                                         style: context.texts.bodySmall
                                             ?.copyWith(color: palette.inkMuted),
                                       ),
@@ -389,7 +428,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                               backupControllerProvider.notifier,
                                             )
                                             .refresh(),
-                                  child: const Text('Atualizar'),
+                                  child: Text(context.tr('Atualizar')),
                                 ),
                                 TextButton(
                                   onPressed: state.busy
@@ -399,7 +438,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                               backupControllerProvider.notifier,
                                             )
                                             .disconnect(),
-                                  child: const Text('Desconectar'),
+                                  child: Text(context.tr('Desconectar')),
                                 ),
                               ],
                             ),
@@ -410,8 +449,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                'Conecte a conta que vai guardar os backups. '
-                                'Nada é enviado antes de ser criptografado.',
+                                context.tr(
+                                  'Conecte a conta que vai guardar os backups. Nada é enviado antes de ser criptografado.',
+                                ),
                                 style: context.texts.bodySmall?.copyWith(
                                   color: palette.inkMuted,
                                   height: 1.45,
@@ -429,7 +469,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             children: [
                               googleSignInButton(
                                 onPressed: () {},
-                                label: 'Continuar com Google',
+                                label: context.tr('Continuar com Google'),
                               ),
                               OutlinedButton(
                                 onPressed: state.busy
@@ -439,7 +479,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                             backupControllerProvider.notifier,
                                           )
                                           .connect(),
-                                child: const Text('Autorizar Drive'),
+                                child: Text(context.tr('Autorizar Drive')),
                               ),
                             ],
                           )
@@ -452,14 +492,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                   : () => ref
                                         .read(backupControllerProvider.notifier)
                                         .connect(),
-                              label: 'Conectar Google Drive',
+                              label: context.tr('Conectar Google Drive'),
                             ),
                           ),
                         if (drive.requiresWebButton) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'No navegador, entre pelo botão do Google e depois '
-                            'autorize o acesso ao Drive.',
+                            context.tr(
+                              'No navegador, entre pelo botão do Google e depois autorize o acesso ao Drive.',
+                            ),
                             style: context.texts.bodySmall?.copyWith(
                               fontSize: 11,
                               color: palette.inkMuted,
@@ -478,7 +519,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                   ? null
                                   : _syncNow,
                               icon: const Icon(Icons.sync, size: 18),
-                              label: const Text('Sincronizar agora'),
+                              label: Text(context.tr('Sincronizar agora')),
                             ),
                             OutlinedButton.icon(
                               onPressed: state.busy || session == null
@@ -488,15 +529,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                 Icons.cloud_upload_outlined,
                                 size: 18,
                               ),
-                              label: const Text('Só enviar backup'),
+                              label: Text(context.tr('Só enviar backup')),
                             ),
                           ],
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Sincronizar baixa os deltas dos outros aparelhos, '
-                          'mescla as notas e envia só o que mudou. Um snapshot '
-                          'completo é mantido a cada 24h para restauração.',
+                          context.tr(
+                            'Sincronizar baixa os deltas dos outros aparelhos, mescla as notas e envia só o que mudou. Um snapshot completo é mantido a cada 24h para restauração.',
+                          ),
                           style: context.texts.bodySmall?.copyWith(
                             fontSize: 11,
                             color: palette.inkMuted,
@@ -510,15 +551,17 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 if (state.connected) ...[
                   const SizedBox(height: 20),
                   _SectionCard(
-                    title: 'Backups no Drive',
-                    subtitle:
-                        'Arquivos .fnec selados com AES-256-GCM. O Google não '
-                        'consegue abrir o conteúdo.',
+                    title: context.tr('Backups no Drive'),
+                    subtitle: context.tr(
+                      'Arquivos .fnec selados com AES-256-GCM. O Google não consegue abrir o conteúdo.',
+                    ),
                     child: state.backups.isEmpty
                         ? Padding(
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             child: Text(
-                              'Nenhum backup ainda. Faça o primeiro acima.',
+                              context.tr(
+                                'Nenhum backup ainda. Faça o primeiro acima.',
+                              ),
                               style: context.texts.bodySmall?.copyWith(
                                 color: palette.inkMuted,
                               ),
@@ -539,18 +582,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 ],
                 const SizedBox(height: 20),
                 _SectionCard(
-                  title: 'Backup em arquivo',
-                  subtitle:
-                      'Guarde uma cópia local ou leve para outro aparelho. O '
-                      'arquivo também é criptografado e precisa da senha do cofre.',
+                  title: context.tr('Backup em arquivo'),
+                  subtitle: context.tr(
+                    'Guarde uma cópia local ou leve para outro aparelho. O arquivo também é criptografado e precisa da senha do cofre.',
+                  ),
                   child: Column(
                     children: [
                       _ActionTile(
                         icon: Icons.download_outlined,
-                        title: 'Salvar backup em arquivo',
+                        title: context.tr('Salvar backup em arquivo'),
                         subtitle: _exporting
-                            ? 'Gerando arquivo…'
-                            : 'Extensão .fnec',
+                            ? context.tr('Gerando arquivo…')
+                            : context.tr('Extensão .fnec'),
                         onTap: _exporting || session == null
                             ? null
                             : _exportLocal,
@@ -558,8 +601,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       Divider(height: 1, color: palette.divider),
                       _ActionTile(
                         icon: Icons.upload_outlined,
-                        title: 'Restaurar de arquivo',
-                        subtitle: 'Substitui os dados deste aparelho',
+                        title: context.tr('Restaurar de arquivo'),
+                        subtitle: context.tr(
+                          'Substitui os dados deste aparelho',
+                        ),
                         onTap: _restoring ? null : _importLocal,
                       ),
                     ],
@@ -584,10 +629,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Cada backup carrega os metadados do cofre (parâmetros '
-                          'Argon2id e a chave mestra embrulhada) e o snapshot '
-                          'comprimido. Sem a senha ou a chave de recuperação, o '
-                          'arquivo é inútil — inclusive para nós.',
+                          context.tr(
+                            'Cada backup carrega os metadados do cofre (parâmetros Argon2id e a chave mestra embrulhada) e o snapshot comprimido. Sem a senha ou a chave de recuperação, o arquivo é inútil — inclusive para nós.',
+                          ),
                           style: context.texts.bodySmall?.copyWith(
                             color: palette.inkMuted,
                             height: 1.55,
@@ -655,7 +699,7 @@ class _BackupHero extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Backup criptografado',
+                  context.tr('Backup criptografado'),
                   style: context.texts.titleLarge?.copyWith(
                     fontFamily: 'Lora',
                     fontSize: 24,
@@ -664,10 +708,16 @@ class _BackupHero extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   connected
-                      ? 'Sincronize com o Google Drive ou salve um arquivo.'
+                      ? context.tr(
+                          'Sincronize com o Google Drive ou salve um arquivo.',
+                        )
                       : configured
-                      ? 'Conecte o Google Drive ou use um arquivo local.'
-                      : 'Você pode usar backups locais agora mesmo.',
+                      ? context.tr(
+                          'Conecte o Google Drive ou use um arquivo local.',
+                        )
+                      : context.tr(
+                          'Você pode usar backups locais agora mesmo.',
+                        ),
                   style: context.texts.bodySmall?.copyWith(
                     color: palette.inkMuted,
                   ),
@@ -675,7 +725,10 @@ class _BackupHero extends StatelessWidget {
                 if (lastBackupAt != null) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'Último backup: ${formatFullDate(lastBackupAt!)}',
+                    context.tr(
+                      'Último backup: {date}',
+                      args: {'date': formatFullDate(lastBackupAt!)},
+                    ),
                     style: context.texts.bodySmall?.copyWith(
                       fontSize: 11,
                       color: palette.inkMuted,
@@ -684,7 +737,10 @@ class _BackupHero extends StatelessWidget {
                 ],
                 if (lastSyncAt != null)
                   Text(
-                    'Última sincronização: ${formatFullDate(lastSyncAt!)}',
+                    context.tr(
+                      'Última sincronização: {date}',
+                      args: {'date': formatFullDate(lastSyncAt!)},
+                    ),
                     style: context.texts.bodySmall?.copyWith(
                       fontSize: 11,
                       color: palette.inkMuted,
@@ -785,12 +841,12 @@ class _RemoteBackupTile extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: 'Restaurar',
+            tooltip: context.tr('Restaurar'),
             onPressed: busy ? null : onRestore,
             icon: const Icon(Icons.settings_backup_restore, size: 18),
           ),
           IconButton(
-            tooltip: 'Apagar',
+            tooltip: context.tr('Apagar'),
             onPressed: busy ? null : onDelete,
             icon: const Icon(Icons.delete_outline, size: 18),
           ),
@@ -894,7 +950,7 @@ class _MessageBanner extends StatelessWidget {
           IconButton(
             onPressed: onDismiss,
             icon: const Icon(Icons.close, size: 15),
-            tooltip: 'Fechar',
+            tooltip: context.tr('Fechar'),
           ),
         ],
       ),
@@ -910,8 +966,9 @@ class _DriveSetupHint extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Este build não tem os IDs OAuth do Google Cloud. O backup local já '
-          'funciona; para ativar o Drive, configure:',
+          context.tr(
+            'Este build não tem os IDs OAuth do Google Cloud. O backup local já funciona; para ativar o Drive, configure:',
+          ),
           style: context.texts.bodySmall?.copyWith(
             color: palette.inkMuted,
             height: 1.45,
@@ -995,7 +1052,7 @@ class _RestoreCredentialsDialogState extends State<_RestoreCredentialsDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Backup de outro cofre'),
+      title: Text(context.tr('Backup de outro cofre')),
       content: SizedBox(
         width: 440,
         child: Column(
@@ -1003,8 +1060,9 @@ class _RestoreCredentialsDialogState extends State<_RestoreCredentialsDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Informe a senha desse backup ou a chave de recuperação que o '
-              'acompanha.',
+              context.tr(
+                'Informe a senha desse backup ou a chave de recuperação que o acompanha.',
+              ),
               style: context.texts.bodyMedium?.copyWith(
                 color: context.palette.inkMuted,
                 height: 1.5,
@@ -1012,9 +1070,12 @@ class _RestoreCredentialsDialogState extends State<_RestoreCredentialsDialog> {
             ),
             const SizedBox(height: 14),
             SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Senha')),
-                ButtonSegment(value: true, label: Text('Chave de recuperação')),
+              segments: [
+                ButtonSegment(value: false, label: Text(context.tr('Senha'))),
+                ButtonSegment(
+                  value: true,
+                  label: Text(context.tr('Chave de recuperação')),
+                ),
               ],
               selected: {_useRecovery},
               onSelectionChanged: (selection) =>
@@ -1032,8 +1093,8 @@ class _RestoreCredentialsDialogState extends State<_RestoreCredentialsDialog> {
                   : null,
               decoration: InputDecoration(
                 labelText: _useRecovery
-                    ? 'Chave de recuperação'
-                    : 'Senha do cofre',
+                    ? context.tr('Chave de recuperação')
+                    : context.tr('Senha do cofre'),
               ),
               onSubmitted: (_) => _submit(),
             ),
@@ -1043,9 +1104,9 @@ class _RestoreCredentialsDialogState extends State<_RestoreCredentialsDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
+          child: Text(context.tr('Cancelar')),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Continuar')),
+        FilledButton(onPressed: _submit, child: Text(context.tr('Continuar'))),
       ],
     );
   }

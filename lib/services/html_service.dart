@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
 import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
 
+import '../l10n/app_strings.dart';
+
 class HtmlService {
   const HtmlService();
 
   /// Converte o Delta de uma nota em um documento HTML autocontido.
-  String exportDelta(String deltaJson, {String title = 'Nota'}) {
+  String exportDelta(String deltaJson, {String? title}) {
+    final effectiveTitle = title ?? AppStrings.tr('Nota');
     try {
       final decoded = jsonDecode(deltaJson);
       if (decoded is! List) {
@@ -21,9 +24,9 @@ class HtmlService {
         ops,
         ConverterOptions.forEmail(),
       ).convert();
-      final safeTitle = const HtmlEscape().convert(title);
+      final safeTitle = const HtmlEscape().convert(effectiveTitle);
       return '''<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="${AppStrings.locale.languageCode == 'pt' ? 'pt-BR' : 'en'}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

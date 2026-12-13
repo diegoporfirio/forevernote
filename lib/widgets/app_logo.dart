@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
+import '../l10n/app_strings.dart';
 
 class AppMark extends StatelessWidget {
   const AppMark({super.key, this.size = 36, this.radius = 11});
@@ -101,7 +102,7 @@ class AppLogo extends StatelessWidget {
             ),
             if (showTagline)
               Text(
-                'Suas notas, para sempre.',
+                context.tr('Suas notas, para sempre.'),
                 style: TextStyle(
                   fontSize: 12,
                   color: palette.inkMuted,

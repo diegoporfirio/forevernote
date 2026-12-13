@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/app_config.dart';
 import '../../core/app_theme.dart';
 import '../../core/platform_support.dart';
+import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import 'recovery_points_dialog.dart';
 import '../../security/vault_controller.dart';
@@ -28,13 +29,13 @@ class SettingsScreen extends ConsumerWidget {
         showAppSnack(
           context,
           value
-              ? 'Desbloqueio rápido ativado.'
-              : 'Desbloqueio rápido desativado.',
+              ? context.tr('Desbloqueio rápido ativado.')
+              : context.tr('Desbloqueio rápido desativado.'),
         );
       }
     } on VaultUnlockException catch (error) {
       if (context.mounted) {
-        showAppSnack(context, error.message, error: true);
+        showAppSnack(context, AppStrings.tr(error.message), error: true);
       }
     }
   }
@@ -54,10 +55,10 @@ class SettingsScreen extends ConsumerWidget {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
-          tooltip: 'Voltar',
+          tooltip: context.tr('Voltar'),
         ),
         title: Text(
-          'Configurações',
+          context.tr('Configurações'),
           style: context.texts.titleLarge?.copyWith(fontSize: 20),
         ),
       ),
@@ -69,7 +70,7 @@ class SettingsScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
               children: [
                 Text(
-                  'Ajustes do aplicativo',
+                  context.tr('Ajustes do aplicativo'),
                   style: context.texts.displaySmall?.copyWith(
                     fontFamily: 'Lora',
                     fontSize: 32,
@@ -78,27 +79,31 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Aparência, segurança do cofre e backups.',
+                  context.tr('Aparência, segurança do cofre e backups.'),
                   style: context.texts.bodyMedium?.copyWith(
                     color: palette.inkMuted,
                   ),
                 ),
                 const SizedBox(height: 28),
                 _SettingsSection(
-                  title: 'Aparência',
-                  children: const [_AppearanceSection()],
+                  title: context.tr('Aparência'),
+                  children: const [_AppearanceSection(), _LanguageSection()],
                 ),
                 const SizedBox(height: 24),
                 _SettingsSection(
-                  title: 'Cofre e segurança',
+                  title: context.tr('Cofre e segurança'),
                   children: [
                     if (supportsLocalBiometrics)
                       _SettingsTile(
                         icon: Icons.fingerprint,
-                        title: 'Desbloqueio rápido',
+                        title: context.tr('Desbloqueio rápido'),
                         subtitle: vault.biometricsAvailable
-                            ? 'A chave fica no armazenamento seguro do sistema.'
-                            : 'Biometria indisponível neste aparelho.',
+                            ? context.tr(
+                                'A chave fica no armazenamento seguro do sistema.',
+                              )
+                            : context.tr(
+                                'Biometria indisponível neste aparelho.',
+                              ),
                         trailing: Switch(
                           value: vault.biometricsEnabled,
                           onChanged: vault.biometricsAvailable
@@ -109,12 +114,17 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     _SettingsTile(
                       icon: Icons.timer_outlined,
-                      title: 'Bloquear automaticamente',
+                      title: context.tr('Bloquear automaticamente'),
                       subtitle: autoLock.minutes <= 0
-                          ? 'Desativado. O cofre só tranca manualmente.'
-                          : 'Após ${_autoLockLabel(autoLock.minutes)} sem atividade.',
+                          ? context.tr(
+                              'Desativado. O cofre só tranca manualmente.',
+                            )
+                          : context.tr(
+                              'Após {time} sem atividade.',
+                              args: {'time': _autoLockLabel(autoLock.minutes)},
+                            ),
                       trailing: PopupMenuButton<int>(
-                        tooltip: 'Tempo de bloqueio',
+                        tooltip: context.tr('Tempo de bloqueio'),
                         onSelected: (value) => ref
                             .read(autoLockSettingsProvider.notifier)
                             .setMinutes(value),
@@ -156,8 +166,8 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     _SettingsTile(
                       icon: Icons.logout_outlined,
-                      title: 'Bloquear ao sair do app',
-                      subtitle: 'Ao minimizar ou trocar de aba.',
+                      title: context.tr('Bloquear ao sair do app'),
+                      subtitle: context.tr('Ao minimizar ou trocar de aba.'),
                       trailing: Switch(
                         value: autoLock.lockOnBackground,
                         onChanged: (value) => ref
@@ -167,21 +177,26 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     _SettingsTile(
                       icon: Icons.password_outlined,
-                      title: 'Alterar senha do cofre',
-                      subtitle: 'Só re-embrulha a chave mestra; não recriptografa os backups.',
+                      title: context.tr('Alterar senha do cofre'),
+                      subtitle: context.tr(
+                        'Só re-embrulha a chave mestra; não recriptografa os backups.',
+                      ),
                       onTap: () => _showChangePassword(context, ref),
                     ),
                     _SettingsTile(
                       icon: Icons.key_outlined,
-                      title: 'Gerar nova chave de recuperação',
-                      subtitle: 'A chave anterior deixa de funcionar.',
+                      title: context.tr('Gerar nova chave de recuperação'),
+                      subtitle: context.tr(
+                        'A chave anterior deixa de funcionar.',
+                      ),
                       onTap: () => _showRegenerateRecovery(context, ref),
                     ),
                     _SettingsTile(
                       icon: Icons.lock_outline,
-                      title: 'Trancar agora',
-                      subtitle:
-                          'Remove a chave da memória até o próximo login.',
+                      title: context.tr('Trancar agora'),
+                      subtitle: context.tr(
+                        'Remove a chave da memória até o próximo login.',
+                      ),
                       onTap: () {
                         context.go('/');
                         ref.read(vaultControllerProvider.notifier).lock();
@@ -191,12 +206,14 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 24),
                 _SettingsSection(
-                  title: 'Dados',
+                  title: context.tr('Dados'),
                   children: [
                     _SettingsTile(
                       icon: Icons.sync_outlined,
-                      title: 'Sincronizar ao abrir',
-                      subtitle: 'Requer Google Drive conectado e faz um sync ao desbloquear/retomar.',
+                      title: context.tr('Sincronizar ao abrir'),
+                      subtitle: context.tr(
+                        'Requer Google Drive conectado e faz um sync ao desbloquear/retomar.',
+                      ),
                       trailing: Switch(
                         value: syncSettings.autoSyncOnOpen,
                         onChanged: (value) => ref
@@ -206,12 +223,15 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     _SettingsTile(
                       icon: Icons.inventory_2_outlined,
-                      title: 'Manter backups',
+                      title: context.tr('Manter backups'),
                       subtitle: syncSettings.backupRetention <= 0
-                          ? 'Nunca apagar snapshots completos.'
-                          : 'Últimos ${syncSettings.backupRetention} snapshots completos.',
+                          ? context.tr('Nunca apagar snapshots completos.')
+                          : context.tr(
+                              'Últimos {count} snapshots completos.',
+                              args: {'count': syncSettings.backupRetention},
+                            ),
                       trailing: PopupMenuButton<int>(
-                        tooltip: 'Retenção de backups',
+                        tooltip: context.tr('Retenção de backups'),
                         onSelected: (value) => ref
                             .read(syncSettingsProvider.notifier)
                             .setBackupRetention(value),
@@ -253,23 +273,29 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     _SettingsTile(
                       icon: Icons.restore_outlined,
-                      title: 'Pontos de recuperação',
-                      subtitle: 'Desfaça uma sincronização ou restauração inesperada.',
+                      title: context.tr('Pontos de recuperação'),
+                      subtitle: context.tr(
+                        'Desfaça uma sincronização ou restauração inesperada.',
+                      ),
                       onTap: () => showRecoveryPointsDialog(context, ref),
                     ),
                     _SettingsTile(
                       icon: Icons.cloud_outlined,
-                      title: 'Backup criptografado',
+                      title: context.tr('Backup criptografado'),
                       subtitle: backup.lastBackupAt == null
-                          ? 'Google Drive ou arquivo local.'
-                          : 'Último backup: ${_formatDate(backup.lastBackupAt!)}',
+                          ? context.tr('Google Drive ou arquivo local.')
+                          : context.tr(
+                              'Último backup: {date}',
+                              args: {'date': _formatDate(backup.lastBackupAt!)},
+                            ),
                       onTap: () => context.push('/backup'),
                     ),
                     _SettingsTile(
                       icon: Icons.file_download_outlined,
-                      title: 'Importar notas',
-                      subtitle:
-                          'Evernote (.enex), Markdown (.md) e HTML (.html).',
+                      title: context.tr('Importar notas'),
+                      subtitle: context.tr(
+                        'Evernote (.enex), Markdown (.md) e HTML (.html).',
+                      ),
                       onTap: () => context.push('/import'),
                     ),
                   ],
@@ -296,19 +322,21 @@ class SettingsScreen extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Como a criptografia funciona',
+                              context.tr('Como a criptografia funciona'),
                               style: context.texts.titleSmall,
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'A chave mestra nasce aleatória no seu aparelho e é '
-                              'embrulhada com Argon2id + AES-256-GCM. Os backups saem '
-                              'daqui selados e o Google vê apenas bytes ilegíveis. '
-                              'No Android, iOS, macOS e Windows o banco local usa '
-                              'SQLCipher com uma chave guardada pelo sistema. No web, '
-                              'o banco usa SQLite3MultipleCiphers com chave derivada '
-                              'da senha do cofre e mantida só em memória. O bloqueio '
-                              'automático remove a chave mestra da memória.',
+                              context.tr(
+                                'A chave mestra nasce aleatória no seu aparelho e é '
+                                'embrulhada com Argon2id + AES-256-GCM. Os backups saem '
+                                'daqui selados e o Google vê apenas bytes ilegíveis. '
+                                'No Android, iOS, macOS e Windows o banco local usa '
+                                'SQLCipher com uma chave guardada pelo sistema. No web, '
+                                'o banco usa SQLite3MultipleCiphers com chave derivada '
+                                'da senha do cofre e mantida só em memória. O bloqueio '
+                                'automático remove a chave mestra da memória.',
+                              ),
                               style: context.texts.bodySmall?.copyWith(
                                 color: palette.inkMuted,
                                 height: 1.55,
@@ -340,23 +368,25 @@ class SettingsScreen extends ConsumerWidget {
 
   String _retentionLabel(int value) {
     if (value <= 0) {
-      return 'Nunca';
+      return AppStrings.tr('Nunca');
     }
-    return '$value backups';
+    return AppStrings.tr('{count} backups', args: {'count': value});
   }
 
   String _autoLockLabel(int minutes) {
     if (minutes <= 0) {
-      return 'Nunca';
+      return AppStrings.tr('Nunca');
     }
     if (minutes == 1) {
-      return '1 minuto';
+      return AppStrings.tr('1 minuto');
     }
     if (minutes < 60) {
-      return '$minutes minutos';
+      return AppStrings.tr('{count} minutos', args: {'count': minutes});
     }
     final hours = minutes ~/ 60;
-    return hours == 1 ? '1 hora' : '$hours horas';
+    return hours == 1
+        ? AppStrings.tr('1 hora')
+        : AppStrings.tr('{count} horas', args: {'count': hours});
   }
 
   String _formatDate(DateTime date) {
@@ -374,7 +404,9 @@ class SettingsScreen extends ConsumerWidget {
     if (changed == true && context.mounted) {
       showAppSnack(
         context,
-        'Senha alterada. Faça um novo backup para atualizar o vault.json.',
+        context.tr(
+          'Senha alterada. Faça um novo backup para atualizar o vault.json.',
+        ),
       );
     }
   }
@@ -392,7 +424,9 @@ class SettingsScreen extends ConsumerWidget {
       if (context.mounted) {
         showAppSnack(
           context,
-          'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.',
+          context.tr(
+            'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.',
+          ),
         );
       }
     }
@@ -425,12 +459,14 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
   Future<void> _submit() async {
     if (_next.text.length < 8) {
       setState(
-        () => _error = 'A nova senha precisa de pelo menos 8 caracteres.',
+        () => _error = AppStrings.tr(
+          'A nova senha precisa de pelo menos 8 caracteres.',
+        ),
       );
       return;
     }
     if (_next.text != _confirm.text) {
-      setState(() => _error = 'As senhas novas não coincidem.');
+      setState(() => _error = AppStrings.tr('As senhas novas não coincidem.'));
       return;
     }
     setState(() {
@@ -453,7 +489,12 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível alterar a senha: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível alterar a senha: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -465,7 +506,7 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Alterar senha'),
+      title: Text(context.tr('Alterar senha')),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -475,21 +516,21 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
               controller: _current,
               obscureText: true,
               autofocus: true,
-              decoration: const InputDecoration(labelText: 'Senha atual'),
+              decoration: InputDecoration(labelText: context.tr('Senha atual')),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _next,
               obscureText: true,
-              decoration: const InputDecoration(labelText: 'Nova senha'),
+              decoration: InputDecoration(labelText: context.tr('Nova senha')),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _confirm,
               obscureText: true,
               onSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
-                labelText: 'Confirmar nova senha',
+              decoration: InputDecoration(
+                labelText: context.tr('Confirmar nova senha'),
               ),
             ),
             if (_error != null) ...[
@@ -505,7 +546,7 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancelar'),
+          child: Text(context.tr('Cancelar')),
         ),
         FilledButton(
           onPressed: _busy ? null : _submit,
@@ -515,7 +556,7 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Alterar'),
+              : Text(context.tr('Alterar')),
         ),
       ],
     );
@@ -560,7 +601,12 @@ class _RegenerateRecoveryDialogState
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível gerar a chave: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível gerar a chave: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -572,14 +618,16 @@ class _RegenerateRecoveryDialogState
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Nova chave de recuperação'),
+      title: Text(context.tr('Nova chave de recuperação')),
       content: SizedBox(
         width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'A chave atual será invalidada. Informe sua senha para confirmar.',
+            Text(
+              context.tr(
+                'A chave atual será invalidada. Informe sua senha para confirmar.',
+              ),
             ),
             const SizedBox(height: 14),
             TextField(
@@ -587,7 +635,9 @@ class _RegenerateRecoveryDialogState
               obscureText: true,
               autofocus: true,
               onSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(labelText: 'Senha do cofre'),
+              decoration: InputDecoration(
+                labelText: context.tr('Senha do cofre'),
+              ),
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),
@@ -602,7 +652,7 @@ class _RegenerateRecoveryDialogState
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
+          child: Text(context.tr('Cancelar')),
         ),
         FilledButton(
           onPressed: _busy ? null : _submit,
@@ -612,7 +662,7 @@ class _RegenerateRecoveryDialogState
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Gerar chave'),
+              : Text(context.tr('Gerar chave')),
         ),
       ],
     );
@@ -627,21 +677,21 @@ class _AppearanceSection extends ConsumerWidget {
     final palette = context.palette;
     final themeMode = ref.watch(themeModeProvider);
     final selector = SegmentedButton<ThemeMode>(
-      segments: const [
+      segments: [
         ButtonSegment(
           value: ThemeMode.system,
           icon: Icon(Icons.brightness_auto_outlined, size: 16),
-          label: Text('Sistema'),
+          label: Text(context.tr('Sistema')),
         ),
         ButtonSegment(
           value: ThemeMode.light,
           icon: Icon(Icons.light_mode_outlined, size: 16),
-          label: Text('Claro'),
+          label: Text(context.tr('Claro')),
         ),
         ButtonSegment(
           value: ThemeMode.dark,
           icon: Icon(Icons.dark_mode_outlined, size: 16),
-          label: Text('Escuro'),
+          label: Text(context.tr('Escuro')),
         ),
       ],
       selected: {themeMode},
@@ -657,10 +707,10 @@ class _AppearanceSection extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Tema', style: context.texts.titleSmall),
+              Text(context.tr('Tema'), style: context.texts.titleSmall),
               const SizedBox(height: 2),
               Text(
-                'Claro, escuro ou acompanhar o sistema.',
+                context.tr('Claro, escuro ou acompanhar o sistema.'),
                 style: context.texts.bodySmall?.copyWith(
                   color: palette.inkMuted,
                 ),
@@ -692,6 +742,80 @@ class _AppearanceSection extends ConsumerWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _LanguageSection extends ConsumerWidget {
+  const _LanguageSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.palette;
+    final mode = ref.watch(localeModeProvider).value ?? AppLocaleMode.system;
+    String label(AppLocaleMode value) => switch (value) {
+      AppLocaleMode.system => context.tr('Sistema'),
+      AppLocaleMode.en => 'English',
+      AppLocaleMode.pt => 'Português',
+    };
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          const _SectionIcon(icon: Icons.translate_outlined),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.tr('Idioma'), style: context.texts.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  context.tr(
+                    'Padrão do sistema; escolha um idioma para fixar.',
+                  ),
+                  style: context.texts.bodySmall?.copyWith(
+                    color: palette.inkMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          PopupMenuButton<AppLocaleMode>(
+            tooltip: context.tr('Idioma'),
+            onSelected: (value) =>
+                ref.read(localeModeProvider.notifier).setMode(value),
+            itemBuilder: (context) => [
+              for (final value in AppLocaleMode.values)
+                PopupMenuItem(value: value, child: Text(label(value))),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: palette.surfaceMuted,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: palette.divider),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label(mode),
+                    style: context.texts.bodySmall?.copyWith(fontSize: 11),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down,
+                    size: 16,
+                    color: palette.inkMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

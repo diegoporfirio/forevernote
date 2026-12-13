@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 
+import '../../l10n/app_strings.dart';
 import '../../security/vault_crypto.dart';
 import '../../security/vault_models.dart';
 import 'snapshot_document.dart';
@@ -17,6 +18,9 @@ import 'snapshot_document.dart';
 /// ```
 ///
 /// O cabeçalho é autenticado pelo AAD, então trocá-lo invalida o backup.
+FormatException _formatError(String message) =>
+    FormatException(AppStrings.tr(message));
+
 class SnapshotFile {
   const SnapshotFile({
     required this.metadata,
@@ -75,20 +79,21 @@ class SnapshotFile {
 
   static SnapshotFile parse(Uint8List bytes) {
     if (bytes.length < magic.length + 1 + 4 + 12 + 16) {
-      throw const FormatException(
-        'Arquivo de backup muito curto ou corrompido.',
-      );
+      throw _formatError('Arquivo de backup muito curto ou corrompido.');
     }
     for (var index = 0; index < magic.length; index++) {
       if (bytes[index] != magic[index]) {
-        throw const FormatException(
-          'Este arquivo não é um backup do ForeverNote.',
-        );
+        throw _formatError('Este arquivo não é um backup do ForeverNote.');
       }
     }
     final version = bytes[4];
     if (version != currentVersion) {
-      throw FormatException('Versão de backup não suportada ($version).');
+      throw FormatException(
+        AppStrings.tr(
+          'Versão de backup não suportada ({version}).',
+          args: {'version': version},
+        ),
+      );
     }
     final headerLength = ByteData.sublistView(
       bytes,
@@ -96,23 +101,23 @@ class SnapshotFile {
       9,
     ).getUint32(0, Endian.big);
     if (headerLength <= 0 || headerLength > _maxHeaderBytes) {
-      throw const FormatException('Cabeçalho de backup inválido.');
+      throw _formatError('Cabeçalho de backup inválido.');
     }
     final headerStart = 9;
     final headerEnd = headerStart + headerLength;
     if (headerEnd >= bytes.length) {
-      throw const FormatException('Cabeçalho de backup truncado.');
+      throw _formatError('Cabeçalho de backup truncado.');
     }
     final headerBytes = Uint8List.sublistView(bytes, headerStart, headerEnd);
     final sealedPayload = Uint8List.sublistView(bytes, headerEnd);
     final headerJson = jsonDecode(utf8.decode(headerBytes));
     if (headerJson is! Map) {
-      throw const FormatException('Cabeçalho de backup inválido.');
+      throw _formatError('Cabeçalho de backup inválido.');
     }
     final map = headerJson.cast<String, dynamic>();
     final metadataJson = map['metadata'];
     if (metadataJson is! Map) {
-      throw const FormatException('Metadados do cofre não encontrados.');
+      throw _formatError('Metadados do cofre não encontrados.');
     }
     return SnapshotFile(
       metadata: VaultMetadata.fromJson(metadataJson.cast<String, dynamic>()),

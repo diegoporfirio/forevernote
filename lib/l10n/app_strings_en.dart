@@ -52,6 +52,73 @@ const Map<String, String> englishStrings = <String, String>{
   'Português': 'Portuguese',
   'Inglês': 'English',
 
+  'Novo caderno': 'New notebook',
+
+  'Nome do caderno': 'Notebook name',
+
+  'Ex.: Projetos, Pessoal, Ideias': 'E.g. Projects, Personal, Ideas',
+
+  'Renomear caderno': 'Rename notebook',
+
+  'Nome': 'Name',
+
+  'Renomear': 'Rename',
+
+  'Excluir caderno?': 'Delete notebook?',
+
+  'As notas de "{name}" não serão apagadas; elas ficarão sem caderno.': 'The notes in "{name}" will not be deleted; they will be left without a notebook.',
+
+  'Excluir caderno': 'Delete notebook',
+
+  'Nova tag': 'New tag',
+
+  'Nome da tag': 'Tag name',
+
+  'Ex.: trabalho, viagem, receitas': 'E.g. work, travel, recipes',
+
+  'Excluir tag?': 'Delete tag?',
+
+  'A tag "{name}" será removida das notas.':
+      'The tag "{name}" will be removed from the notes.',
+
+  'Excluir': 'Delete',
+
+  'Fechar menu': 'Close menu',
+
+  'Fixadas': 'Pinned',
+
+  'Nenhum caderno ainda.': 'No notebooks yet.',
+
+  'Use tags para cruzar cadernos.': 'Use tags to connect notebooks.',
+
+  'Backup no Drive': 'Drive backup',
+
+  'Último: {time}': 'Last: {time}',
+
+  'Ainda não configurado': 'Not configured yet',
+
+  'Um lugar tranquilo\npara tudo o que importa.':
+      'A quiet place\nfor everything that matters.',
+
+  'Notas ricas, organização simples e backups criptografados no Google Drive. Sua senha nunca sai do aparelho.': 'Rich notes, simple organization, and encrypted backups on Google Drive. Your password never leaves the device.',
+
+  'Criptografia de ponta a ponta': 'End-to-end encryption',
+
+  'AES-256-GCM e chave derivada da sua senha.':
+      'AES-256-GCM and a key derived from your password.',
+
+  'Local-first, em todos os aparelhos': 'Local-first, on every device',
+
+  'Android, iOS, web, macOS e Windows.':
+      'Android, iOS, web, macOS, and Windows.',
+
+  'Backup no seu Google Drive': 'Backup to your Google Drive',
+
+  'Sem servidor nosso. Você é dono dos seus dados.':
+      'No server of ours. You own your data.',
+
+  'feito para durar': 'built to last',
+
   // Vault
   'Cofre trancado': 'Vault locked',
   'Bem-vindo de volta': 'Welcome back',
@@ -80,6 +147,72 @@ const Map<String, String> englishStrings = <String, String>{
   'Desbloqueio rápido': 'Quick unlock',
   'Trancar': 'Lock',
   'Sair': 'Sign out',
+
+  'Confirme que entendeu como funciona a recuperação.':
+      'Confirm that you understand how recovery works.',
+
+  'Não foi possível criar o cofre: {error}':
+      'Could not create the vault: {error}',
+
+  'Novo cofre': 'New vault',
+
+  'Crie a senha que desbloqueia este aparelho e embrulha a chave mestra dos backups. Ela não é enviada para lugar nenhum.': 'Create the password that unlocks this device and wraps the backup master key. It is never sent anywhere.',
+
+  'Sem a senha e sem a chave de recuperação, nem nós conseguimos abrir seus backups. É o preço — e a garantia — da criptografia de ponta a ponta.': 'Without the password and the recovery key, even we cannot open your backups. That is the price — and the guarantee — of end-to-end encryption.',
+
+  'Use pelo menos 8 caracteres.': 'Use at least 8 characters.',
+
+  'Criando cofre…': 'Creating vault…',
+
+  'Muito curta': 'Too short',
+
+  'Razoável': 'Fair',
+
+  'Boa': 'Good',
+
+  'Forte': 'Strong',
+
+  'Mínimo de 8 caracteres': 'At least 8 characters',
+
+  'Não foi possível desbloquear: {error}': 'Could not unlock: {error}',
+
+  'Desbloqueio rápido indisponível: {error}':
+      'Quick unlock unavailable: {error}',
+
+  'Suas notas estão neste aparelho. Desbloqueie o cofre para abrir a chave que protege os backups.': 'Your notes are on this device. Unlock the vault to open the key that protects the backups.',
+
+  'A senha nunca é enviada para a internet.':
+      'The password is never sent over the internet.',
+
+  'Desbloqueando…': 'Unlocking…',
+
+  'Desbloquear com biometria': 'Unlock with biometrics',
+
+  'A chave parece incompleta. Confira os caracteres.':
+      'The key looks incomplete. Check the characters.',
+
+  'Falha ao usar a chave: {error}': 'Could not use the key: {error}',
+
+  'Cole a chave que você guardou quando criou o cofre. Hífens e espaços são ignorados.': 'Paste the key you saved when you created the vault. Hyphens and spaces are ignored.',
+
+  'Chave copiada.': 'Key copied.',
+
+  'Chave salva.': 'Key saved.',
+
+  'ForeverNote — chave de recuperação\n'
+          '==================================\n'
+          '{key}\n\n'
+          'Sem esta chave e sem a senha do cofre, os backups não podem ser recuperados.\n'
+          'Guarde este arquivo em um lugar seguro, fora do Google Drive.\n':
+      'ForeverNote — recovery key\n'
+      '==========================\n'
+      '{key}\n\n'
+      'Without this key and the vault password, the backups cannot be recovered.\n'
+      'Keep this file in a safe place outside Google Drive.\n',
+
+  'forevernote-recovery-key': 'forevernote-recovery-key',
+
+  'Esta é a única forma de recuperar seus backups se você esquecer a senha. O ForeverNote não guarda essa chave em lugar nenhum.': 'This is the only way to recover your backups if you forget the password. ForeverNote does not store this key anywhere.',
 
   // Backup and sync
   'Backup criptografado': 'Encrypted backup',
@@ -112,6 +245,141 @@ const Map<String, String> englishStrings = <String, String>{
   'Erro': 'Error',
   'Sucesso': 'Success',
 
+  'Resultados': 'Results',
+
+  'Caderno': 'Notebook',
+
+  'Tag': 'Tag',
+
+  'Esvaziar lixeira?': 'Empty trash?',
+
+  'Todas as notas da lixeira serão excluídas para sempre.':
+      'All notes in the trash will be deleted forever.',
+
+  'Esvaziar': 'Empty',
+
+  'Menu': 'Menu',
+
+  'Buscar nas notas…': 'Search notes…',
+
+  'Limpar busca': 'Clear search',
+
+  'Nada encontrado': 'Nothing found',
+
+  'Lixeira vazia': 'Trash is empty',
+
+  'Nenhuma nota fixada': 'No pinned notes',
+
+  'Nenhuma nota ainda': 'No notes yet',
+
+  'Tente outra palavra ou limpe a busca.':
+      'Try another word or clear the search.',
+
+  'Notas excluídas aparecem aqui antes de sumir de vez.':
+      'Deleted notes appear here before they are gone for good.',
+
+  'Fixe as notas importantes para encontrá-las rápido.':
+      'Pin important notes to find them quickly.',
+
+  'Crie sua primeira nota e comece a escrever.':
+      'Create your first note and start writing.',
+
+  'Criar nota': 'Create note',
+
+  'na lixeira': 'in trash',
+
+  'Não foi possível salvar: {error}': 'Could not save: {error}',
+
+  'Backup ForeverNote': 'ForeverNote backup',
+
+  'Restaurar este backup?': 'Restore this backup?',
+
+  'O conteúdo atual deste aparelho será substituído pelas notas do backup "{name}".': 'The current content of this device will be replaced by the notes in backup "{name}".',
+
+  'Falha ao baixar o backup: {error}': 'Could not download the backup: {error}',
+
+  'Restaurar backup?': 'Restore backup?',
+
+  'Todas as notas, cadernos, tags, anexos e ajustes deste aparelho serão substituídos pelo conteúdo de "{source}".': 'All notes, notebooks, tags, attachments, and settings on this device will be replaced by the content of "{source}".',
+
+  'Backup restaurado: {notes} nota(s), {attachments} anexo(s).':
+      'Backup restored: {notes} note(s), {attachments} attachment(s).',
+
+  'Este backup pertence a outro cofre. Informe a senha ou a chave.': 'This backup belongs to another vault. Enter the password or recovery key.',
+
+  'Não foi possível restaurar: {error}': 'Could not restore: {error}',
+
+  'Apagar backup do Drive?': 'Delete backup from Drive?',
+
+  '"{name}" será removido permanentemente do Google Drive.':
+      '"{name}" will be permanently removed from Google Drive.',
+
+  'Fazer backup': 'Create backup',
+
+  'O ForeverNote cria a pasta "ForeverNote" e só acessa os arquivos que ele mesmo criou (escopo drive.file).': 'ForeverNote creates the "ForeverNote" folder and only accesses files it created itself (drive.file scope).',
+
+  'Conta Google conectada': 'Google account connected',
+
+  '{count} backup(s) na nuvem': '{count} backup(s) in the cloud',
+
+  'Atualizar': 'Refresh',
+
+  'Conecte a conta que vai guardar os backups. Nada é enviado antes de ser criptografado.': 'Connect the account that will store the backups. Nothing is uploaded before it is encrypted.',
+
+  'Continuar com Google': 'Continue with Google',
+
+  'Autorizar Drive': 'Authorize Drive',
+
+  'Conectar Google Drive': 'Connect Google Drive',
+
+  'No navegador, entre pelo botão do Google e depois autorize o acesso ao Drive.': 'In the browser, sign in with the Google button and then authorize Drive access.',
+
+  'Só enviar backup': 'Upload backup only',
+
+  'Sincronizar baixa os deltas dos outros aparelhos, mescla as notas e envia só o que mudou. Um snapshot completo é mantido a cada 24h para restauração.': 'Sync downloads deltas from other devices, merges the notes, and uploads only what changed. A full snapshot is kept every 24h for restore.',
+
+  'Backups no Drive': 'Backups on Drive',
+
+  'Arquivos .fnec selados com AES-256-GCM. O Google não consegue abrir o conteúdo.':
+      '.fnec files sealed with AES-256-GCM. Google cannot open the content.',
+
+  'Nenhum backup ainda. Faça o primeiro acima.':
+      'No backups yet. Create the first one above.',
+
+  'Guarde uma cópia local ou leve para outro aparelho. O arquivo também é criptografado e precisa da senha do cofre.': 'Keep a local copy or move it to another device. The file is also encrypted and requires the vault password.',
+
+  'Salvar backup em arquivo': 'Save backup to file',
+
+  'Gerando arquivo…': 'Generating file…',
+
+  'Extensão .fnec': '.fnec extension',
+
+  'Restaurar de arquivo': 'Restore from file',
+
+  'Substitui os dados deste aparelho': 'Replaces the data on this device',
+
+  'Cada backup carrega os metadados do cofre (parâmetros Argon2id e a chave mestra embrulhada) e o snapshot comprimido. Sem a senha ou a chave de recuperação, o arquivo é inútil — inclusive para nós.': 'Each backup carries the vault metadata (Argon2id parameters and the wrapped master key) and the compressed snapshot. Without the password or recovery key, the file is useless — even to us.',
+
+  'Sincronize com o Google Drive ou salve um arquivo.':
+      'Sync with Google Drive or save a file.',
+
+  'Conecte o Google Drive ou use um arquivo local.':
+      'Connect Google Drive or use a local file.',
+
+  'Você pode usar backups locais agora mesmo.':
+      'You can use local backups right now.',
+
+  'Última sincronização: {date}': 'Last sync: {date}',
+
+  'Este build não tem os IDs OAuth do Google Cloud. O backup local já funciona; para ativar o Drive, configure:': 'This build does not have the Google Cloud OAuth IDs. Local backup already works; to enable Drive, configure:',
+
+  'Backup de outro cofre': 'Backup from another vault',
+
+  'Informe a senha desse backup ou a chave de recuperação que o acompanha.':
+      'Enter the password for this backup or its recovery key.',
+
+  'Senha': 'Password',
+
   // Notes
   'Escreva algo...': 'Write something...',
   'Título': 'Title',
@@ -140,6 +408,86 @@ const Map<String, String> englishStrings = <String, String>{
   'A versão atual será guardada no histórico antes de ser substituída.':
       'The current version will be saved to history before being replaced.',
 
+  'Selecione uma nota': 'Select a note',
+
+  'Escolha uma nota ao lado ou crie uma nova para começar a escrever.':
+      'Choose a note on the side or create a new one to start writing.',
+
+  'Não foi possível salvar.': 'Could not save.',
+
+  'Imagens': 'Images',
+
+  'Anexos': 'Attachments',
+
+  'Anexo adicionado.': 'Attachment added.',
+
+  'Não foi possível compartilhar o PDF: {error}':
+      'Could not share the PDF: {error}',
+
+  'Não foi possível compartilhar: {error}': 'Could not share: {error}',
+
+  'Meu modelo': 'My template',
+
+  'Salvar modelo': 'Save template',
+
+  'Modelo "{name}" salvo.': 'Template "{name}" saved.',
+
+  'Nota exportada em PDF.': 'Note exported as PDF.',
+
+  'Não foi possível gerar o PDF: {error}':
+      'Could not generate the PDF: {error}',
+
+  'Nota exportada em HTML.': 'Note exported as HTML.',
+
+  'Nota não encontrada': 'Note not found',
+
+  'Ela pode ter sido excluída em outro lugar.':
+      'It may have been deleted elsewhere.',
+
+  'Esta nota está na lixeira.': 'This note is in the trash.',
+
+  'Compartilhar nota': 'Share note',
+
+  'Exportar como Markdown': 'Export as Markdown',
+
+  'Exportar como HTML': 'Export as HTML',
+
+  'Exportar como PDF': 'Export as PDF',
+
+  'Salvando': 'Saving',
+
+  'Salvo': 'Saved',
+
+  'Salvar como…': 'Save as…',
+
+  'Ações do anexo': 'Attachment actions',
+
+  'Nota exportada em Markdown.': 'Note exported as Markdown.',
+
+  'Mover': 'Move',
+
+  'Excluir para sempre?': 'Delete forever?',
+
+  'Esta ação não pode ser desfeita. O backup mais recente ainda pode conter a nota até ser substituído.': 'This action cannot be undone. The most recent backup may still contain the note until it is replaced.',
+
+  'Tags da nota': 'Note tags',
+
+  'Nenhuma tag ainda. Crie a primeira abaixo.':
+      'No tags yet. Create the first one below.',
+
+  'Criar tag': 'Create tag',
+
+  'Ainda não há versões anteriores desta nota. Cada alteração guarda a versão anterior automaticamente.': 'There are no previous versions of this note yet. Every change saves the previous version automatically.',
+
+  'Nenhum modelo disponível. Salve uma nota como modelo pelo menu da nota.':
+      'No templates available. Save a note as a template from the note menu.',
+
+  'Excluir modelo': 'Delete template',
+
+  'Excluir modelo?': 'Delete template?',
+
+  '"{name}" será removido.': '"{name}" will be removed.',
+
   // Import and export
   'Importar do Evernote (.enex)': 'Import from Evernote (.enex)',
   'Importar Markdown (.md)': 'Import Markdown (.md)',
@@ -152,6 +500,417 @@ const Map<String, String> englishStrings = <String, String>{
   'Compartilhar como texto': 'Share as text',
   'Compartilhar como HTML': 'Share as HTML',
   'Compartilhar como PDF': 'Share as PDF',
+
+  'Desbloqueio rápido ativado.': 'Quick unlock enabled.',
+
+  'Desbloqueio rápido desativado.': 'Quick unlock disabled.',
+
+  'Voltar': 'Back',
+
+  'Ajustes do aplicativo': 'App settings',
+
+  'Aparência, segurança do cofre e backups.':
+      'Appearance, vault security, and backups.',
+
+  'Aparência': 'Appearance',
+
+  'Cofre e segurança': 'Vault and security',
+
+  'A chave fica no armazenamento seguro do sistema.':
+      'The key is stored in the system secure storage.',
+
+  'Biometria indisponível neste aparelho.':
+      'Biometrics are unavailable on this device.',
+
+  'Bloquear automaticamente': 'Auto-lock',
+
+  'Desativado. O cofre só tranca manualmente.':
+      'Disabled. The vault only locks manually.',
+
+  'Após {time} sem atividade.': 'After {time} of inactivity.',
+
+  'Tempo de bloqueio': 'Lock timeout',
+
+  'Bloquear ao sair do app': 'Lock when leaving the app',
+
+  'Ao minimizar ou trocar de aba.': 'When minimizing or switching tabs.',
+
+  'Alterar senha do cofre': 'Change vault password',
+
+  'Só re-embrulha a chave mestra; não recriptografa os backups.':
+      'Only rewraps the master key; it does not re-encrypt backups.',
+
+  'Gerar nova chave de recuperação': 'Generate a new recovery key',
+
+  'A chave anterior deixa de funcionar.': 'The previous key stops working.',
+
+  'Trancar agora': 'Lock now',
+
+  'Remove a chave da memória até o próximo login.':
+      'Removes the key from memory until the next sign-in.',
+
+  'Dados': 'Data',
+
+  'Requer Google Drive conectado e faz um sync ao desbloquear/retomar.':
+      'Requires Google Drive and syncs when unlocking/resuming.',
+
+  'Últimos {count} snapshots completos.': 'Last {count} full snapshots.',
+
+  'Retenção de backups': 'Backup retention',
+
+  'Google Drive ou arquivo local.': 'Google Drive or local file.',
+
+  'Último backup: {date}': 'Last backup: {date}',
+
+  'Evernote (.enex), Markdown (.md) e HTML (.html).':
+      'Evernote (.enex), Markdown (.md), and HTML (.html).',
+
+  'Como a criptografia funciona': 'How encryption works',
+
+  'A chave mestra nasce aleatória no seu aparelho e é embrulhada com Argon2id + AES-256-GCM. Os backups saem daqui selados e o Google vê apenas bytes ilegíveis. No Android, iOS, macOS e Windows o banco local usa SQLCipher com uma chave guardada pelo sistema. No web, o banco usa SQLite3MultipleCiphers com chave derivada da senha do cofre e mantida só em memória. O bloqueio automático remove a chave mestra da memória.': 'The master key is generated randomly on your device and wrapped with Argon2id + AES-256-GCM. Backups leave the device sealed, so Google only sees unreadable bytes. On Android, iOS, macOS, and Windows the local database uses SQLCipher with a key stored by the system. On the web, the database uses SQLite3MultipleCiphers with a key derived from the vault password and kept only in memory. Auto-lock removes the master key from memory.',
+
+  'Senha alterada. Faça um novo backup para atualizar o vault.json.':
+      'Password changed. Create a new backup to update vault.json.',
+
+  'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.':
+      'Save the new key. Create a new backup to update the vault on Drive.',
+
+  'A nova senha precisa de pelo menos 8 caracteres.':
+      'The new password must be at least 8 characters long.',
+
+  'As senhas novas não coincidem.': 'The new passwords do not match.',
+
+  'Não foi possível alterar a senha: {error}':
+      'Could not change the password: {error}',
+
+  'Alterar senha': 'Change password',
+
+  'Senha atual': 'Current password',
+
+  'Nova senha': 'New password',
+
+  'Confirmar nova senha': 'Confirm new password',
+
+  'Alterar': 'Change',
+
+  'Nova chave de recuperação': 'New recovery key',
+
+  'A chave atual será invalidada. Informe sua senha para confirmar.':
+      'The current key will be invalidated. Enter your password to confirm.',
+
+  'Gerar chave': 'Generate key',
+
+  'Claro, escuro ou acompanhar o sistema.':
+      'Light, dark, or follow the system.',
+
+  'Padrão do sistema; escolha um idioma para fixar.':
+      'System default; choose a language to override it.',
+
+  'Não foi possível gerar a chave: {error}':
+      'Could not generate the key: {error}',
+
+  '{count} backups': '{count} backups',
+
+  '1 minuto': '1 minute',
+
+  '{count} minutos': '{count} minutes',
+
+  '1 hora': '1 hour',
+
+  '{count} horas': '{count} hours',
+
+  '1 backup': '1 backup',
+
+  'Evernote': 'Evernote',
+
+  'Markdown': 'Markdown',
+
+  'HTML': 'HTML',
+
+  'Não foi possível importar: {error}': 'Could not import: {error}',
+
+  'Não foi possível importar o Markdown: {error}':
+      'Could not import the Markdown: {error}',
+
+  'Não foi possível importar o HTML: {error}':
+      'Could not import the HTML: {error}',
+
+  'Traga suas notas para o ForeverNote': 'Bring your notes to ForeverNote',
+
+  'Nada é enviado para a internet: a conversão acontece neste aparelho.':
+      'Nothing is sent to the internet: the conversion happens on this device.',
+
+  'Evernote (.enex)': 'Evernote (.enex)',
+
+  'Cada arquivo .enex vira um caderno. Títulos, tags, datas, imagens e anexos são preservados. Blocos criptografados do Evernote não podem ser lidos.': 'Each .enex file becomes a notebook. Titles, tags, dates, images, and attachments are preserved. Encrypted Evernote blocks cannot be read.',
+
+  'Nome do caderno de destino': 'Destination notebook name',
+
+  'Lendo arquivo…': 'Reading file…',
+
+  'Importando {current} de {total} notas…':
+      'Importing {current} of {total} notes…',
+
+  'Importando…': 'Importing…',
+
+  'Escolher .enex': 'Choose .enex',
+
+  '{notes} nota(s) e {attachments} anexo(s) importados para "{notebook}".': '{notes} note(s) and {attachments} attachment(s) imported into "{notebook}".',
+
+  'Markdown (.md)': 'Markdown (.md)',
+
+  'Importa um arquivo Markdown como uma nota rica. Cabeçalhos, listas, links, citações e blocos de código são convertidos.': 'Imports a Markdown file as a rich note. Headings, lists, links, quotes, and code blocks are converted.',
+
+  'Caderno de destino': 'Destination notebook',
+
+  'Escolher .md': 'Choose .md',
+
+  'HTML (.html)': 'HTML (.html)',
+
+  'Importa uma página ou documento HTML como nota rica. Títulos, negrito, listas, links e imagens são convertidos.': 'Imports an HTML page or document as a rich note. Titles, bold text, lists, links, and images are converted.',
+
+  'Escolher .html': 'Choose .html',
+
+  'Depois de importar, os itens aparecem no caderno escolhido. Você pode mover, editar e excluir como qualquer outra nota.': 'After importing, items appear in the chosen notebook. You can move, edit, and delete them like any other note.',
+
+  'Markdown importado.': 'Markdown imported.',
+
+  'HTML importado.': 'HTML imported.',
+
+  '{count} nota(s) importada(s) de "{notebook}".':
+      '{count} note(s) imported from "{notebook}".',
+
+  'Não foi possível abrir o cofre local': 'Could not open the local vault',
+
+  'Nenhum dado foi apagado. Verifique a senha do cofre ou restaure um backup criptografado.': 'No data was deleted. Check the vault password or restore an encrypted backup.',
+
+  'Apagar banco local e recarregar': 'Delete local database and reload',
+
+  'Apagar o banco local?': 'Delete the local database?',
+
+  'As notas armazenadas neste navegador serão apagadas. Os backups no Google Drive não são afetados. Depois de recarregar, você pode restaurar um backup.': 'The notes stored in this browser will be deleted. Backups on Google Drive are not affected. After reloading, you can restore a backup.',
+
+  'Falha ao baixar: {error}': 'Could not download: {error}',
+
+  'Informe a senha ou a chave de recuperação.':
+      'Enter the password or recovery key.',
+
+  'Backup restaurado. Bem-vindo de volta!': 'Backup restored. Welcome back!',
+
+  'Traga seu cofre de volta': 'Bring your vault back',
+
+  'Escolha um backup .fnec ou baixe direto do Google Drive. O arquivo já contém os metadados necessários; sua senha ou chave de recuperação abre o restante.': 'Choose a .fnec backup or download one directly from Google Drive. The file already contains the required metadata; your password or recovery key opens the rest.',
+
+  'Escolher .fnec': 'Choose .fnec',
+
+  '{name}\n{size} • cofre {vault}…': '{name}\n{size} • vault {vault}…',
+
+  'Nenhum backup encontrado nessa conta.': 'No backups found in this account.',
+
+  'Baixar e usar': 'Download and use',
+
+  'Abra o cofre': 'Open the vault',
+
+  'Use a senha ou a chave de recuperação deste backup.':
+      'Use this backup’s password or recovery key.',
+
+  'Restaurando…': 'Restoring…',
+
+  'Restaurar este backup': 'Restore this backup',
+
+  'Já entrei — autorizar Drive': 'Already signed in — authorize Drive',
+
+  'Ainda não há pontos de recuperação. Eles são criados automaticamente antes de sincronizações e restaurações que podem alterar muitas notas.': 'There are no recovery points yet. They are created automatically before syncs and restores that may change many notes.',
+
+  '{notes} nota(s), {attachments} anexo(s)':
+      '{notes} note(s), {attachments} attachment(s)',
+
+  'Restaurar este ponto?': 'Restore this point?',
+
+  'O estado atual será guardado em um novo ponto de recuperação antes da restauração.': 'The current state will be saved to a new recovery point before restoring.',
+
+  'Ponto restaurado: {reason}.': 'Point restored: {reason}.',
+
+  'Informe um nome.': 'Enter a name.',
+
+  'Opções do caderno': 'Notebook options',
+
+  'Digite sua senha.': 'Enter your password.',
+
+  'Este arquivo é muito grande. O limite por anexo é 80 MB.':
+      'This file is too large. The limit per attachment is 80 MB.',
+
+  'Imagem muito grande. Use até 12 MB por imagem.':
+      'Image too large. Use up to 12 MB per image.',
+
+  'O arquivo selecionado não é uma imagem.':
+      'The selected file is not an image.',
+
+  'GOOGLE_DESKTOP_CLIENT_SECRET para usar o Drive no Windows.':
+      'GOOGLE_DESKTOP_CLIENT_SECRET to use Drive on Windows.',
+
+  'O Google Drive ainda não foi configurado neste build.':
+      'Google Drive is not configured in this build yet.',
+
+  'Use o botão do Google para entrar na conta.':
+      'Use the Google button to sign in.',
+
+  'Não foi possível entrar: {error}': 'Could not sign in: {error}',
+
+  'Autorização do Google Drive negada ou indisponível: {error}':
+      'Google Drive authorization denied or unavailable: {error}',
+
+  'Falha ao falar com o Google Drive: {error}':
+      'Failed to talk to Google Drive: {error}',
+
+  'A sessão do Google expirou. Entre novamente.':
+      'The Google session expired. Sign in again.',
+
+  'Verifique se a permissão do Drive foi concedida.':
+      'Check that Drive permission was granted.',
+
+  'O arquivo não existe mais no Drive.': 'The file no longer exists on Drive.',
+
+  'Muitas requisições ao Drive. Tente novamente em instantes.':
+      'Too many Drive requests. Try again in a moment.',
+
+  'Erro do Google Drive ({status}): {message}':
+      'Google Drive error ({status}): {message}',
+
+  'Não foi possível criar a pasta no Drive.':
+      'Could not create the folder on Drive.',
+
+  'Não foi possível criar a pasta de backups no Drive.':
+      'Could not create the backups folder on Drive.',
+
+  'Não foi possível criar a pasta de sincronização no Drive.':
+      'Could not create the sync folder on Drive.',
+
+  'O Google Drive recebeu {size} bytes, mas o backup tem {expected}. O arquivo foi mantido para diagnóstico.': 'Google Drive received {size} bytes, but the backup has {expected}. The file was kept for diagnostics.',
+
+  'O upload foi bloqueado porque o conteúdo não é um backup criptografado válido: {error}': 'The upload was blocked because the content is not a valid encrypted backup: {error}',
+
+  'Este backup foi criado por uma versão mais nova do ForeverNote.':
+      'This backup was created by a newer version of ForeverNote.',
+
+  'Backup inválido.': 'Invalid backup.',
+
+  'Arquivo de backup muito curto ou corrompido.':
+      'Backup file is too short or corrupted.',
+
+  'Este arquivo não é um backup do ForeverNote.':
+      'This file is not a ForeverNote backup.',
+
+  'Versão de backup não suportada ({version}).':
+      'Unsupported backup version ({version}).',
+
+  'Cabeçalho de backup inválido.': 'Invalid backup header.',
+
+  'Cabeçalho de backup truncado.': 'Truncated backup header.',
+
+  'Metadados do cofre não encontrados.': 'Vault metadata not found.',
+
+  'Arquivo .enex inválido: {error}': 'Invalid .enex file: {error}',
+
+  'Nenhuma nota encontrada neste arquivo .enex.':
+      'No notes found in this .enex file.',
+
+  '[Conteúdo criptografado do Evernote — não importado]':
+      '[Encrypted Evernote content — not imported]',
+
+  'Conteúdo da nota inválido.': 'Invalid note content.',
+
+  'Não foi possível gerar o PDF.': 'Could not generate the PDF.',
+
+  'A nota está vazia.': 'The note is empty.',
+
+  'O backup remoto é de uma versão anterior e não tem identificadores de sincronização. Crie um novo backup no aparelho que o gerou.': 'The remote backup is from an older version and has no sync identifiers. Create a new backup on the device that generated it.',
+
+  'Chave de recuperação vazia.': 'Recovery key is empty.',
+
+  'Caractere inválido na chave: {char}': 'Invalid character in the key: {char}',
+
+  'Nenhum cofre encontrado.': 'No vault found.',
+
+  'Desbloqueio rápido indisponível. Entre com a senha.':
+      'Quick unlock unavailable. Sign in with the password.',
+
+  'Não foi possível ativar o desbloqueio rápido.':
+      'Could not enable quick unlock.',
+
+  'O armazenamento seguro deste aparelho não está disponível. Assine o app ou use a senha.': 'Secure storage is not available on this device. Sign the app or use the password.',
+
+  'A chave de recuperação parece incompleta. Confira os caracteres.':
+      'The recovery key looks incomplete. Check the characters.',
+
+  'Chave de recuperação incorreta.': 'Incorrect recovery key.',
+
+  'Arquivo criptografado inválido.': 'Invalid encrypted file.',
+
+  'Não foi possível descriptografar: senha ou arquivo inválido.':
+      'Could not decrypt: invalid password or file.',
+
+  'Salt do KDF inválido.': 'Invalid KDF salt.',
+
+  'Memória do KDF fora do limite.': 'KDF memory out of range.',
+
+  'Iterações do KDF fora do limite.': 'KDF iterations out of range.',
+
+  'Tamanho da chave derivada inválido.': 'Invalid derived key length.',
+
+  'Chave embrulhada inválida.': 'Invalid wrapped key.',
+
+  'Versão de cofre não suportada ({version}).':
+      'Unsupported vault version ({version}).',
+
+  'Identificador de cofre inválido.': 'Invalid vault identifier.',
+
+  'Conta Google conectada.': 'Google account connected.',
+
+  'Conta desconectada.': 'Account disconnected.',
+
+  'Lista de backups atualizada.': 'Backup list refreshed.',
+
+  'Backup enviado: {notes} nota(s), {size}.':
+      'Backup uploaded: {notes} note(s), {size}.',
+
+  'Sincronização concluída. {count} nota(s) alterada(s) neste aparelho.':
+      'Sync completed. {count} note(s) changed on this device.',
+
+  'Sincronização: +{added} nota(s), {updated} atualizada(s), {deleted} removida(s), {conflicts} conflito(s).': 'Sync: +{added} note(s), {updated} updated, {deleted} removed, {conflicts} conflict(s).',
+
+  '{count} delta(s) remoto(s) aplicado(s)': '{count} remote delta(s) applied',
+
+  'delta local enviado': 'local delta uploaded',
+
+  'backup completo atualizado ({size})': 'full backup updated ({size})',
+
+  'Backup criptografado salvo ({size}).': 'Encrypted backup saved ({size}).',
+
+  'Backup apagado do Drive.': 'Backup deleted from Drive.',
+
+  'Não foi possível concluir a operação: {error}':
+      'Could not complete the operation: {error}',
+
+  'O Google Drive negou o acesso. Verifique se a permissão do Drive foi concedida.':
+      'Google Drive denied access. Check that Drive permission was granted.',
+
+  'O download ficou incompleto ({received} de {expected} bytes). Nada foi aplicado.': 'The download is incomplete ({received} of {expected} bytes). Nothing was applied.',
+
+  'Configure GOOGLE_DESKTOP_CLIENT_ID e GOOGLE_DESKTOP_CLIENT_SECRET para usar o Drive no Windows.': 'Configure GOOGLE_DESKTOP_CLIENT_ID and GOOGLE_DESKTOP_CLIENT_SECRET to use Drive on Windows.',
+
+  'Paralelismo do KDF fora do limite.': 'KDF parallelism out of range.',
+
+  'O Google Drive recebeu {size} bytes, mas o delta tem {expected}. O arquivo foi mantido para diagnóstico.': 'Google Drive received {size} bytes, but the delta has {expected}. The file was kept for diagnostics.',
+
+  'Página não encontrada': 'Page not found',
+
+  'Voltar ao início': 'Back to home',
+
+  'Não foi possível abrir o cofre local.': 'Could not open the local vault.',
+
+  'Restabeleça um backup criptografado ou verifique o armazenamento seguro do aparelho.':
+      'Restore an encrypted backup or check the device secure storage.',
 
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',

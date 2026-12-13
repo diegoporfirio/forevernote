@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/snapshot_file.dart';
@@ -43,12 +44,12 @@ class _RestoreOnboardingScreenState
   }
 
   Future<void> _pickFile() async {
-    const group = XTypeGroup(
-      label: 'Backup ForeverNote',
+    final group = XTypeGroup(
+      label: AppStrings.tr('Backup ForeverNote'),
       extensions: ['fnec'],
       mimeTypes: ['application/octet-stream'],
     );
-    final file = await openFile(acceptedTypeGroups: const [group]);
+    final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null || !mounted) {
       return;
     }
@@ -68,7 +69,12 @@ class _RestoreOnboardingScreenState
       _acceptBytes(bytes, file.name);
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Falha ao baixar: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Falha ao baixar: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -101,7 +107,11 @@ class _RestoreOnboardingScreenState
       return;
     }
     if (_secret.text.trim().isEmpty) {
-      setState(() => _error = 'Informe a senha ou a chave de recuperação.');
+      setState(
+        () => _error = AppStrings.tr(
+          'Informe a senha ou a chave de recuperação.',
+        ),
+      );
       return;
     }
     setState(() {
@@ -117,12 +127,20 @@ class _RestoreOnboardingScreenState
             recoveryKey: _useRecovery ? _secret.text : null,
           );
       if (mounted) {
-        showAppSnack(context, 'Backup restaurado. Bem-vindo de volta!');
+        showAppSnack(
+          context,
+          context.tr('Backup restaurado. Bem-vindo de volta!'),
+        );
         Navigator.of(context).pop();
       }
     } on Exception catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível restaurar: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível restaurar: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -142,10 +160,10 @@ class _RestoreOnboardingScreenState
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
-          tooltip: 'Voltar',
+          tooltip: context.tr('Voltar'),
         ),
         title: Text(
-          'Restaurar backup',
+          context.tr('Restaurar backup'),
           style: context.texts.titleLarge?.copyWith(fontSize: 20),
         ),
       ),
@@ -159,7 +177,7 @@ class _RestoreOnboardingScreenState
                 const AppLogo(markSize: 40, fontSize: 23, showTagline: true),
                 const SizedBox(height: 26),
                 Text(
-                  'Traga seu cofre de volta',
+                  context.tr('Traga seu cofre de volta'),
                   style: context.texts.displaySmall?.copyWith(
                     fontFamily: 'Lora',
                     fontSize: 32,
@@ -168,9 +186,9 @@ class _RestoreOnboardingScreenState
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Escolha um backup .fnec ou baixe direto do Google Drive. '
-                  'O arquivo já contém os metadados necessários; sua senha '
-                  'ou chave de recuperação abre o restante.',
+                  context.tr(
+                    'Escolha um backup .fnec ou baixe direto do Google Drive. O arquivo já contém os metadados necessários; sua senha ou chave de recuperação abre o restante.',
+                  ),
                   style: context.texts.bodyMedium?.copyWith(
                     color: palette.inkMuted,
                     height: 1.55,
@@ -197,13 +215,13 @@ class _RestoreOnboardingScreenState
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Backup em arquivo',
+                              context.tr('Backup em arquivo'),
                               style: context.texts.titleSmall,
                             ),
                           ),
                           OutlinedButton(
                             onPressed: _busy ? null : _pickFile,
-                            child: const Text('Escolher .fnec'),
+                            child: Text(context.tr('Escolher .fnec')),
                           ),
                         ],
                       ),
@@ -216,9 +234,14 @@ class _RestoreOnboardingScreenState
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            '${_sourceName!}\n'
-                            '${formatBytes(_preview!.size)} • cofre '
-                            '${_preview!.vaultId.substring(0, 8)}…',
+                            context.tr(
+                              '{name}\n{size} • cofre {vault}…',
+                              args: {
+                                'name': _sourceName!,
+                                'size': formatBytes(_preview!.size),
+                                'vault': _preview!.vaultId.substring(0, 8),
+                              },
+                            ),
                             style: context.texts.bodySmall?.copyWith(
                               height: 1.5,
                             ),
@@ -250,7 +273,7 @@ class _RestoreOnboardingScreenState
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'Google Drive',
+                                context.tr('Google Drive'),
                                 style: context.texts.titleSmall,
                               ),
                             ),
@@ -259,7 +282,7 @@ class _RestoreOnboardingScreenState
                                 onPressed: () => ref
                                     .read(backupControllerProvider.notifier)
                                     .connect(),
-                                label: 'Conectar',
+                                label: context.tr('Conectar'),
                               )
                             else
                               OutlinedButton(
@@ -270,7 +293,7 @@ class _RestoreOnboardingScreenState
                                             backupControllerProvider.notifier,
                                           )
                                           .refresh(),
-                                child: const Text('Atualizar'),
+                                child: Text(context.tr('Atualizar')),
                               ),
                           ],
                         ),
@@ -284,7 +307,9 @@ class _RestoreOnboardingScreenState
                                   : () => ref
                                         .read(backupControllerProvider.notifier)
                                         .connect(),
-                              child: const Text('Já entrei — autorizar Drive'),
+                              child: Text(
+                                context.tr('Já entrei — autorizar Drive'),
+                              ),
                             ),
                           ),
                         ],
@@ -297,7 +322,9 @@ class _RestoreOnboardingScreenState
                           const SizedBox(height: 8),
                           if (backup.backups.isEmpty)
                             Text(
-                              'Nenhum backup encontrado nessa conta.',
+                              context.tr(
+                                'Nenhum backup encontrado nessa conta.',
+                              ),
                               style: context.texts.bodySmall?.copyWith(
                                 color: palette.inkMuted,
                               ),
@@ -327,7 +354,7 @@ class _RestoreOnboardingScreenState
                                     ),
                                   ),
                                   trailing: IconButton(
-                                    tooltip: 'Baixar e usar',
+                                    tooltip: context.tr('Baixar e usar'),
                                     onPressed: _busy
                                         ? null
                                         : () => _downloadFromDrive(file),
@@ -359,10 +386,15 @@ class _RestoreOnboardingScreenState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text('Abra o cofre', style: context.texts.titleSmall),
+                        Text(
+                          context.tr('Abra o cofre'),
+                          style: context.texts.titleSmall,
+                        ),
                         const SizedBox(height: 4),
                         Text(
-                          'Use a senha ou a chave de recuperação deste backup.',
+                          context.tr(
+                            'Use a senha ou a chave de recuperação deste backup.',
+                          ),
                           style: context.texts.bodySmall?.copyWith(
                             color: palette.inkMuted,
                             height: 1.4,
@@ -370,11 +402,14 @@ class _RestoreOnboardingScreenState
                         ),
                         const SizedBox(height: 14),
                         SegmentedButton<bool>(
-                          segments: const [
-                            ButtonSegment(value: false, label: Text('Senha')),
+                          segments: [
+                            ButtonSegment(
+                              value: false,
+                              label: Text(context.tr('Senha')),
+                            ),
                             ButtonSegment(
                               value: true,
-                              label: Text('Chave de recuperação'),
+                              label: Text(context.tr('Chave de recuperação')),
                             ),
                           ],
                           selected: {_useRecovery},
@@ -395,8 +430,8 @@ class _RestoreOnboardingScreenState
                               : null,
                           decoration: InputDecoration(
                             labelText: _useRecovery
-                                ? 'Chave de recuperação'
-                                : 'Senha do cofre',
+                                ? context.tr('Chave de recuperação')
+                                : context.tr('Senha do cofre'),
                           ),
                           onSubmitted: (_) => _restore(),
                         ),
@@ -413,7 +448,9 @@ class _RestoreOnboardingScreenState
                                 )
                               : const Icon(Icons.lock_open_outlined, size: 18),
                           label: Text(
-                            _busy ? 'Restaurando…' : 'Restaurar este backup',
+                            _busy
+                                ? context.tr('Restaurando…')
+                                : context.tr('Restaurar este backup'),
                           ),
                         ),
                       ],

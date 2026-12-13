@@ -6,6 +6,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/app_config.dart';
+import '../../l10n/app_strings.dart';
 import 'google_auth_base.dart';
 
 /// Login Google nas plataformas com suporte ao plugin `google_sign_in`:
@@ -81,22 +82,27 @@ class GoogleSignInAuthService implements GoogleAuthService {
   @override
   Future<http.Client> client() async {
     if (!isConfigured) {
-      throw const GoogleAuthException(
-        'O Google Drive ainda não foi configurado neste build.',
+      throw GoogleAuthException(
+        AppStrings.tr('O Google Drive ainda não foi configurado neste build.'),
       );
     }
     await restoreSession();
     var account = _account;
     if (account == null) {
       if (kIsWeb || !GoogleSignIn.instance.supportsAuthenticate()) {
-        throw const GoogleAuthException(
-          'Use o botão do Google para entrar na conta.',
+        throw GoogleAuthException(
+          AppStrings.tr('Use o botão do Google para entrar na conta.'),
         );
       }
       try {
         account = await GoogleSignIn.instance.authenticate();
       } on Exception catch (error) {
-        throw GoogleAuthException('Não foi possível entrar: $error');
+        throw GoogleAuthException(
+          AppStrings.tr(
+            'Não foi possível entrar: {error}',
+            args: {'error': error},
+          ),
+        );
       }
       _account = account;
     }
@@ -118,7 +124,10 @@ class GoogleSignInAuthService implements GoogleAuthService {
       return await account.authorizationClient.authorizeScopes(_scopes);
     } on Exception catch (error) {
       throw GoogleAuthException(
-        'Autorização do Google Drive negada ou indisponível: $error',
+        AppStrings.tr(
+          'Autorização do Google Drive negada ou indisponível: {error}',
+          args: {'error': error},
+        ),
       );
     }
   }

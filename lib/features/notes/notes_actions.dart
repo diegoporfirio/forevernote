@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/app_database.dart';
+import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import 'notes_providers.dart';
 
@@ -73,7 +74,7 @@ Future<void> moveNoteToNotebook(
       return StatefulBuilder(
         builder: (context, setState) {
           return AlertDialog(
-            title: const Text('Mover para caderno'),
+            title: Text(context.tr('Mover para caderno')),
             content: SizedBox(
               width: 360,
               child: RadioGroup<int>(
@@ -82,9 +83,9 @@ Future<void> moveNoteToNotebook(
                 child: ListView(
                   shrinkWrap: true,
                   children: [
-                    const RadioListTile<int>(
+                    RadioListTile<int>(
                       value: -1,
-                      title: Text('Sem caderno'),
+                      title: Text(context.tr('Sem caderno')),
                       dense: true,
                     ),
                     for (final notebook in notebooks)
@@ -100,11 +101,11 @@ Future<void> moveNoteToNotebook(
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancelar'),
+                child: Text(context.tr('Cancelar')),
               ),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(value),
-                child: const Text('Mover'),
+                child: Text(context.tr('Mover')),
               ),
             ],
           );
@@ -140,15 +141,16 @@ Future<void> deleteNotePermanently(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Excluir para sempre?'),
-      content: const Text(
-        'Esta ação não pode ser desfeita. O backup mais recente ainda pode '
-        'conter a nota até ser substituído.',
+      title: Text(context.tr('Excluir para sempre?')),
+      content: Text(
+        context.tr(
+          'Esta ação não pode ser desfeita. O backup mais recente ainda pode conter a nota até ser substituído.',
+        ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancelar'),
+          child: Text(context.tr('Cancelar')),
         ),
         FilledButton(
           style: FilledButton.styleFrom(
@@ -156,7 +158,7 @@ Future<void> deleteNotePermanently(
             foregroundColor: Theme.of(context).colorScheme.onError,
           ),
           onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Excluir'),
+          child: Text(context.tr('Excluir')),
         ),
       ],
     ),

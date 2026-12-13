@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../services/enex_importer.dart';
 import '../../services/service_providers.dart';
@@ -37,12 +38,12 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
   }
 
   Future<void> _importEnex() async {
-    const group = XTypeGroup(
-      label: 'Evernote',
+    final group = XTypeGroup(
+      label: AppStrings.tr('Evernote'),
       extensions: ['enex'],
       mimeTypes: ['application/xml', 'text/xml'],
     );
-    final file = await openFile(acceptedTypeGroups: const [group]);
+    final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null || !mounted) {
       return;
     }
@@ -91,7 +92,13 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       if (mounted) {
         showAppSnack(
           context,
-          '${result.notesImported} nota(s) importada(s) de "${result.notebookName}".',
+          context.tr(
+            '{count} nota(s) importada(s) de "{notebook}".',
+            args: {
+              'count': result.notesImported,
+              'notebook': result.notebookName,
+            },
+          ),
         );
       }
     } on FormatException catch (error) {
@@ -100,7 +107,12 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível importar: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível importar: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -110,12 +122,12 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
   }
 
   Future<void> _importMarkdown() async {
-    const group = XTypeGroup(
-      label: 'Markdown',
+    final group = XTypeGroup(
+      label: AppStrings.tr('Markdown'),
       extensions: ['md', 'markdown', 'txt'],
       mimeTypes: ['text/markdown', 'text/plain'],
     );
-    final file = await openFile(acceptedTypeGroups: const [group]);
+    final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null || !mounted) {
       return;
     }
@@ -130,7 +142,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       final title = fileStem(file.name).trim();
       final id = await database.createNote(
         notebookId: _markdownNotebookId == -1 ? null : _markdownNotebookId,
-        title: title.isEmpty ? 'Nota importada' : title,
+        title: title.isEmpty ? AppStrings.tr('Nota importada') : title,
         content: delta,
       );
       if (mounted) {
@@ -139,7 +151,12 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível importar o Markdown: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível importar o Markdown: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -149,12 +166,12 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
   }
 
   Future<void> _importHtml() async {
-    const group = XTypeGroup(
-      label: 'HTML',
+    final group = XTypeGroup(
+      label: AppStrings.tr('HTML'),
       extensions: ['html', 'htm'],
       mimeTypes: ['text/html'],
     );
-    final file = await openFile(acceptedTypeGroups: const [group]);
+    final file = await openFile(acceptedTypeGroups: [group]);
     if (file == null || !mounted) {
       return;
     }
@@ -169,7 +186,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       final title = fileStem(file.name).trim();
       final id = await database.createNote(
         notebookId: _htmlNotebookId == -1 ? null : _htmlNotebookId,
-        title: title.isEmpty ? 'Nota importada' : title,
+        title: title.isEmpty ? AppStrings.tr('Nota importada') : title,
         content: delta,
       );
       if (mounted) {
@@ -178,7 +195,12 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível importar o HTML: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível importar o HTML: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -198,10 +220,10 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
-          tooltip: 'Voltar',
+          tooltip: context.tr('Voltar'),
         ),
         title: Text(
-          'Importar notas',
+          context.tr('Importar notas'),
           style: context.texts.titleLarge?.copyWith(fontSize: 20),
         ),
       ),
@@ -213,7 +235,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
               children: [
                 Text(
-                  'Traga suas notas para o ForeverNote',
+                  context.tr('Traga suas notas para o ForeverNote'),
                   style: context.texts.displaySmall?.copyWith(
                     fontFamily: 'Lora',
                     fontSize: 31,
@@ -222,7 +244,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Nada é enviado para a internet: a conversão acontece neste aparelho.',
+                  context.tr(
+                    'Nada é enviado para a internet: a conversão acontece neste aparelho.',
+                  ),
                   style: context.texts.bodyMedium?.copyWith(
                     color: palette.inkMuted,
                   ),
@@ -233,20 +257,19 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                 ],
                 const SizedBox(height: 22),
                 _ImportCard(
-                  title: 'Evernote (.enex)',
+                  title: context.tr('Evernote (.enex)'),
                   icon: Icons.import_contacts_outlined,
-                  description:
-                      'Cada arquivo .enex vira um caderno. Títulos, tags, datas, '
-                      'imagens e anexos são preservados. Blocos criptografados '
-                      'do Evernote não podem ser lidos.',
+                  description: context.tr(
+                    'Cada arquivo .enex vira um caderno. Títulos, tags, datas, imagens e anexos são preservados. Blocos criptografados do Evernote não podem ser lidos.',
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       TextField(
                         controller: _notebookController,
                         enabled: !busy,
-                        decoration: const InputDecoration(
-                          labelText: 'Nome do caderno de destino',
+                        decoration: InputDecoration(
+                          labelText: context.tr('Nome do caderno de destino'),
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -258,8 +281,11 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                         const SizedBox(height: 8),
                         Text(
                           _total == 0
-                              ? 'Lendo arquivo…'
-                              : 'Importando $_progress de $_total notas…',
+                              ? context.tr('Lendo arquivo…')
+                              : context.tr(
+                                  'Importando {current} de {total} notas…',
+                                  args: {'current': _progress, 'total': _total},
+                                ),
                           style: context.texts.bodySmall?.copyWith(
                             color: palette.inkMuted,
                           ),
@@ -272,7 +298,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                           onPressed: busy ? null : _importEnex,
                           icon: const Icon(Icons.file_open_outlined, size: 18),
                           label: Text(
-                            _importingEnex ? 'Importando…' : 'Escolher .enex',
+                            _importingEnex
+                                ? context.tr('Importando…')
+                                : context.tr('Escolher .enex'),
                           ),
                         ),
                       ),
@@ -285,9 +313,14 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            '${_result!.notesImported} nota(s) e '
-                            '${_result!.attachmentsImported} anexo(s) importados '
-                            'para "${_result!.notebookName}".',
+                            context.tr(
+                              '{notes} nota(s) e {attachments} anexo(s) importados para "{notebook}".',
+                              args: {
+                                'notes': _result!.notesImported,
+                                'attachments': _result!.attachmentsImported,
+                                'notebook': _result!.notebookName,
+                              },
+                            ),
                             style: context.texts.bodySmall?.copyWith(
                               height: 1.45,
                             ),
@@ -299,24 +332,23 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                 ),
                 const SizedBox(height: 20),
                 _ImportCard(
-                  title: 'Markdown (.md)',
+                  title: context.tr('Markdown (.md)'),
                   icon: Icons.description_outlined,
-                  description:
-                      'Importa um arquivo Markdown como uma nota rica. '
-                      'Cabeçalhos, listas, links, citações e blocos de código '
-                      'são convertidos.',
+                  description: context.tr(
+                    'Importa um arquivo Markdown como uma nota rica. Cabeçalhos, listas, links, citações e blocos de código são convertidos.',
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       DropdownButtonFormField<int>(
                         initialValue: _markdownNotebookId,
-                        decoration: const InputDecoration(
-                          labelText: 'Caderno de destino',
+                        decoration: InputDecoration(
+                          labelText: context.tr('Caderno de destino'),
                         ),
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: -1,
-                            child: Text('Sem caderno'),
+                            child: Text(context.tr('Sem caderno')),
                           ),
                           for (final notebook in notebooks)
                             DropdownMenuItem(
@@ -337,7 +369,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                           onPressed: busy ? null : _importMarkdown,
                           icon: const Icon(Icons.file_open_outlined, size: 18),
                           label: Text(
-                            _importingMarkdown ? 'Importando…' : 'Escolher .md',
+                            _importingMarkdown
+                                ? context.tr('Importando…')
+                                : context.tr('Escolher .md'),
                           ),
                         ),
                       ),
@@ -346,23 +380,23 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                 ),
                 const SizedBox(height: 20),
                 _ImportCard(
-                  title: 'HTML (.html)',
+                  title: context.tr('HTML (.html)'),
                   icon: Icons.code_outlined,
-                  description:
-                      'Importa uma página ou documento HTML como nota rica. '
-                      'Títulos, negrito, listas, links e imagens são convertidos.',
+                  description: context.tr(
+                    'Importa uma página ou documento HTML como nota rica. Títulos, negrito, listas, links e imagens são convertidos.',
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       DropdownButtonFormField<int>(
                         initialValue: _htmlNotebookId,
-                        decoration: const InputDecoration(
-                          labelText: 'Caderno de destino',
+                        decoration: InputDecoration(
+                          labelText: context.tr('Caderno de destino'),
                         ),
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: -1,
-                            child: Text('Sem caderno'),
+                            child: Text(context.tr('Sem caderno')),
                           ),
                           for (final notebook in notebooks)
                             DropdownMenuItem(
@@ -382,7 +416,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                           onPressed: busy ? null : _importHtml,
                           icon: const Icon(Icons.file_open_outlined, size: 18),
                           label: Text(
-                            _importingHtml ? 'Importando…' : 'Escolher .html',
+                            _importingHtml
+                                ? context.tr('Importando…')
+                                : context.tr('Escolher .html'),
                           ),
                         ),
                       ),
@@ -391,8 +427,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  'Depois de importar, os itens aparecem no caderno escolhido. '
-                  'Você pode mover, editar e excluir como qualquer outra nota.',
+                  context.tr(
+                    'Depois de importar, os itens aparecem no caderno escolhido. Você pode mover, editar e excluir como qualquer outra nota.',
+                  ),
                   style: context.texts.bodySmall?.copyWith(
                     color: palette.inkMuted,
                     height: 1.5,

@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../l10n/app_strings.dart';
+
 /// Codificação Crockford Base32 usada na chave de recuperação.
 ///
 /// A chave tem 256 bits e é exibida em grupos de 4 caracteres, por exemplo
@@ -35,7 +37,7 @@ class RecoveryKey {
   static Uint8List decode(String input) {
     final normalized = normalize(input);
     if (normalized.isEmpty) {
-      throw const FormatException('Chave de recuperação vazia.');
+      throw FormatException(AppStrings.tr('Chave de recuperação vazia.'));
     }
     final bytes = <int>[];
     int accumulator = 0;
@@ -44,7 +46,10 @@ class RecoveryKey {
       final value = alphabet.indexOf(String.fromCharCode(unit));
       if (value < 0) {
         throw FormatException(
-          'Caractere inválido na chave: ${String.fromCharCode(unit)}',
+          AppStrings.tr(
+            'Caractere inválido na chave: {char}',
+            args: {'char': String.fromCharCode(unit)},
+          ),
         );
       }
       accumulator = (accumulator << 5) | value;

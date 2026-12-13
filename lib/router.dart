@@ -8,6 +8,7 @@ import 'features/notes/note_editor.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'features/vault/vault_gate.dart';
+import 'l10n/app_strings.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -60,13 +61,13 @@ class _RouteError extends StatelessWidget {
             const Icon(Icons.explore_off_outlined, size: 36),
             const SizedBox(height: 12),
             Text(
-              'Página não encontrada',
+              context.tr('Página não encontrada'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () => context.go('/'),
-              child: const Text('Voltar ao início'),
+              child: Text(context.tr('Voltar ao início')),
             ),
           ],
         ),

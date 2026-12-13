@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_config.dart';
+import '../../l10n/app_strings.dart';
 import 'google_auth_base.dart';
 
 /// Login Google em desktop (Windows) via fluxo loopback do OAuth 2.0 para
@@ -46,9 +47,10 @@ class DesktopGoogleAuthService implements GoogleAuthService {
   @override
   Future<http.Client> client() async {
     if (!isConfigured) {
-      throw const GoogleAuthException(
-        'Configure GOOGLE_DESKTOP_CLIENT_ID e '
-        'GOOGLE_DESKTOP_CLIENT_SECRET para usar o Drive no Windows.',
+      throw GoogleAuthException(
+        AppStrings.tr(
+          'Configure GOOGLE_DESKTOP_CLIENT_ID e GOOGLE_DESKTOP_CLIENT_SECRET para usar o Drive no Windows.',
+        ),
       );
     }
     await restoreSession();

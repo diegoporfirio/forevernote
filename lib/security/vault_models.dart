@@ -3,7 +3,12 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+import '../l10n/app_strings.dart';
+
 /// Parâmetros Argon2id usados para derivar a chave que embrulha a chave mestra.
+FormatException _formatError(String message) =>
+    FormatException(AppStrings.tr(message));
+
 class KdfParams {
   const KdfParams({
     required this.salt,
@@ -41,19 +46,19 @@ class KdfParams {
     // Limites para evitar que um backup malicioso force consumo excessivo
     // de memória/CPU ao derivar a chave.
     if (salt.length < 16 || salt.length > 64) {
-      throw const FormatException('Salt do KDF inválido.');
+      throw _formatError('Salt do KDF inválido.');
     }
     if (memoryKib < 512 || memoryKib > 256 * 1024) {
-      throw const FormatException('Memória do KDF fora do limite.');
+      throw _formatError('Memória do KDF fora do limite.');
     }
     if (iterations < 1 || iterations > 10) {
-      throw const FormatException('Iterações do KDF fora do limite.');
+      throw _formatError('Iterações do KDF fora do limite.');
     }
     if (parallelism < 1 || parallelism > 8) {
-      throw const FormatException('Paralelismo do KDF fora do limite.');
+      throw _formatError('Paralelismo do KDF fora do limite.');
     }
     if (hashLength < 16 || hashLength > 64) {
-      throw const FormatException('Tamanho da chave derivada inválido.');
+      throw _formatError('Tamanho da chave derivada inválido.');
     }
     return KdfParams(
       salt: salt,
@@ -100,7 +105,7 @@ class WrappedKey {
     final cipherText = base64Decode(json['cipherText'] as String);
     final mac = base64Decode(json['mac'] as String);
     if (nonce.length != 12 || mac.length != 16 || cipherText.length != 32) {
-      throw const FormatException('Chave embrulhada inválida.');
+      throw _formatError('Chave embrulhada inválida.');
     }
     return WrappedKey(nonce: nonce, cipherText: cipherText, mac: mac);
   }
@@ -156,11 +161,16 @@ class VaultMetadata {
   factory VaultMetadata.fromJson(Map<String, dynamic> json) {
     final version = json['version'] as int;
     if (version != currentVersion) {
-      throw FormatException('Versão de cofre não suportada ($version).');
+      throw FormatException(
+        AppStrings.tr(
+          'Versão de cofre não suportada ({version}).',
+          args: {'version': version},
+        ),
+      );
     }
     final vaultId = json['vaultId'] as String;
     if (vaultId.isEmpty || vaultId.length > 128) {
-      throw const FormatException('Identificador de cofre inválido.');
+      throw _formatError('Identificador de cofre inválido.');
     }
     return VaultMetadata(
       version: version,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
@@ -39,18 +40,19 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
   }
 
   String _title(
+    BuildContext context,
     NotesFilterState filter,
     List<Notebook> notebooks,
     List<Tag> tags,
   ) {
     if (filter.query.trim().isNotEmpty) {
-      return 'Resultados';
+      return context.tr('Resultados');
     }
     switch (filter.view) {
       case NotesView.trash:
-        return 'Lixeira';
+        return context.tr('Lixeira');
       case NotesView.pinned:
-        return 'Fixadas';
+        return context.tr('Fixadas');
       case NotesView.all:
         if (filter.notebookId != null) {
           for (final notebook in notebooks) {
@@ -58,7 +60,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
               return notebook.name;
             }
           }
-          return 'Caderno';
+          return context.tr('Caderno');
         }
         if (filter.tagId != null) {
           for (final tag in tags) {
@@ -66,9 +68,9 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
               return '# ${tag.name}';
             }
           }
-          return 'Tag';
+          return context.tr('Tag');
         }
-        return 'Todas as notas';
+        return context.tr('Todas as notas');
     }
   }
 
@@ -83,9 +85,11 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
   Future<void> _emptyTrash() async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Esvaziar lixeira?',
-      message: 'Todas as notas da lixeira serão excluídas para sempre.',
-      confirmLabel: 'Esvaziar',
+      title: context.tr('Esvaziar lixeira?'),
+      message: context.tr(
+        'Todas as notas da lixeira serão excluídas para sempre.',
+      ),
+      confirmLabel: context.tr('Esvaziar'),
       destructive: true,
     );
     if (!confirmed) {
@@ -116,7 +120,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
     final notebooksById = {
       for (final notebook in notebooks) notebook.id: notebook,
     };
-    final title = _title(filter, notebooks, tags);
+    final title = _title(context, filter, notebooks, tags);
 
     return Container(
       color: palette.paper,
@@ -133,7 +137,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                     Padding(
                       padding: const EdgeInsets.only(right: 4, top: 2),
                       child: IconButton(
-                        tooltip: 'Menu',
+                        tooltip: context.tr('Menu'),
                         onPressed: widget.onOpenSidebar,
                         icon: const Icon(Icons.menu, size: 21),
                       ),
@@ -168,7 +172,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                               InkWell(
                                 onTap: _emptyTrash,
                                 child: Text(
-                                  'Esvaziar',
+                                  context.tr('Esvaziar'),
                                   style: context.texts.bodySmall?.copyWith(
                                     color: Theme.of(context).colorScheme.error,
                                     fontWeight: FontWeight.w600,
@@ -182,12 +186,12 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Novo a partir de modelo',
+                    tooltip: context.tr('Novo a partir de modelo'),
                     onPressed: _newFromTemplate,
                     icon: const Icon(Icons.auto_awesome_outlined, size: 20),
                   ),
                   IconButton(
-                    tooltip: 'Nova nota',
+                    tooltip: context.tr('Nova nota'),
                     onPressed: () => createNewNote(ref, context),
                     icon: const Icon(Icons.add_circle_outline, size: 21),
                   ),
@@ -201,7 +205,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                 onChanged: (value) =>
                     ref.read(notesFilterProvider.notifier).setQuery(value),
                 decoration: InputDecoration(
-                  hintText: 'Buscar nas notas…',
+                  hintText: context.tr('Buscar nas notas…'),
                   prefixIcon: const Icon(Icons.search, size: 18),
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(
@@ -211,7 +215,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                   suffixIcon: filter.query.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: 'Limpar busca',
+                          tooltip: context.tr('Limpar busca'),
                           onPressed: () {
                             _searchController.clear();
                             ref.read(notesFilterProvider.notifier).setQuery('');
@@ -233,19 +237,25 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                           ? Icons.push_pin_outlined
                           : Icons.edit_note_outlined,
                       title: filter.query.isNotEmpty
-                          ? 'Nada encontrado'
+                          ? context.tr('Nada encontrado')
                           : filter.view == NotesView.trash
-                          ? 'Lixeira vazia'
+                          ? context.tr('Lixeira vazia')
                           : filter.view == NotesView.pinned
-                          ? 'Nenhuma nota fixada'
-                          : 'Nenhuma nota ainda',
+                          ? context.tr('Nenhuma nota fixada')
+                          : context.tr('Nenhuma nota ainda'),
                       message: filter.query.isNotEmpty
-                          ? 'Tente outra palavra ou limpe a busca.'
+                          ? context.tr('Tente outra palavra ou limpe a busca.')
                           : filter.view == NotesView.trash
-                          ? 'Notas excluídas aparecem aqui antes de sumir de vez.'
+                          ? context.tr(
+                              'Notas excluídas aparecem aqui antes de sumir de vez.',
+                            )
                           : filter.view == NotesView.pinned
-                          ? 'Fixe as notas importantes para encontrá-las rápido.'
-                          : 'Crie sua primeira nota e comece a escrever.',
+                          ? context.tr(
+                              'Fixe as notas importantes para encontrá-las rápido.',
+                            )
+                          : context.tr(
+                              'Crie sua primeira nota e comece a escrever.',
+                            ),
                       action:
                           filter.query.isNotEmpty ||
                               filter.view == NotesView.trash
@@ -253,7 +263,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                           : FilledButton.icon(
                               onPressed: () => createNewNote(ref, context),
                               icon: const Icon(Icons.add, size: 18),
-                              label: const Text('Criar nota'),
+                              label: Text(context.tr('Criar nota')),
                             ),
                     )
                   : ListView.builder(
@@ -324,7 +334,9 @@ class _NoteListItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final title = note.title.trim().isEmpty ? 'Sem título' : note.title.trim();
+    final title = note.title.trim().isEmpty
+        ? context.tr('Sem título')
+        : note.title.trim();
     final preview = notePreview(note.plainText);
     final timestamp = formatNoteTimestamp(note.updatedAt);
 
@@ -379,7 +391,7 @@ class _NoteListItem extends StatelessWidget {
                       ),
                     ),
                     PopupMenuButton<String>(
-                      tooltip: 'Ações da nota',
+                      tooltip: context.tr('Ações da nota'),
                       iconSize: 16,
                       padding: EdgeInsets.zero,
                       icon: Icon(Icons.more_vert, color: palette.inkMuted),
@@ -399,27 +411,31 @@ class _NoteListItem extends StatelessWidget {
                       itemBuilder: (context) => [
                         PopupMenuItem(
                           value: 'pin',
-                          child: Text(note.isPinned ? 'Desafixar' : 'Fixar'),
+                          child: Text(
+                            note.isPinned
+                                ? context.tr('Desafixar')
+                                : context.tr('Fixar'),
+                          ),
                         ),
                         if (!note.isTrashed)
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'move',
-                            child: Text('Mover para caderno'),
+                            child: Text(context.tr('Mover para caderno')),
                           ),
                         if (note.isTrashed)
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'restore',
-                            child: Text('Restaurar'),
+                            child: Text(context.tr('Restaurar')),
                           )
                         else
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'trash',
-                            child: Text('Mover para lixeira'),
+                            child: Text(context.tr('Mover para lixeira')),
                           ),
                         if (note.isTrashed)
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'delete',
-                            child: Text('Excluir para sempre'),
+                            child: Text(context.tr('Excluir para sempre')),
                           ),
                       ],
                     ),
@@ -470,7 +486,7 @@ class _NoteListItem extends StatelessWidget {
                         ),
                         const SizedBox(width: 3),
                         Text(
-                          'na lixeira',
+                          context.tr('na lixeira'),
                           style: context.texts.bodySmall?.copyWith(
                             fontSize: 10.5,
                             color: palette.inkMuted,
