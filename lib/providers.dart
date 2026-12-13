@@ -17,6 +17,8 @@ import 'services/backup/recovery_point_service.dart';
 import 'services/backup/snapshot_document.dart';
 import 'services/backup/snapshot_file.dart';
 import 'services/sync/snapshot_merge_service.dart';
+import 'services/sync/sync_integrity_policy.dart';
+import 'services/sync/sync_manifest.dart';
 
 // -----------------------------------------------------------------------------
 // Banco local
@@ -175,6 +177,7 @@ class SyncSettings {
     this.autoSyncIntervalMinutes = 5,
     this.backupRetention = 20,
     this.deltaRetentionDays = 30,
+    this.syncIntegrityCheck = true,
   });
 
   final bool autoSyncOnOpen;
@@ -182,6 +185,7 @@ class SyncSettings {
   final int autoSyncIntervalMinutes;
   final int backupRetention;
   final int deltaRetentionDays;
+  final bool syncIntegrityCheck;
 
   SyncSettings copyWith({
     bool? autoSyncOnOpen,
@@ -189,6 +193,7 @@ class SyncSettings {
     int? autoSyncIntervalMinutes,
     int? backupRetention,
     int? deltaRetentionDays,
+    bool? syncIntegrityCheck,
   }) {
     return SyncSettings(
       autoSyncOnOpen: autoSyncOnOpen ?? this.autoSyncOnOpen,
@@ -197,6 +202,7 @@ class SyncSettings {
           autoSyncIntervalMinutes ?? this.autoSyncIntervalMinutes,
       backupRetention: backupRetention ?? this.backupRetention,
       deltaRetentionDays: deltaRetentionDays ?? this.deltaRetentionDays,
+      syncIntegrityCheck: syncIntegrityCheck ?? this.syncIntegrityCheck,
     );
   }
 }
@@ -220,12 +226,15 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     final deltaRetention =
         int.tryParse(await database.getSetting('deltaRetentionDays') ?? '') ??
         30;
+    final integrity =
+        (await database.getSetting('syncIntegrityCheck') ?? 'true') != 'false';
     return SyncSettings(
       autoSyncOnOpen: auto,
       autoSyncOnChange: autoOnChange,
       autoSyncIntervalMinutes: interval.clamp(0, 120).toInt(),
       backupRetention: retention.clamp(0, 500).toInt(),
       deltaRetentionDays: deltaRetention.clamp(0, 3650).toInt(),
+      syncIntegrityCheck: integrity,
     );
   }
 
@@ -252,6 +261,14 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     await ref
         .read(databaseProvider)
         .setSetting('autoSyncIntervalMinutes', '$normalized');
+  }
+
+  Future<void> setSyncIntegrityCheck(bool value) async {
+    final current = state.value ?? const SyncSettings();
+    state = AsyncData(current.copyWith(syncIntegrityCheck: value));
+    await ref
+        .read(databaseProvider)
+        .setSetting('syncIntegrityCheck', value ? 'true' : 'false');
   }
 
   Future<void> setDeltaRetention(int days) async {
@@ -467,6 +484,20 @@ class BackupController extends Notifier<BackupState> {
       final now = DateTime.now();
       await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
       final backups = await _pruneBackups();
+      final deviceId = await _db.getOrCreateDeviceId();
+      SyncManifest? remoteManifest;
+      try {
+        remoteManifest = await _readSyncManifest(session);
+      } catch (_) {
+        // A backup can repair a missing or corrupt manifest.
+      }
+      await _writeSyncManifest(
+        session: session,
+        deviceId: deviceId,
+        remoteSequence: remoteManifest?.sequence ?? 0,
+        localSequence: await _localManifestSequence(),
+        now: now,
+      );
       state = state.copyWith(
         backups: backups,
         connected: true,
@@ -490,6 +521,29 @@ class BackupController extends Notifier<BackupState> {
       final applied = await _readAppliedDeltas();
       final backups = await _drive.listSnapshots();
       final deltas = await _drive.listDeltas();
+      final remoteManifest = await _readSyncManifest(session);
+      final remoteSequence = remoteManifest?.sequence ?? 0;
+      final localSequence = await _localManifestSequence();
+      final integrityEnabled =
+          (await _db.getSetting('syncIntegrityCheck') ?? 'true') != 'false';
+      if (integrityEnabled) {
+        if (remoteManifest == null && localSequence > 0) {
+          throw const SyncIntegrityException(
+            'O manifesto de sincronização não existe mais no Drive. Outro aparelho pode ter restaurado um backup ou apagado os arquivos. Verifique antes de sincronizar.',
+          );
+        }
+        if (SyncIntegrityPolicy.isRollback(
+          remoteSequence: remoteSequence,
+          localSequence: localSequence,
+        )) {
+          throw SyncIntegrityException(
+            AppStrings.tr(
+              'A nuvem parece ter voltado para uma versão anterior (sequência {remote} < {local}). Nada foi aplicado. Verifique o Google Drive ou desative a verificação de rollback nas configurações.',
+              args: {'remote': remoteSequence, 'local': localSequence},
+            ),
+          );
+        }
+      }
       final pendingDeltas = deltas
           .where(
             (delta) =>
@@ -591,6 +645,13 @@ class BackupController extends Notifier<BackupState> {
       await _writeAppliedDeltas(applied);
       final list = await _pruneBackups();
       await _pruneDeltas();
+      await _writeSyncManifest(
+        session: session,
+        deviceId: deviceId,
+        remoteSequence: remoteSequence,
+        localSequence: localSequence,
+        now: now,
+      );
       final summary = mergeResult.totalChanges == 0
           ? AppStrings.tr(
               'Sincronização concluída. {count} nota(s) alterada(s) neste aparelho.',
@@ -782,6 +843,10 @@ class BackupController extends Notifier<BackupState> {
       }
       await RecoveryPointService(_db).capture('Antes de restaurar backup');
       await document.restoreInto(_db);
+      await _publishManifestAfterRestore(
+        masterKey: masterKey,
+        vaultId: file.metadata.vaultId,
+      );
 
       state = state.copyWith(
         busy: false,
@@ -823,6 +888,93 @@ class BackupController extends Notifier<BackupState> {
     state = state.copyWith(clearError: true, clearMessage: true);
   }
 
+  Future<SyncManifest?> _readSyncManifest(VaultSession session) async {
+    final bytes = await _drive.downloadSyncManifest();
+    if (bytes == null) {
+      return null;
+    }
+    final file = SyncManifestFile.parse(bytes);
+    final manifest = await file.open(session.masterKey);
+    if (manifest.vaultId != session.metadata.vaultId) {
+      throw const DriveException(
+        'O manifesto de sincronização pertence a outro cofre.',
+      );
+    }
+    return manifest;
+  }
+
+  Future<int> _localManifestSequence() async {
+    return int.tryParse(await _db.getSetting('syncManifestSequence') ?? '') ??
+        0;
+  }
+
+  Future<void> _writeSyncManifest({
+    required VaultSession session,
+    required String deviceId,
+    required int remoteSequence,
+    required int localSequence,
+    required DateTime now,
+  }) async {
+    final snapshots = await _drive.listSnapshots();
+    final deltas = await _drive.listDeltas();
+    final sequence = SyncIntegrityPolicy.nextSequence(
+      remoteSequence: remoteSequence,
+      localSequence: localSequence,
+      now: now,
+    );
+    final manifest = SyncManifest(
+      vaultId: session.metadata.vaultId,
+      sequence: sequence,
+      updatedAt: now,
+      deviceId: deviceId,
+      snapshotCount: snapshots.length,
+      deltaCount: deltas.length,
+      latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
+    );
+    final bytes = await SyncManifestFile.seal(
+      manifest: manifest,
+      masterKey: session.masterKey,
+    );
+    await _drive.uploadSyncManifest(bytes);
+    await _db.setSetting('syncManifestSequence', '$sequence');
+  }
+
+  Future<void> _publishManifestAfterRestore({
+    required Uint8List masterKey,
+    required String vaultId,
+  }) async {
+    try {
+      // A restore is an explicit user action; accept the remote manifest on
+      // the next sync even if it has a lower sequence.
+      await _db.setSetting('syncManifestSequence', '0');
+      if (!_drive.isConfigured || !await _drive.hasSavedSession()) {
+        return;
+      }
+      const localSequence = 0;
+      final sequence = SyncIntegrityPolicy.nextSequence(
+        remoteSequence: 0,
+        localSequence: localSequence,
+      );
+      final snapshots = await _drive.listSnapshots();
+      final deltas = await _drive.listDeltas();
+      final manifest = SyncManifest(
+        vaultId: vaultId,
+        sequence: sequence,
+        updatedAt: DateTime.now(),
+        deviceId: await _db.getOrCreateDeviceId(),
+        snapshotCount: snapshots.length,
+        deltaCount: deltas.length,
+        latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
+      );
+      await _drive.uploadSyncManifest(
+        await SyncManifestFile.seal(manifest: manifest, masterKey: masterKey),
+      );
+      await _db.setSetting('syncManifestSequence', '$sequence');
+    } catch (_) {
+      // A restore already succeeded; the next sync will refresh the manifest.
+    }
+  }
+
   Future<bool> _run(Future<void> Function() action) async {
     if (state.busy) {
       return false;
@@ -849,6 +1001,7 @@ class BackupController extends Notifier<BackupState> {
       VaultUnlockException(:final message) => AppStrings.tr(message),
       RestoreNeedsCredentials(:final message) => AppStrings.tr(message),
       SnapshotMergeException(:final message) => AppStrings.tr(message),
+      SyncIntegrityException(:final message) => AppStrings.tr(message),
       FormatException(:final message) => AppStrings.tr(message),
       _ => AppStrings.tr(
         'Não foi possível concluir a operação: {error}',

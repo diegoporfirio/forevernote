@@ -40,6 +40,7 @@ class AppConfig {
 
   static const String driveFolderName = 'ForeverNote';
   static const String driveVaultFileName = 'vault.json';
+  static const String driveSyncManifestFileName = 'sync-manifest.fnmn';
   static const String driveSnapshotsFolderName = 'snapshots';
   static const String driveDeltasFolderName = 'deltas';
 

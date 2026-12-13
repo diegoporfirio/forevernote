@@ -13,6 +13,7 @@ import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
+import 'package:forevernote/services/sync/sync_manifest.dart';
 import 'package:http/http.dart' as http;
 
 class _FakeAuth implements GoogleAuthService {
@@ -47,6 +48,7 @@ class _FakeDrive extends GoogleDriveService {
   final Map<String, Uint8List> deltas = {};
   final Map<String, DateTime> snapshotDates = {};
   final Map<String, DateTime> deltaDates = {};
+  Uint8List? manifestBytes;
   VaultMetadata? uploadedMetadata;
 
   @override
@@ -136,6 +138,14 @@ class _FakeDrive extends GoogleDriveService {
       createdAt: deltaDates[fileName],
     );
   }
+
+  @override
+  Future<void> uploadSyncManifest(Uint8List bytes) async {
+    manifestBytes = bytes;
+  }
+
+  @override
+  Future<Uint8List?> downloadSyncManifest() async => manifestBytes;
 
   @override
   Future<List<DriveBackupFile>> listDeltas() async {
@@ -410,6 +420,120 @@ void main() {
 
     expect(drive.deltas.containsKey('old.fnec'), isFalse);
     expect(drive.deltas.containsKey('recent.fnec'), isTrue);
+  });
+
+  test('recusa sincronizar quando a nuvem parece ter voltado', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-rollback');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await database.createNote(
+      title: 'Local segura',
+      content: '[{"insert":"local\\n"}]',
+    );
+    await database.setSetting('syncManifestSequence', '200');
+    drive.manifestBytes = await SyncManifestFile.seal(
+      manifest: SyncManifest(
+        vaultId: creation.metadata.vaultId,
+        sequence: 100,
+        updatedAt: DateTime.now(),
+        deviceId: 'outro',
+        snapshotCount: 0,
+        deltaCount: 0,
+      ),
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isFalse,
+    );
+    expect(container.read(backupControllerProvider).error, isNotNull);
+    expect(
+      (await database.allNotes()).any((note) => note.title == 'Local segura'),
+      isTrue,
+    );
+    expect(drive.snapshots, isEmpty);
+    expect(drive.deltas, isEmpty);
+  });
+
+  test('recusa sincronizar quando o manifesto desapareceu', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-sem-manifesto');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await database.setSetting('syncManifestSequence', '10');
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isFalse,
+    );
+    expect(container.read(backupControllerProvider).error, isNotNull);
+  });
+
+  test('grava um manifesto autenticado após sincronizar', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-manifesto');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isTrue,
+    );
+    final bytes = drive.manifestBytes;
+    expect(bytes, isNotNull);
+    final manifest = await SyncManifestFile.parse(bytes!)
+        .open(creation.masterKey);
+    expect(manifest.vaultId, creation.metadata.vaultId);
+    expect(manifest.sequence, greaterThan(0));
+    expect(
+      int.parse(await database.getSetting('syncManifestSequence') ?? '0'),
+      manifest.sequence,
+    );
   });
 
   test('apaga um backup remoto', () async {

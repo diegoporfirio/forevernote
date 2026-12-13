@@ -10,6 +10,7 @@ import '../../l10n/app_strings.dart';
 import '../../security/vault_models.dart';
 import 'google_auth.dart';
 import 'snapshot_file.dart';
+import '../sync/sync_manifest.dart';
 
 class DriveBackupFile {
   const DriveBackupFile({
@@ -307,6 +308,77 @@ class GoogleDriveService {
         size: uploadedSize,
         createdAt: created.createdTime,
       );
+    });
+  }
+
+  Future<void> uploadSyncManifest(Uint8List bytes) async {
+    SyncManifestFile.parse(bytes);
+    await _withClient((api) async {
+      await _ensureFolders(api);
+      final rootId = _rootFolderId!;
+      final existing = await api.files.list(
+        q:
+            "name = '${AppConfig.driveSyncManifestFileName}' and "
+            "'$rootId' in parents and trashed = false",
+        spaces: 'drive',
+        pageSize: 10,
+        $fields: 'files(id,name)',
+      );
+      final media = drive.Media(
+        Stream<List<int>>.value(bytes),
+        bytes.length,
+        contentType: 'application/octet-stream',
+      );
+      final file = (existing.files != null && existing.files!.isNotEmpty)
+          ? existing.files!.first
+          : null;
+      if (file?.id != null) {
+        await api.files.update(
+          drive.File(),
+          file!.id!,
+          uploadMedia: media,
+          $fields: 'id',
+        );
+      } else {
+        await api.files.create(
+          drive.File(
+            name: AppConfig.driveSyncManifestFileName,
+            parents: [rootId],
+          ),
+          uploadMedia: media,
+          $fields: 'id',
+        );
+      }
+    });
+  }
+
+  Future<Uint8List?> downloadSyncManifest() async {
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final rootId = _rootFolderId!;
+      final list = await api.files.list(
+        q:
+            "name = '${AppConfig.driveSyncManifestFileName}' and "
+            "'$rootId' in parents and trashed = false",
+        spaces: 'drive',
+        pageSize: 10,
+        $fields: 'files(id,name)',
+      );
+      final file = (list.files != null && list.files!.isNotEmpty)
+          ? list.files!.first
+          : null;
+      if (file?.id == null) {
+        return null;
+      }
+      final media = await api.files.get(
+        file!.id!,
+        downloadOptions: drive.DownloadOptions.fullMedia,
+      ) as drive.Media;
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in media.stream) {
+        builder.add(chunk);
+      }
+      return builder.toBytes();
     });
   }
 

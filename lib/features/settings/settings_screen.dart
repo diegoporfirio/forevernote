@@ -236,6 +236,19 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                     _SettingsTile(
+                      icon: Icons.verified_outlined,
+                      title: context.tr('Verificar rollback'),
+                      subtitle: context.tr(
+                        'Recusa sincronizar se a nuvem parecer mais antiga.',
+                      ),
+                      trailing: Switch(
+                        value: syncSettings.syncIntegrityCheck,
+                        onChanged: (value) => ref
+                            .read(syncSettingsProvider.notifier)
+                            .setSyncIntegrityCheck(value),
+                      ),
+                    ),
+                    _SettingsTile(
                       icon: Icons.timer_outlined,
                       title: context.tr('Sincronizar enquanto aberto'),
                       subtitle: syncSettings.autoSyncIntervalMinutes <= 0
