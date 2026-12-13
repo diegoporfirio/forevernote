@@ -380,6 +380,21 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Senha': 'Password',
 
+  'Sincronizar após alterações': 'Sync after changes',
+
+  'Envia as mudanças locais após alguns segundos.':
+      'Uploads local changes after a few seconds.',
+
+  'Sincronizar enquanto aberto': 'Sync while open',
+
+  'Desativado.': 'Disabled.',
+
+  'Desativado': 'Disabled',
+
+  'A cada {minutes} minuto(s).': 'Every {minutes} minute(s).',
+
+  'Intervalo de sincronização': 'Sync interval',
+
   // Notes
   'Escreva algo...': 'Write something...',
   'Título': 'Title',

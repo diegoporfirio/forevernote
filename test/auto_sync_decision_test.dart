@@ -102,4 +102,44 @@ void main() {
       isTrue,
     );
   });
+
+  test('respeita o intervalo periódico e a sincronização por alteração', () {
+    const backup = BackupState(configured: true, connected: true);
+    expect(
+      AutoSyncScope.shouldSync(
+        vault: vault,
+        settings: const SyncSettings(autoSyncIntervalMinutes: 0),
+        backup: backup,
+        trigger: AutoSyncTrigger.periodic,
+      ),
+      isFalse,
+    );
+    expect(
+      AutoSyncScope.shouldSync(
+        vault: vault,
+        settings: const SyncSettings(autoSyncIntervalMinutes: 5),
+        backup: backup,
+        trigger: AutoSyncTrigger.periodic,
+      ),
+      isTrue,
+    );
+    expect(
+      AutoSyncScope.shouldSync(
+        vault: vault,
+        settings: const SyncSettings(autoSyncOnChange: false),
+        backup: backup,
+        trigger: AutoSyncTrigger.change,
+      ),
+      isFalse,
+    );
+    expect(
+      AutoSyncScope.shouldSync(
+        vault: vault,
+        settings: const SyncSettings(autoSyncOnOpen: false),
+        backup: backup,
+        trigger: AutoSyncTrigger.change,
+      ),
+      isTrue,
+    );
+  });
 }

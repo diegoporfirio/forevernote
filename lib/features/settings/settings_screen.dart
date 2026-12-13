@@ -223,6 +223,73 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                     _SettingsTile(
+                      icon: Icons.sync_alt_outlined,
+                      title: context.tr('Sincronizar após alterações'),
+                      subtitle: context.tr(
+                        'Envia as mudanças locais após alguns segundos.',
+                      ),
+                      trailing: Switch(
+                        value: syncSettings.autoSyncOnChange,
+                        onChanged: (value) => ref
+                            .read(syncSettingsProvider.notifier)
+                            .setAutoSyncOnChange(value),
+                      ),
+                    ),
+                    _SettingsTile(
+                      icon: Icons.timer_outlined,
+                      title: context.tr('Sincronizar enquanto aberto'),
+                      subtitle: syncSettings.autoSyncIntervalMinutes <= 0
+                          ? context.tr('Desativado.')
+                          : context.tr(
+                              'A cada {minutes} minuto(s).',
+                              args: {
+                                'minutes': syncSettings.autoSyncIntervalMinutes,
+                              },
+                            ),
+                      trailing: PopupMenuButton<int>(
+                        tooltip: context.tr('Intervalo de sincronização'),
+                        onSelected: (value) => ref
+                            .read(syncSettingsProvider.notifier)
+                            .setAutoSyncInterval(value),
+                        itemBuilder: (context) => [
+                          for (final value in const [1, 5, 15, 30, 60, 0])
+                            PopupMenuItem(
+                              value: value,
+                              child: Text(_intervalLabel(value)),
+                            ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.surfaceMuted,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: palette.divider),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _intervalLabel(
+                                  syncSettings.autoSyncIntervalMinutes,
+                                ),
+                                style: context.texts.bodySmall?.copyWith(
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_drop_down,
+                                size: 16,
+                                color: palette.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    _SettingsTile(
                       icon: Icons.inventory_2_outlined,
                       title: context.tr('Manter backups'),
                       subtitle: syncSettings.backupRetention <= 0
@@ -381,6 +448,16 @@ class SettingsScreen extends ConsumerWidget {
       return AppStrings.tr('Nunca');
     }
     return AppStrings.tr('{count} backups', args: {'count': value});
+  }
+
+  String _intervalLabel(int minutes) {
+    if (minutes <= 0) {
+      return AppStrings.tr('Desativado');
+    }
+    if (minutes == 1) {
+      return AppStrings.tr('1 minuto');
+    }
+    return AppStrings.tr('{count} minutos', args: {'count': minutes});
   }
 
   String _autoLockLabel(int minutes) {
