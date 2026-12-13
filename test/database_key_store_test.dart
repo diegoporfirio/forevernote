@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('gera e reutiliza uma chave de 256 bits', () async {
+  test('generates and reuses a 256-bit key', () async {
     SharedPreferences.setMockInitialValues({});
     const store = DatabaseKeyStore();
     final first = await store.getOrCreateHexKey();

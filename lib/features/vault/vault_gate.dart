@@ -9,11 +9,12 @@ import '../../providers.dart';
 import '../../widgets/app_logo.dart';
 import '../../security/vault_controller.dart';
 import '../../widgets/dialogs.dart';
+import '../reminders/reminder_scope.dart';
 import 'create_vault_screen.dart';
 import 'unlock_screen.dart';
 
-/// Decide o que mostrar antes de liberar o app: onboarding, desbloqueio ou
-/// o conteúdo da rota atual.
+/// Decides what to show before releasing the app: onboarding, unlock, or
+/// the content of the current route.
 class VaultGate extends ConsumerWidget {
   const VaultGate({super.key, required this.child});
 
@@ -30,7 +31,7 @@ class VaultGate extends ConsumerWidget {
       VaultStatus.unlocked => switch (database) {
         AsyncLoading() => const _VaultSplash(),
         AsyncError(:final error) => _DatabaseFailure(error: error),
-        _ => child,
+        _ => ReminderScope(child: child),
       },
     };
     return AnimatedSwitcher(

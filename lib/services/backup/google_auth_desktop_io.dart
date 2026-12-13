@@ -9,11 +9,11 @@ import '../../core/app_config.dart';
 import '../../l10n/app_strings.dart';
 import 'google_auth_base.dart';
 
-/// Login Google em desktop (Windows) via fluxo loopback do OAuth 2.0 para
-/// aplicativos instalados.
+/// Google login on desktop (Windows) via the OAuth 2.0 loopback flow for
+/// installed applications.
 ///
-/// O refresh token fica no armazenamento seguro do sistema. O navegador é
-/// aberto uma única vez e retorna para `http://localhost:<porta>`.
+/// The refresh token is kept in the system's secure storage. The browser is
+/// opened once and returns to `http://localhost:<port>`.
 class DesktopGoogleAuthService implements GoogleAuthService {
   DesktopGoogleAuthService({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();

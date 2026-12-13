@@ -44,7 +44,7 @@ class _UnlockedVaultController extends VaultController {
 }
 
 void main() {
-  testWidgets('mostra o conteúdo depois que o banco local abre', (
+  testWidgets('shows the content after the local database opens', (
     tester,
   ) async {
     final database = AppDatabase(NativeDatabase.memory());

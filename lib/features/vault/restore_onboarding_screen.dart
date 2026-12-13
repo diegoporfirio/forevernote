@@ -15,10 +15,10 @@ import '../../widgets/dialogs.dart';
 import '../backup/widgets/google_sign_in_button.dart';
 import '../vault/vault_widgets.dart';
 
-/// Restauração em um aparelho novo, antes de existir um cofre local.
+/// Restoration on a new device, before a local vault exists.
 ///
-/// O arquivo `.fnec` carrega os metadados do cofre, então a senha (ou a chave
-/// de recuperação) é suficiente para abrir o backup e adotar o cofre.
+/// The `.fnec` file carries the vault metadata, so the password (or the
+/// recovery key) is enough to open the backup and adopt the vault.
 class RestoreOnboardingScreen extends ConsumerStatefulWidget {
   const RestoreOnboardingScreen({super.key});
 

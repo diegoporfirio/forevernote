@@ -5,7 +5,7 @@ import 'package:forevernote/security/recovery_key.dart';
 
 void main() {
   group('RecoveryKey', () {
-    test('faz round-trip de 32 bytes', () {
+    test('round-trips 32 bytes', () {
       final bytes = Uint8List.fromList(
         List.generate(32, (index) => index * 7 % 256),
       );
@@ -15,14 +15,14 @@ void main() {
       expect(RecoveryKey.isValid(RecoveryKey.format(encoded)), isTrue);
     });
 
-    test('normaliza hífens, espaços e caracteres ambíguos', () {
+    test('normalizes hyphens, spaces, and ambiguous characters', () {
       final bytes = Uint8List.fromList(List.generate(32, (index) => index));
       final formatted = RecoveryKey.format(RecoveryKey.encode(bytes));
       final messy = formatted.toLowerCase().replaceAll('-', ' ');
       expect(RecoveryKey.decode(messy), bytes);
     });
 
-    test('rejeita caracteres inválidos', () {
+    test('rejects invalid characters', () {
       expect(() => RecoveryKey.decode('ABCU'), throwsFormatException);
       expect(RecoveryKey.isValid('curta'), isFalse);
     });

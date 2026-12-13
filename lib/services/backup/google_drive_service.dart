@@ -465,10 +465,10 @@ class GoogleDriveService {
     });
   }
 
-  /// Recusa qualquer upload que não seja um arquivo `.fnec` já selado.
+  /// Rejects any upload that is not an already sealed `.fnec` file.
   ///
-  /// Isso garante que nenhum JSON em texto claro chegue ao Google Drive por
-  /// engano, mesmo em uma chamada futura.
+  /// This guarantees that no plaintext JSON reaches Google Drive by
+  /// mistake, even in a future call.
   void _assertSealed(Uint8List bytes) {
     try {
       SnapshotFile.parse(bytes);
@@ -503,6 +503,6 @@ class GoogleDriveService {
     });
   }
 
-  /// Usado apenas para diagnóstico na tela de backup.
+  /// Used only for diagnostics on the backup screen.
   Future<http.Client> rawClient() => _auth.client();
 }

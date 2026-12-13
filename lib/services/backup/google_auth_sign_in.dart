@@ -9,8 +9,8 @@ import '../../core/app_config.dart';
 import '../../l10n/app_strings.dart';
 import 'google_auth_base.dart';
 
-/// Login Google nas plataformas com suporte ao plugin `google_sign_in`:
-/// Android, iOS, macOS e web.
+/// Google login on platforms with support for the `google_sign_in` plugin:
+/// Android, iOS, macOS, and web.
 class GoogleSignInAuthService implements GoogleAuthService {
   Future<void>? _initializing;
   GoogleSignInAccount? _account;

@@ -2,10 +2,10 @@ import 'dart:typed_data';
 
 import '../l10n/app_strings.dart';
 
-/// Codificação Crockford Base32 usada na chave de recuperação.
+/// Crockford Base32 encoding used for the recovery key.
 ///
-/// A chave tem 256 bits e é exibida em grupos de 4 caracteres, por exemplo
-/// `7Q4M-...`. O formato é tolerante a hífens, espaços e a confusões comuns
+/// The key has 256 bits and is displayed in groups of 4 characters, for example
+/// `7Q4M-...`. The format tolerates hyphens, spaces, and common confusions
 /// (`O` → `0`, `I`/`L` → `1`).
 class RecoveryKey {
   const RecoveryKey._();
@@ -62,13 +62,13 @@ class RecoveryKey {
     return Uint8List.fromList(bytes);
   }
 
-  /// Remove hífens/espaços e aplica as substituições do Crockford.
+  /// Removes hyphens/spaces and applies the Crockford substitutions.
   static String normalize(String input) {
     final upper = input.toUpperCase().replaceAll(RegExp(r'[^0-9A-Z]'), '');
     return upper.replaceAll('O', '0').replaceAll('I', '1').replaceAll('L', '1');
   }
 
-  /// Formata a chave em grupos de quatro caracteres.
+  /// Formats the key in groups of four characters.
   static String format(String raw) {
     final normalized = normalize(raw);
     final buffer = StringBuffer();

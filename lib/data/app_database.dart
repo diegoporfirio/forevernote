@@ -133,7 +133,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Modelos de nota
+  // Note templates
   // ---------------------------------------------------------------------------
 
   Stream<List<NoteTemplate>> watchTemplates() {
@@ -289,11 +289,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Identidades de sincronização e lápides
+  // Sync identities and tombstones
   // ---------------------------------------------------------------------------
 
-  /// Mantém as notas/cadernos de boas-vindas com a mesma identidade em todos
-  /// os aparelhos, evitando duplicatas no primeiro sync de instalações antigas.
+  /// Keeps the welcome notes/notebooks with the same identity on all
+  /// devices, avoiding duplicates on the first sync of old installations.
   Future<void> assignSeedSyncIdsIfPossible() async {
     final welcomeNotebook = await (select(
       notebooks,
@@ -441,7 +441,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Cadernos
+  // Notebooks
   // ---------------------------------------------------------------------------
 
   Stream<List<Notebook>> watchNotebooks() {
@@ -488,7 +488,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Notas
+  // Notes
   // ---------------------------------------------------------------------------
 
   Stream<List<Note>> watchNotes({
@@ -594,7 +594,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Pontos de recuperação
+  // Recovery points
   // ---------------------------------------------------------------------------
 
   Stream<List<RecoveryPoint>> watchRecoveryPoints() {
@@ -653,7 +653,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Histórico de versões
+  // Version history
   // ---------------------------------------------------------------------------
 
   Stream<List<NoteVersion>> watchNoteVersions(int noteId) {
@@ -856,7 +856,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Anexos
+  // Attachments
   // ---------------------------------------------------------------------------
 
   Stream<List<Attachment>> watchAttachments(int noteId) {
@@ -982,7 +982,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // Configurações
+  // Settings
   // ---------------------------------------------------------------------------
 
   Future<String?> getSetting(String key) async {

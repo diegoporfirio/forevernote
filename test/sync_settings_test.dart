@@ -5,7 +5,7 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/providers.dart';
 
 void main() {
-  test('persiste sincronização ao abrir e retenção de backups', () async {
+  test('persists sync on open and backup retention', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final container = ProviderContainer(

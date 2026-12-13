@@ -192,7 +192,7 @@ Future<void> _waitUntilReady(ProviderContainer container) async {
 }
 
 void main() {
-  test('faz backup criptografado e atualiza o estado', () async {
+  test('performs an encrypted backup and updates the state', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
     addTearDown(database.close);
@@ -225,7 +225,7 @@ void main() {
     expect(document.noteCount, 1);
   });
 
-  test('sincroniza e mescla um snapshot remoto', () async {
+  test('syncs and merges a remote snapshot', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final remoteDatabase = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
@@ -276,7 +276,7 @@ void main() {
     expect(points.first.reason, 'Antes de sincronizar');
   });
 
-  test('cria ponto de recuperação antes de restaurar um backup', () async {
+  test('creates a recovery point before restoring a backup', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final remote = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
@@ -327,7 +327,7 @@ void main() {
     expect(points.first.reason, 'Antes de restaurar backup');
   });
 
-  test('baixa o snapshot quando ele é mais novo que o último sync', () async {
+  test('downloads the snapshot when it is newer than the last sync', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final remote = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
@@ -379,7 +379,7 @@ void main() {
     expect(titles, contains('Veio do snapshot'));
   });
 
-  test('remove apenas deltas antigos cobertos por um snapshot', () async {
+  test('removes only old deltas covered by a snapshot', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
     addTearDown(database.close);
@@ -422,7 +422,7 @@ void main() {
     expect(drive.deltas.containsKey('recent.fnec'), isTrue);
   });
 
-  test('recusa sincronizar quando a nuvem parece ter voltado', () async {
+  test('refuses to sync when the cloud appears to have rolled back', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
     addTearDown(database.close);
@@ -472,7 +472,7 @@ void main() {
     expect(drive.deltas, isEmpty);
   });
 
-  test('recusa sincronizar quando o manifesto desapareceu', () async {
+  test('refuses to sync when the manifest has disappeared', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
     addTearDown(database.close);
@@ -500,7 +500,7 @@ void main() {
     expect(container.read(backupControllerProvider).error, isNotNull);
   });
 
-  test('grava um manifesto autenticado após sincronizar', () async {
+  test('writes an authenticated manifest after syncing', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
     addTearDown(database.close);
@@ -536,7 +536,7 @@ void main() {
     );
   });
 
-  test('apaga um backup remoto', () async {
+  test('deletes a remote backup', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
     addTearDown(database.close);
@@ -555,7 +555,7 @@ void main() {
     expect(drive.snapshots, isEmpty);
   });
 
-  test('sincroniza deltas incrementais entre dois aparelhos', () async {
+  test('syncs incremental deltas between two devices', () async {
     final dbA = AppDatabase(NativeDatabase.memory());
     final dbB = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
@@ -616,7 +616,7 @@ void main() {
     );
   });
 
-  test('mantém apenas a quantidade configurada de backups completos', () async {
+  test('keeps only the configured number of full backups', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
     addTearDown(database.close);

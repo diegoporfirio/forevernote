@@ -70,7 +70,7 @@ ProviderContainer _container(_FakeVaultStorage storage) {
 }
 
 void main() {
-  test('cria, adota, tranca e desbloqueia com senha', () async {
+  test('creates, adopts, locks, and unlocks with a password', () async {
     final storage = _FakeVaultStorage();
     final container = _container(storage);
     addTearDown(container.dispose);
@@ -100,7 +100,7 @@ void main() {
     expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
   });
 
-  test('desbloqueia com chave de recuperação', () async {
+  test('unlocks with a recovery key', () async {
     final storage = _FakeVaultStorage();
     final container = _container(storage);
     addTearDown(container.dispose);
@@ -124,7 +124,7 @@ void main() {
     expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
   });
 
-  test('troca de senha mantém a chave mestra', () async {
+  test('changing the password keeps the master key', () async {
     final storage = _FakeVaultStorage();
     final container = _container(storage);
     addTearDown(container.dispose);
@@ -153,34 +153,37 @@ void main() {
     expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
   });
 
-  test('regenera a chave de recuperação e invalida a anterior', () async {
-    final storage = _FakeVaultStorage();
-    final container = _container(storage);
-    addTearDown(container.dispose);
-    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+  test(
+    'regenerates the recovery key and invalidates the previous one',
+    () async {
+      final storage = _FakeVaultStorage();
+      final container = _container(storage);
+      addTearDown(container.dispose);
+      await _waitFor(container, (state) => state.status == VaultStatus.absent);
 
-    final controller = container.read(vaultControllerProvider.notifier);
-    final creation = await controller.createVault(password: 'senha-recovery');
-    await controller.adoptVault(
-      metadata: creation.metadata,
-      masterKey: creation.masterKey,
-    );
+      final controller = container.read(vaultControllerProvider.notifier);
+      final creation = await controller.createVault(password: 'senha-recovery');
+      await controller.adoptVault(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
 
-    final newRecovery = await controller.regenerateRecoveryKey(
-      currentPassword: 'senha-recovery',
-    );
-    expect(newRecovery, isNot(creation.recoveryKey));
+      final newRecovery = await controller.regenerateRecoveryKey(
+        currentPassword: 'senha-recovery',
+      );
+      expect(newRecovery, isNot(creation.recoveryKey));
 
-    controller.lock();
-    await expectLater(
-      controller.unlockWithRecoveryKey(creation.recoveryKey),
-      throwsA(isA<VaultUnlockException>()),
-    );
-    await controller.unlockWithRecoveryKey(newRecovery);
-    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
-  });
+      controller.lock();
+      await expectLater(
+        controller.unlockWithRecoveryKey(creation.recoveryKey),
+        throwsA(isA<VaultUnlockException>()),
+      );
+      await controller.unlockWithRecoveryKey(newRecovery);
+      expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+    },
+  );
 
-  test('carrega cofre existente e desativa o cache biométrico', () async {
+  test('loads an existing vault and disables the biometric cache', () async {
     final storage = _FakeVaultStorage();
     final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
     final creation = await crypto.createVault(password: 'senha-existente');

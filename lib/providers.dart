@@ -21,7 +21,7 @@ import 'services/sync/sync_integrity_policy.dart';
 import 'services/sync/sync_manifest.dart';
 
 // -----------------------------------------------------------------------------
-// Banco local
+// Local database
 // -----------------------------------------------------------------------------
 
 final databaseProvider = Provider<AppDatabase>((ref) {
@@ -32,22 +32,22 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   return database;
 });
 
-/// Confirma que o banco local abriu de verdade.
+/// Confirms that the local database really opened.
 ///
-/// No web o banco só abre depois que o cofre é desbloqueado, então a interface
-/// espera este provider antes de mostrar as notas.
+/// On the web the database only opens after the vault is unlocked, so the UI
+/// waits for this provider before showing the notes.
 final databaseReadyProvider = FutureProvider<void>((ref) async {
   final database = ref.watch(databaseProvider);
   await database.customSelect('SELECT 1').get();
 });
 
-/// Pontos de recuperação locais (snapshots internos antes de sync/restore).
+/// Local recovery points (internal snapshots before sync/restore).
 final recoveryPointsProvider = StreamProvider<List<RecoveryPoint>>((ref) {
   return ref.watch(databaseProvider).watchRecoveryPoints();
 });
 
 // -----------------------------------------------------------------------------
-// Tema
+// Theme
 // -----------------------------------------------------------------------------
 
 class ThemeModeController extends Notifier<ThemeMode> {
@@ -112,7 +112,7 @@ final localeModeProvider =
     );
 
 // -----------------------------------------------------------------------------
-// Bloqueio automático
+// Auto-lock
 // -----------------------------------------------------------------------------
 
 class AutoLockSettings {
@@ -302,8 +302,8 @@ class OperationFlagController extends Notifier<bool> {
   void set(bool value) => state = value;
 }
 
-/// Indica que uma operação longa (OAuth, backup, sync) está em andamento para
-/// evitar que o bloqueio ao sair do app interrompa o fluxo.
+/// Indicates that a long operation (OAuth, backup, sync) is in progress so the
+/// lock on leaving the app does not interrupt the flow.
 final operationInProgressProvider =
     NotifierProvider<OperationFlagController, bool>(
       OperationFlagController.new,
@@ -583,7 +583,7 @@ class BackupController extends Notifier<BackupState> {
         mergeResult.add(await SnapshotMergeService(_db).merge(remoteDocument));
       }
 
-      // Aplica os deltas de outros aparelhos que ainda não foram vistos.
+      // Applies deltas from other devices that have not been seen yet.
       var appliedDeltas = 0;
       for (final delta in pendingDeltas) {
         final bytes = await _drive.downloadDelta(
@@ -603,14 +603,14 @@ class BackupController extends Notifier<BackupState> {
         await _writeAppliedDeltas(applied);
       }
 
-      // Mantém o vault.json (metadados públicos do cofre) atualizado.
+      // Keeps vault.json (public vault metadata) up to date.
       await _drive.uploadVaultMetadata(session.metadata);
 
-      // Envia apenas o que mudou neste aparelho desde o último sync.
+      // Uploads only what changed on this device since the last sync.
       final deltaDocument = await SnapshotDocument.captureDelta(
         _db,
-        // Pequena sobreposição para não perder edições feitas no mesmo
-        // milissegundo do sync anterior. Duplicatas são idempotentes.
+        // Small overlap so edits made in the same millisecond as the previous
+        // sync are not lost. Duplicates are idempotent.
         since: lastSyncAt?.subtract(const Duration(seconds: 2)),
       );
       DriveBackupFile? uploadedDelta;
@@ -623,7 +623,7 @@ class BackupController extends Notifier<BackupState> {
         applied.add(uploadedDelta.name);
       }
 
-      // Mantém um snapshot completo recente para restauração em aparelho novo.
+      // Keeps a recent full snapshot for restoration on a new device.
       final lastBackupAt = DateTime.tryParse(
         await _db.getSetting('lastBackupAt') ?? '',
       );
@@ -748,7 +748,7 @@ class BackupController extends Notifier<BackupState> {
         return decoded.whereType<String>().toSet();
       }
     } catch (_) {
-      // Ignora valor corrompido e recomeça a lista.
+      // Ignore corrupted value and restart the list.
     }
     return {};
   }
@@ -835,8 +835,8 @@ class BackupController extends Notifier<BackupState> {
       final adopted =
           session == null || session.metadata.vaultId != file.metadata.vaultId;
       if (adopted) {
-        // No web o banco só abre depois que o cofre é adotado, então a
-        // adoção precisa acontecer antes da restauração.
+        // On the web the database only opens after the vault is adopted, so
+        // adoption must happen before restoration.
         await ref
             .read(vaultControllerProvider.notifier)
             .adoptVault(metadata: file.metadata, masterKey: masterKey);

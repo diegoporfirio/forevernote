@@ -20,7 +20,7 @@ void main() {
     );
   });
 
-  test('sincroniza quando tudo está pronto', () {
+  test('syncs when everything is ready', () {
     expect(
       AutoSyncScope.shouldSync(
         vault: vault,
@@ -31,49 +31,52 @@ void main() {
     );
   });
 
-  test('não sincroniza se cofre, Drive ou opção estiverem indisponíveis', () {
-    const settings = SyncSettings();
-    const backup = BackupState(configured: true, connected: true);
+  test(
+    'does not sync when the vault, Drive, or the setting is unavailable',
+    () {
+      const settings = SyncSettings();
+      const backup = BackupState(configured: true, connected: true);
 
-    expect(
-      AutoSyncScope.shouldSync(
-        vault: const VaultState(status: VaultStatus.locked),
-        settings: settings,
-        backup: backup,
-      ),
-      isFalse,
-    );
-    expect(
-      AutoSyncScope.shouldSync(
-        vault: vault,
-        settings: const SyncSettings(autoSyncOnOpen: false),
-        backup: backup,
-      ),
-      isFalse,
-    );
-    expect(
-      AutoSyncScope.shouldSync(
-        vault: vault,
-        settings: settings,
-        backup: const BackupState(configured: true),
-      ),
-      isFalse,
-    );
-    expect(
-      AutoSyncScope.shouldSync(
-        vault: vault,
-        settings: settings,
-        backup: const BackupState(
-          configured: true,
-          connected: true,
-          busy: true,
+      expect(
+        AutoSyncScope.shouldSync(
+          vault: const VaultState(status: VaultStatus.locked),
+          settings: settings,
+          backup: backup,
         ),
-      ),
-      isFalse,
-    );
-  });
+        isFalse,
+      );
+      expect(
+        AutoSyncScope.shouldSync(
+          vault: vault,
+          settings: const SyncSettings(autoSyncOnOpen: false),
+          backup: backup,
+        ),
+        isFalse,
+      );
+      expect(
+        AutoSyncScope.shouldSync(
+          vault: vault,
+          settings: settings,
+          backup: const BackupState(configured: true),
+        ),
+        isFalse,
+      );
+      expect(
+        AutoSyncScope.shouldSync(
+          vault: vault,
+          settings: settings,
+          backup: const BackupState(
+            configured: true,
+            connected: true,
+            busy: true,
+          ),
+        ),
+        isFalse,
+      );
+    },
+  );
 
-  test('não repete sync dentro de um minuto', () {
+  test('does not repeat a sync within a minute', () {
     final now = DateTime.now();
     expect(
       AutoSyncScope.shouldSync(
@@ -103,7 +106,7 @@ void main() {
     );
   });
 
-  test('respeita o intervalo periódico e a sincronização por alteração', () {
+  test('honors the periodic interval and sync on change', () {
     const backup = BackupState(configured: true, connected: true);
     expect(
       AutoSyncScope.shouldSync(

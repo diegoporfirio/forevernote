@@ -1,20 +1,20 @@
-/// Configurações estáticas do aplicativo.
+/// Static application configuration.
 ///
-/// Os IDs do Google Cloud são injetados em tempo de build com `--dart-define`,
-/// por exemplo:
+/// Google Cloud IDs are injected at build time with `--dart-define`,
+/// for example:
 ///
 /// ```
 /// flutter run -d macos \
 ///   --dart-define=GOOGLE_MACOS_CLIENT_ID=...apps.googleusercontent.com
 /// ```
 ///
-/// Veja `docs/GOOGLE_DRIVE_SETUP.md` para o passo a passo completo.
+/// See `docs/GOOGLE_DRIVE_SETUP.md` for the complete walkthrough.
 class AppConfig {
   const AppConfig._();
 
   static const String appName = 'ForeverNote';
   static const String appTagline = 'Suas notas, para sempre.';
-  static const String appVersion = '0.12.0';
+  static const String appVersion = '0.13.0';
 
   static const String googleAndroidClientId = String.fromEnvironment(
     'GOOGLE_ANDROID_CLIENT_ID',
@@ -35,7 +35,7 @@ class AppConfig {
     'GOOGLE_DESKTOP_CLIENT_SECRET',
   );
 
-  /// Escopo mínimo do Drive: o app só enxerga arquivos que ele mesmo criou.
+  /// Minimal Drive scope: the app only sees files it created itself.
   static const String driveScope = 'https://www.googleapis.com/auth/drive.file';
 
   static const String driveFolderName = 'ForeverNote';
@@ -44,7 +44,7 @@ class AppConfig {
   static const String driveSnapshotsFolderName = 'snapshots';
   static const String driveDeltasFolderName = 'deltas';
 
-  /// Nome do arquivo de backup local, sem extensão.
+  /// Name of the local backup file, without extension.
   static const String backupFilePrefix = 'forevernote-backup';
 
   static bool get hasDesktopClientId =>

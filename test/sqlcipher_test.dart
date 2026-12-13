@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 
 void main() {
-  test('sqlcipher está ativo', () async {
+  test('sqlcipher is active', () async {
     final db = AppDatabase(
       NativeDatabase.memory(
         setup: (database) {

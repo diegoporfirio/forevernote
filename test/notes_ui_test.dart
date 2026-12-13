@@ -46,7 +46,7 @@ class _FakeVaultController extends VaultController {
 }
 
 void main() {
-  testWidgets('mostra a nota de boas-vindas e cria uma nota', (tester) async {
+  testWidgets('shows the welcome note and creates a note', (tester) async {
     final database = AppDatabase(NativeDatabase.memory());
 
     await tester.pumpWidget(

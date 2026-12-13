@@ -11,7 +11,7 @@ String _delta(String text) => jsonEncode([
 ]);
 
 void main() {
-  test('captura, decodifica e restaura um ponto de recuperação', () async {
+  test('captures, decodes, and restores a recovery point', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final service = RecoveryPointService(database);
@@ -47,7 +47,7 @@ void main() {
     );
   });
 
-  test('mantém no máximo cinco pontos e apaga os mais antigos', () async {
+  test('keeps at most five points and deletes the oldest ones', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
 
@@ -66,7 +66,7 @@ void main() {
     expect(points.map((row) => row.reason), isNot(contains('Ponto 0')));
   });
 
-  test('pontos sobrevivem à restauração de um backup', () async {
+  test('points survive a backup restore', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final service = RecoveryPointService(database);

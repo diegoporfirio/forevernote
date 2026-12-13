@@ -10,7 +10,7 @@ String _delta(String text) => jsonEncode([
 ]);
 
 void main() {
-  test('guarda a versão anterior antes de cada alteração', () async {
+  test('saves the previous version before each change', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
 
@@ -31,7 +31,7 @@ void main() {
     expect(versions.single.plainText, contains('primeira versão'));
   });
 
-  test('não duplica versão quando nada mudou', () async {
+  test('does not duplicate a version when nothing changed', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
 
@@ -48,7 +48,7 @@ void main() {
     expect(await database.allNoteVersions(), isEmpty);
   });
 
-  test('limita o histórico a 50 versões por nota', () async {
+  test('limits history to 50 versions per note', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
 
@@ -64,7 +64,7 @@ void main() {
     expect(versions, hasLength(50));
   });
 
-  test('restaurar uma versão guarda o estado atual antes', () async {
+  test('restoring a version saves the current state first', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
 
@@ -89,24 +89,27 @@ void main() {
     expect(updatedVersions.first.plainText, contains('atual'));
   });
 
-  test('snapshot v4 leva o histórico de versões para outro banco', () async {
-    final source = AppDatabase(NativeDatabase.memory());
-    final target = AppDatabase(NativeDatabase.memory());
-    addTearDown(source.close);
-    addTearDown(target.close);
+  test(
+    'a v4 snapshot carries the version history to another database',
+    () async {
+      final source = AppDatabase(NativeDatabase.memory());
+      final target = AppDatabase(NativeDatabase.memory());
+      addTearDown(source.close);
+      addTearDown(target.close);
 
-    final id = await source.createNote(
-      title: 'Com histórico',
-      content: _delta('v1'),
-    );
-    await source.updateNoteContent(id, _delta('v2'));
+      final id = await source.createNote(
+        title: 'Com histórico',
+        content: _delta('v1'),
+      );
+      await source.updateNoteContent(id, _delta('v2'));
 
-    final snapshot = await SnapshotDocument.capture(source);
-    expect(snapshot.noteVersions, hasLength(1));
-    await snapshot.restoreInto(target);
+      final snapshot = await SnapshotDocument.capture(source);
+      expect(snapshot.noteVersions, hasLength(1));
+      await snapshot.restoreInto(target);
 
-    final restored = await target.allNoteVersions();
-    expect(restored, hasLength(1));
-    expect(restored.single.plainText, contains('v1'));
-  });
+      final restored = await target.allNoteVersions();
+      expect(restored, hasLength(1));
+      expect(restored.single.plainText, contains('v1'));
+    },
+  );
 }

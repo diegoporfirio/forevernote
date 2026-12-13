@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Cores próprias do ForeverNote que não existem no [ColorScheme].
+/// ForeverNote-specific colors that do not exist in [ColorScheme].
 @immutable
 class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({

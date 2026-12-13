@@ -16,7 +16,7 @@ class _FakeVault extends VaultController {
 }
 
 void main() {
-  testWidgets('cria nota a partir de um modelo', (tester) async {
+  testWidgets('creates a note from a template', (tester) async {
     final database = AppDatabase(NativeDatabase.memory());
     await tester.pumpWidget(
       ProviderScope(

@@ -5,7 +5,7 @@ import 'package:cryptography/cryptography.dart';
 
 import '../l10n/app_strings.dart';
 
-/// Parâmetros Argon2id usados para derivar a chave que embrulha a chave mestra.
+/// Argon2id parameters used to derive the key that wraps the master key.
 FormatException _formatError(String message) =>
     FormatException(AppStrings.tr(message));
 
@@ -43,8 +43,8 @@ class KdfParams {
     final iterations = json['iterations'] as int;
     final parallelism = json['parallelism'] as int;
     final hashLength = json['hashLength'] as int;
-    // Limites para evitar que um backup malicioso force consumo excessivo
-    // de memória/CPU ao derivar a chave.
+    // Limits to prevent a malicious backup from forcing excessive memory/CPU
+    // consumption when deriving the key.
     if (salt.length < 16 || salt.length > 64) {
       throw _formatError('Salt do KDF inválido.');
     }
@@ -70,7 +70,7 @@ class KdfParams {
   }
 }
 
-/// Chave mestra embrulhada por AES-GCM, serializada em Base64.
+/// Master key wrapped by AES-GCM, serialized in Base64.
 class WrappedKey {
   const WrappedKey({
     required this.nonce,
@@ -111,10 +111,10 @@ class WrappedKey {
   }
 }
 
-/// Metadados públicos do cofre.
+/// Public vault metadata.
 ///
-/// Este arquivo pode ser enviado ao Google Drive sem risco: contém apenas
-/// parâmetros de KDF e chaves embrulhadas por AES-GCM.
+/// This file can be uploaded to Google Drive safely: it contains only
+/// KDF parameters and keys wrapped by AES-GCM.
 class VaultMetadata {
   const VaultMetadata({
     required this.version,
@@ -187,7 +187,7 @@ class VaultMetadata {
   }
 }
 
-/// Material retornado ao criar um cofre.
+/// Material returned when creating a vault.
 class VaultCreation {
   const VaultCreation({
     required this.metadata,

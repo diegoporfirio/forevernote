@@ -11,58 +11,64 @@ String _delta(String text) => jsonEncode([
 ]);
 
 void main() {
-  test('cria modelos padrão e permite criar e excluir', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+  test(
+    'creates default templates and allows creating and deleting them',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
 
-    final defaults = await db.allTemplates();
-    expect(defaults.map((template) => template.name), contains('Reunião'));
-    expect(defaults.map((template) => template.name), contains('Diário'));
-    expect(defaults.map((template) => template.name), contains('Ideia'));
-    expect(defaults.map((template) => template.name), contains('Checklist'));
+      final defaults = await db.allTemplates();
+      expect(defaults.map((template) => template.name), contains('Reunião'));
+      expect(defaults.map((template) => template.name), contains('Diário'));
+      expect(defaults.map((template) => template.name), contains('Ideia'));
+      expect(defaults.map((template) => template.name), contains('Checklist'));
 
-    final id = await db.createTemplate(
-      name: 'Projeto',
-      title: 'Projeto novo',
-      content: _delta('Objetivo'),
-    );
-    final templates = await db.watchTemplates().first;
-    expect(templates.any((template) => template.id == id), isTrue);
-    expect(
-      templates.firstWhere((template) => template.id == id).plainText,
-      contains('Objetivo'),
-    );
+      final id = await db.createTemplate(
+        name: 'Projeto',
+        title: 'Projeto novo',
+        content: _delta('Objetivo'),
+      );
+      final templates = await db.watchTemplates().first;
+      expect(templates.any((template) => template.id == id), isTrue);
+      expect(
+        templates.firstWhere((template) => template.id == id).plainText,
+        contains('Objetivo'),
+      );
 
-    await db.deleteTemplate(id);
-    expect(
-      (await db.allTemplates()).any((template) => template.id == id),
-      isFalse,
-    );
-    await db.ensureDefaultTemplates();
-    expect(await db.allTemplates(), hasLength(4));
-  });
+      await db.deleteTemplate(id);
+      expect(
+        (await db.allTemplates()).any((template) => template.id == id),
+        isFalse,
+      );
+      await db.ensureDefaultTemplates();
+      expect(await db.allTemplates(), hasLength(4));
+    },
+  );
 
-  test('snapshot leva modelos e restaura no aparelho novo', () async {
-    final source = AppDatabase(NativeDatabase.memory());
-    final target = AppDatabase(NativeDatabase.memory());
-    addTearDown(source.close);
-    addTearDown(target.close);
+  test(
+    'a snapshot carries templates and restores them on a new device',
+    () async {
+      final source = AppDatabase(NativeDatabase.memory());
+      final target = AppDatabase(NativeDatabase.memory());
+      addTearDown(source.close);
+      addTearDown(target.close);
 
-    await source.createTemplate(
-      name: 'Viagem',
-      title: 'Roteiro',
-      content: _delta('Destino'),
-    );
-    final snapshot = await SnapshotDocument.capture(source);
-    expect(snapshot.templates.any((row) => row['name'] == 'Viagem'), isTrue);
+      await source.createTemplate(
+        name: 'Viagem',
+        title: 'Roteiro',
+        content: _delta('Destino'),
+      );
+      final snapshot = await SnapshotDocument.capture(source);
+      expect(snapshot.templates.any((row) => row['name'] == 'Viagem'), isTrue);
 
-    await snapshot.restoreInto(target);
-    final restored = await target.allTemplates();
-    expect(restored.any((template) => template.name == 'Viagem'), isTrue);
-    expect(restored, hasLength(5));
-  });
+      await snapshot.restoreInto(target);
+      final restored = await target.allTemplates();
+      expect(restored.any((template) => template.name == 'Viagem'), isTrue);
+      expect(restored, hasLength(5));
+    },
+  );
 
-  test('restauração de snapshot antigo recria modelos padrão', () async {
+  test('restoring an old snapshot recreates the default templates', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final legacy = SnapshotDocument(
@@ -83,7 +89,7 @@ void main() {
     expect(await db.allTemplates(), hasLength(4));
   });
 
-  test('merge de sincronização preserva modelos dos dois aparelhos', () async {
+  test('sync merge preserves templates from both devices', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());
     addTearDown(a.close);

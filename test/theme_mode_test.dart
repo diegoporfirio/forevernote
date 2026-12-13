@@ -6,7 +6,7 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/providers.dart';
 
 void main() {
-  test('persiste o tema escolhido', () async {
+  test('persists the selected theme', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final container = ProviderContainer(

@@ -16,7 +16,7 @@ void main() {
       await db.close();
     });
 
-    test('CRUD, busca, filtros, tags, pin e lixeira', () async {
+    test('CRUD, search, filters, tags, pin, and trash', () async {
       final notebookId = await db.createNotebook('Projetos');
       await db.renameNotebook(notebookId, 'Projetos 2026');
       expect(
@@ -71,7 +71,7 @@ void main() {
       expect(await db.watchNoteTags(noteId).first, isEmpty);
     });
 
-    test('anexos, configurações e deviceId estável', () async {
+    test('attachments, settings, and a stable deviceId', () async {
       final noteId = await db.createNote(title: 'Com anexo');
       await db.insertAttachment(
         AttachmentsCompanion.insert(
@@ -102,7 +102,7 @@ void main() {
       expect(second, first);
     });
 
-    test('identidades de sync, seed fixo e lápides', () async {
+    test('sync identities, fixed seed, and tombstones', () async {
       await db.ensureAllSyncIds();
       final notebooks = await db.allNotebooks();
       final notes = await db.allNotes();

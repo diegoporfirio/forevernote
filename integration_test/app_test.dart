@@ -35,7 +35,9 @@ Future<void> _pumpUntilFound(
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('cria cofre, desbloqueia e cria uma nota', (tester) async {
+  testWidgets('creates a vault, unlocks it, and creates a note', (
+    tester,
+  ) async {
     final storage = VaultStorage(namespace: 'forevernote.test.vault');
     await storage.clearMetadata();
     await storage.clearCachedMasterKey();

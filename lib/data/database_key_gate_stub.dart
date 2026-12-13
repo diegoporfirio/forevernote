@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-/// Em plataformas nativas a chave do banco fica no Keychain/Keystore, então
-/// não há nada a fazer quando o cofre é desbloqueado.
+/// On native platforms the database key lives in the Keychain/Keystore, so
+/// there is nothing to do when the vault is unlocked.
 class DatabaseKeyGate {
   DatabaseKeyGate._();
 

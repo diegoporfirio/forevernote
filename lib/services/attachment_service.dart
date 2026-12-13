@@ -112,10 +112,10 @@ class AttachmentService {
     );
   }
 
-  /// Converte uma imagem em data URI para embutir no Delta do Quill.
+  /// Converts an image into a data URI to embed in the Quill Delta.
   ///
-  /// Fotos grandes são redimensionadas para manter o banco e os backups
-  /// razoáveis. GIFs e formatos sem suporte de reencodificação são mantidos.
+  /// Large photos are resized to keep the database and backups
+  /// reasonable. GIFs and formats without re-encoding support are kept.
   Future<String> imageDataUri(XFile file) async {
     final bytes = await file.readAsBytes();
     if (bytes.length > maxInlineImageBytes) {
@@ -194,6 +194,6 @@ class AttachmentService {
     return 'application/octet-stream';
   }
 
-  /// Extrai texto simples de um Delta para busca.
+  /// Extracts plain text from a Delta for search.
   String plainText(String deltaJson) => plainTextFromDeltaJson(deltaJson);
 }

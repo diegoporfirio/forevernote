@@ -170,7 +170,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         return Document.fromJson(decoded.cast<dynamic>());
       }
     } catch (_) {
-      // Conteúdo inválido: começa vazio.
+      // Invalid content: start empty.
     }
     return Document();
   }

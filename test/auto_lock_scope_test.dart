@@ -23,7 +23,7 @@ class _FakeVaultController extends VaultController {
 }
 
 void main() {
-  testWidgets('tranca o cofre após o tempo configurado', (tester) async {
+  testWidgets('locks the vault after the configured time', (tester) async {
     final database = AppDatabase(NativeDatabase.memory());
     await database.setSetting('autoLockMinutes', '1');
     await database.setSetting('autoLockOnBackground', 'false');

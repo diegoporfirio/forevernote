@@ -5,8 +5,8 @@ import 'package:archive/archive.dart';
 import '../../data/app_database.dart';
 import 'snapshot_document.dart';
 
-/// Cria e restaura pontos de recuperação locais antes de operações que podem
-/// substituir muitos dados (sincronização e restauração de backup).
+/// Creates and restores local recovery points before operations that can
+/// replace a lot of data (sync and backup restoration).
 class RecoveryPointService {
   RecoveryPointService(this._db);
 

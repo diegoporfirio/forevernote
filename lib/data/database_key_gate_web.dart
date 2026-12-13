@@ -4,23 +4,23 @@ import 'dart:typed_data';
 import 'database_key_derivation.dart';
 import 'database_key_store.dart';
 
-/// Chaves usadas para abrir o banco no web.
+/// Keys used to open the database on the web.
 class WebDatabaseKeys {
   const WebDatabaseKeys({required this.openKey, this.rekeyTo});
 
-  /// Chave usada para abrir o banco agora.
+  /// Key used to open the database now.
   final String openKey;
 
-  /// Quando não nulo, o banco foi aberto com uma chave legada e deve ser
-  /// recifrado com esta chave derivada do cofre.
+  /// When not null, the database was opened with a legacy key and must be
+  /// re-encrypted with this key derived from the vault.
   final String? rekeyTo;
 }
 
-/// Entrega a chave do banco somente depois que o cofre é desbloqueado.
+/// Provides the database key only after the vault is unlocked.
 ///
-/// No web não existe Keychain: persistir a chave (mesmo "criptografada" pelo
-/// navegador) permitiria abrir o banco sem a senha. Por isso a chave é
-/// derivada da chave mestra e mantida apenas em memória.
+/// On the web there is no Keychain: persisting the key (even "encrypted" by the
+/// browser) would allow opening the database without the password. That is why
+/// the key is derived from the master key and kept only in memory.
 class DatabaseKeyGate {
   DatabaseKeyGate._();
 
@@ -42,9 +42,9 @@ class DatabaseKeyGate {
 
   Future<void> _deriveAndComplete(Uint8List masterKey) async {
     final derived = await deriveWebDatabaseKey(masterKey);
-    // Instalações antigas guardavam uma chave aleatória no navegador. Ela é
-    // usada uma única vez para abrir o banco existente e recifrá-lo com a
-    // chave derivada do cofre; depois é apagada.
+    // Old installations stored a random key in the browser. It is
+    // used once to open the existing database and re-encrypt it with the
+    // key derived from the vault; afterwards it is deleted.
     final legacy = await const DatabaseKeyStore().readStoredEncoded();
     final legacyHex = legacyWebKeyHex(legacy);
     if (_completer.isCompleted) {

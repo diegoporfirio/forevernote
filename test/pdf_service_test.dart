@@ -21,7 +21,7 @@ void main() {
     {'insert': '.\n'},
   ];
 
-  test('gera um PDF válido a partir do Delta', () async {
+  test('generates a valid PDF from the Delta', () async {
     final bytes = await service.exportDelta(
       jsonEncode(delta),
       title: 'Relatório de teste',
@@ -30,7 +30,7 @@ void main() {
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');
   });
 
-  test('rejeita conteúdo inválido', () async {
+  test('rejects invalid content', () async {
     await expectLater(
       service.exportDelta('não é json'),
       throwsA(isA<FormatException>()),

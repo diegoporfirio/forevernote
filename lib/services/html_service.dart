@@ -8,7 +8,7 @@ import '../l10n/app_strings.dart';
 class HtmlService {
   const HtmlService();
 
-  /// Converte o Delta de uma nota em um documento HTML autocontido.
+  /// Converts a note Delta into a self-contained HTML document.
   String exportDelta(String deltaJson, {String? title}) {
     final effectiveTitle = title ?? AppStrings.tr('Nota');
     try {
@@ -50,7 +50,7 @@ $body
     }
   }
 
-  /// Converte um documento HTML em Delta do Quill.
+  /// Converts an HTML document into a Quill Delta.
   String importHtml(String html) {
     final delta = HtmlToDelta().convert(html);
     return jsonEncode(delta.toJson());

@@ -5,7 +5,7 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/providers.dart';
 
 void main() {
-  test('persiste o tempo e o bloqueio ao sair do app', () async {
+  test('persists the timeout and the lock-on-exit setting', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final container = ProviderContainer(
