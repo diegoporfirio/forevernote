@@ -7,6 +7,7 @@ import '../../core/formatting.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../widgets/app_logo.dart';
+import '../../l10n/app_strings.dart';
 import '../../widgets/dialogs.dart';
 import '../notes/notes_actions.dart';
 import '../notes/notes_providers.dart';
@@ -24,9 +25,9 @@ class Sidebar extends ConsumerWidget {
   Future<void> _createNotebook(BuildContext context, WidgetRef ref) async {
     final name = await showTextPromptDialog(
       context,
-      title: 'Novo caderno',
-      label: 'Nome do caderno',
-      hint: 'Ex.: Projetos, Pessoal, Ideias',
+      title: context.tr('Novo caderno'),
+      label: context.tr('Nome do caderno'),
+      hint: context.tr('Ex.: Projetos, Pessoal, Ideias'),
     );
     if (name == null || !context.mounted) {
       return;
@@ -46,10 +47,10 @@ class Sidebar extends ConsumerWidget {
   ) async {
     final name = await showTextPromptDialog(
       context,
-      title: 'Renomear caderno',
-      label: 'Nome',
+      title: context.tr('Renomear caderno'),
+      label: context.tr('Nome'),
       initialValue: notebook.name,
-      confirmLabel: 'Renomear',
+      confirmLabel: context.tr('Renomear'),
     );
     if (name == null) {
       return;
@@ -64,11 +65,12 @@ class Sidebar extends ConsumerWidget {
   ) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Excluir caderno?',
-      message:
-          'As notas de "${notebook.name}" não serão apagadas; elas ficarão '
-          'sem caderno.',
-      confirmLabel: 'Excluir caderno',
+      title: context.tr('Excluir caderno?'),
+      message: context.tr(
+        'As notas de "{name}" não serão apagadas; elas ficarão sem caderno.',
+        args: {'name': notebook.name},
+      ),
+      confirmLabel: context.tr('Excluir caderno'),
       destructive: true,
     );
     if (!confirmed || !context.mounted) {
@@ -83,9 +85,9 @@ class Sidebar extends ConsumerWidget {
   Future<void> _createTag(BuildContext context, WidgetRef ref) async {
     final name = await showTextPromptDialog(
       context,
-      title: 'Nova tag',
-      label: 'Nome da tag',
-      hint: 'Ex.: trabalho, viagem, receitas',
+      title: context.tr('Nova tag'),
+      label: context.tr('Nome da tag'),
+      hint: context.tr('Ex.: trabalho, viagem, receitas'),
     );
     if (name == null || !context.mounted) {
       return;
@@ -101,9 +103,12 @@ class Sidebar extends ConsumerWidget {
   Future<void> _deleteTag(BuildContext context, WidgetRef ref, Tag tag) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Excluir tag?',
-      message: 'A tag "${tag.name}" será removida das notas.',
-      confirmLabel: 'Excluir',
+      title: context.tr('Excluir tag?'),
+      message: context.tr(
+        'A tag "{name}" será removida das notas.',
+        args: {'name': tag.name},
+      ),
+      confirmLabel: context.tr('Excluir'),
       destructive: true,
     );
     if (!confirmed || !context.mounted) {
@@ -145,7 +150,7 @@ class Sidebar extends ConsumerWidget {
                   const Spacer(),
                   if (onNavigated != null)
                     IconButton(
-                      tooltip: 'Fechar menu',
+                      tooltip: context.tr('Fechar menu'),
                       onPressed: onNavigated,
                       icon: const Icon(Icons.close, size: 18),
                     ),
@@ -159,7 +164,7 @@ class Sidebar extends ConsumerWidget {
                 child: FilledButton.icon(
                   onPressed: () => _newNote(context, ref),
                   icon: const Icon(Icons.add, size: 19),
-                  label: const Text('Nova nota'),
+                  label: Text(context.tr('Nova nota')),
                 ),
               ),
             ),
@@ -170,7 +175,7 @@ class Sidebar extends ConsumerWidget {
                 children: [
                   _NavItem(
                     icon: Icons.notes_outlined,
-                    label: 'Todas as notas',
+                    label: context.tr('Todas as notas'),
                     selected:
                         filter.view == NotesView.all &&
                         filter.notebookId == null &&
@@ -182,7 +187,7 @@ class Sidebar extends ConsumerWidget {
                   ),
                   _NavItem(
                     icon: Icons.push_pin_outlined,
-                    label: 'Fixadas',
+                    label: context.tr('Fixadas'),
                     selected: filter.view == NotesView.pinned,
                     onTap: () {
                       ref.read(notesFilterProvider.notifier).showPinned();
@@ -191,7 +196,7 @@ class Sidebar extends ConsumerWidget {
                   ),
                   _NavItem(
                     icon: Icons.delete_outline,
-                    label: 'Lixeira',
+                    label: context.tr('Lixeira'),
                     selected: filter.view == NotesView.trash,
                     onTap: () {
                       ref.read(notesFilterProvider.notifier).showTrash();
@@ -200,7 +205,7 @@ class Sidebar extends ConsumerWidget {
                   ),
                   const SizedBox(height: 18),
                   _SectionHeader(
-                    label: 'Cadernos',
+                    label: context.tr('Cadernos'),
                     onAdd: () => _createNotebook(context, ref),
                   ),
                   for (final notebook in notebooks)
@@ -220,7 +225,7 @@ class Sidebar extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                       child: Text(
-                        'Nenhum caderno ainda.',
+                        context.tr('Nenhum caderno ainda.'),
                         style: context.texts.bodySmall?.copyWith(
                           color: palette.inkMuted,
                         ),
@@ -228,14 +233,14 @@ class Sidebar extends ConsumerWidget {
                     ),
                   const SizedBox(height: 18),
                   _SectionHeader(
-                    label: 'Tags',
+                    label: context.tr('Tags'),
                     onAdd: () => _createTag(context, ref),
                   ),
                   if (tags.isEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                       child: Text(
-                        'Use tags para cruzar cadernos.',
+                        context.tr('Use tags para cruzar cadernos.'),
                         style: context.texts.bodySmall?.copyWith(
                           color: palette.inkMuted,
                         ),
@@ -302,8 +307,8 @@ class Sidebar extends ConsumerWidget {
                               children: [
                                 Text(
                                   backup.connected
-                                      ? 'Backup no Drive'
-                                      : 'Backup criptografado',
+                                      ? context.tr('Backup no Drive')
+                                      : context.tr('Backup criptografado'),
                                   style: context.texts.labelLarge?.copyWith(
                                     fontSize: 12,
                                   ),
@@ -311,8 +316,15 @@ class Sidebar extends ConsumerWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   backup.lastBackupAt != null
-                                      ? 'Último: ${formatNoteTimestamp(backup.lastBackupAt!)}'
-                                      : 'Ainda não configurado',
+                                      ? context.tr(
+                                          'Último: {time}',
+                                          args: {
+                                            'time': formatNoteTimestamp(
+                                              backup.lastBackupAt!,
+                                            ),
+                                          },
+                                        )
+                                      : context.tr('Ainda não configurado'),
                                   style: context.texts.bodySmall?.copyWith(
                                     fontSize: 11,
                                     color: palette.inkMuted,
@@ -343,7 +355,7 @@ class Sidebar extends ConsumerWidget {
                   Row(
                     children: [
                       IconButton(
-                        tooltip: 'Configurações',
+                        tooltip: context.tr('Configurações'),
                         onPressed: () {
                           _afterNavigate(context);
                           context.push('/settings');
@@ -357,7 +369,7 @@ class Sidebar extends ConsumerWidget {
                           ref.read(vaultControllerProvider.notifier).lock();
                         },
                         icon: const Icon(Icons.lock_outline, size: 16),
-                        label: const Text('Trancar'),
+                        label: Text(context.tr('Trancar')),
                       ),
                     ],
                   ),
@@ -525,7 +537,7 @@ class _NotebookItem extends StatelessWidget {
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: 'Opções do caderno',
+                  tooltip: context.tr('Opções do caderno'),
                   padding: EdgeInsets.zero,
                   iconSize: 16,
                   icon: Icon(Icons.more_horiz, color: palette.inkMuted),
@@ -536,9 +548,15 @@ class _NotebookItem extends StatelessWidget {
                       onDelete();
                     }
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'rename', child: Text('Renomear')),
-                    PopupMenuItem(value: 'delete', child: Text('Excluir')),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'rename',
+                      child: Text(context.tr('Renomear')),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text(context.tr('Excluir')),
+                    ),
                   ],
                 ),
               ],

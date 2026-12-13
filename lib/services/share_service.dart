@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:share_plus/share_plus.dart';
 
+import '../l10n/app_strings.dart';
+
 class ShareFileData {
   const ShareFileData({
     required this.name,
@@ -87,7 +89,7 @@ class ShareService {
   Future<void> shareNote({required String title, required String body}) async {
     final text = buildText(title: title, body: body);
     if (text.isEmpty) {
-      throw const FormatException('A nota está vazia.');
+      throw FormatException(AppStrings.tr('A nota está vazia.'));
     }
     await gateway.shareText(
       text: text,

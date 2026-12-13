@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_config.dart';
 import '../../core/platform_support.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/database_maintenance.dart';
 import '../../providers.dart';
 import '../../widgets/app_logo.dart';
@@ -60,7 +61,7 @@ class _DatabaseFailure extends StatelessWidget {
                 const Icon(Icons.lock_outline, size: 40),
                 const SizedBox(height: 16),
                 Text(
-                  'Não foi possível abrir o cofre local',
+                  context.tr('Não foi possível abrir o cofre local'),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
@@ -71,9 +72,10 @@ class _DatabaseFailure extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Nenhum dado foi apagado. Verifique a senha do cofre ou '
-                  'restaure um backup criptografado.',
+                Text(
+                  context.tr(
+                    'Nenhum dado foi apagado. Verifique a senha do cofre ou restaure um backup criptografado.',
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 if (isWeb) ...[
@@ -81,7 +83,7 @@ class _DatabaseFailure extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: () => _reset(context),
                     icon: const Icon(Icons.delete_outline, size: 18),
-                    label: const Text('Apagar banco local e recarregar'),
+                    label: Text(context.tr('Apagar banco local e recarregar')),
                   ),
                 ],
               ],
@@ -95,12 +97,11 @@ class _DatabaseFailure extends StatelessWidget {
   Future<void> _reset(BuildContext context) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Apagar o banco local?',
-      message:
-          'As notas armazenadas neste navegador serão apagadas. Os backups no '
-          'Google Drive não são afetados. Depois de recarregar, você pode '
-          'restaurar um backup.',
-      confirmLabel: 'Apagar',
+      title: context.tr('Apagar o banco local?'),
+      message: context.tr(
+        'As notas armazenadas neste navegador serão apagadas. Os backups no Google Drive não são afetados. Depois de recarregar, você pode restaurar um backup.',
+      ),
+      confirmLabel: context.tr('Apagar'),
       destructive: true,
     );
     if (confirmed) {

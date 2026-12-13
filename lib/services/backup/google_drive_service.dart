@@ -6,6 +6,7 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 
 import '../../core/app_config.dart';
+import '../../l10n/app_strings.dart';
 import '../../security/vault_models.dart';
 import 'google_auth.dart';
 import 'snapshot_file.dart';
@@ -32,6 +33,11 @@ class DriveException implements Exception {
   @override
   String toString() => message;
 }
+
+DriveException _driveError(
+  String message, [
+  Map<String, Object?> args = const <String, Object?>{},
+]) => DriveException(AppStrings.tr(message, args: args));
 
 class GoogleDriveService {
   GoogleDriveService(this._auth);
@@ -73,11 +79,13 @@ class GoogleDriveService {
       final api = drive.DriveApi(client);
       return await action(api);
     } on drive.DetailedApiRequestError catch (error) {
-      throw DriveException(_describe(error));
+      throw _driveError(_describe(error));
     } on GoogleAuthException {
       rethrow;
     } on Exception catch (error) {
-      throw DriveException('Falha ao falar com o Google Drive: $error');
+      throw _driveError('Falha ao falar com o Google Drive: {error}', {
+        'error': error,
+      });
     } finally {
       client.close();
     }
@@ -85,13 +93,18 @@ class GoogleDriveService {
 
   String _describe(drive.DetailedApiRequestError error) {
     return switch (error.status) {
-      401 => 'A sessão do Google expirou. Entre novamente.',
-      403 =>
-        'O Google Drive negou o acesso. '
-            'Verifique se a permissão do Drive foi concedida.',
-      404 => 'O arquivo não existe mais no Drive.',
-      429 => 'Muitas requisições ao Drive. Tente novamente em instantes.',
-      _ => 'Erro do Google Drive (${error.status}): ${error.message}',
+      401 => AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
+      403 => AppStrings.tr(
+        'O Google Drive negou o acesso. Verifique se a permissão do Drive foi concedida.',
+      ),
+      404 => AppStrings.tr('O arquivo não existe mais no Drive.'),
+      429 => AppStrings.tr(
+        'Muitas requisições ao Drive. Tente novamente em instantes.',
+      ),
+      _ => AppStrings.tr(
+        'Erro do Google Drive ({status}): {message}',
+        args: {'status': error.status, 'message': error.message},
+      ),
     };
   }
 
@@ -125,7 +138,7 @@ class GoogleDriveService {
       rootId = created.id;
     }
     if (rootId == null) {
-      throw const DriveException('Não foi possível criar a pasta no Drive.');
+      throw _driveError('Não foi possível criar a pasta no Drive.');
     }
     _rootFolderId = rootId;
 
@@ -155,9 +168,7 @@ class GoogleDriveService {
       snapshotsId = created.id;
     }
     if (snapshotsId == null) {
-      throw const DriveException(
-        'Não foi possível criar a pasta de backups no Drive.',
-      );
+      throw _driveError('Não foi possível criar a pasta de backups no Drive.');
     }
     _snapshotsFolderId = snapshotsId;
 
@@ -186,7 +197,7 @@ class GoogleDriveService {
       deltasId = created.id;
     }
     if (deltasId == null) {
-      throw const DriveException(
+      throw _driveError(
         'Não foi possível criar a pasta de sincronização no Drive.',
       );
     }
@@ -252,9 +263,9 @@ class GoogleDriveService {
       );
       final uploadedSize = int.tryParse(created.size ?? '') ?? bytes.length;
       if (uploadedSize != bytes.length) {
-        throw DriveException(
-          'O Google Drive recebeu $uploadedSize bytes, mas o backup tem '
-          '${bytes.length}. O arquivo foi mantido para diagnóstico.',
+        throw _driveError(
+          'O Google Drive recebeu {size} bytes, mas o backup tem {expected}. O arquivo foi mantido para diagnóstico.',
+          {'size': uploadedSize, 'expected': bytes.length},
         );
       }
       return DriveBackupFile(
@@ -285,9 +296,9 @@ class GoogleDriveService {
       );
       final uploadedSize = int.tryParse(created.size ?? '') ?? bytes.length;
       if (uploadedSize != bytes.length) {
-        throw DriveException(
-          'O Google Drive recebeu $uploadedSize bytes, mas o delta tem '
-          '${bytes.length}. O arquivo foi mantido para diagnóstico.',
+        throw _driveError(
+          'O Google Drive recebeu {size} bytes, mas o delta tem {expected}. O arquivo foi mantido para diagnóstico.',
+          {'size': uploadedSize, 'expected': bytes.length},
         );
       }
       return DriveBackupFile(
@@ -367,9 +378,9 @@ class GoogleDriveService {
       }
       final bytes = builder.toBytes();
       if (expectedSize != null && bytes.length != expectedSize) {
-        throw DriveException(
-          'O download ficou incompleto ($bytes.length de $expectedSize '
-          'bytes). Nada foi aplicado.',
+        throw _driveError(
+          'O download ficou incompleto ({received} de {expected} bytes). Nada foi aplicado.',
+          {'received': bytes.length, 'expected': expectedSize},
         );
       }
       return bytes;
@@ -390,9 +401,9 @@ class GoogleDriveService {
     try {
       SnapshotFile.parse(bytes);
     } on FormatException catch (error) {
-      throw DriveException(
-        'O upload foi bloqueado porque o conteúdo não é um backup '
-        'criptografado válido: ${error.message}',
+      throw _driveError(
+        'O upload foi bloqueado porque o conteúdo não é um backup criptografado válido: {error}',
+        {'error': error.message},
       );
     }
   }

@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import 'package:xml/xml.dart';
 
 import '../data/app_database.dart';
+import '../l10n/app_strings.dart';
 
 class EnexImportResult {
   const EnexImportResult({
@@ -38,13 +39,18 @@ class EnexImporter {
     try {
       document = XmlDocument.parse(xmlContent);
     } on XmlException catch (error) {
-      throw FormatException('Arquivo .enex inválido: $error');
+      throw FormatException(
+        AppStrings.tr(
+          'Arquivo .enex inválido: {error}',
+          args: {'error': error},
+        ),
+      );
     }
 
     final noteElements = document.findAllElements('note').toList();
     if (noteElements.isEmpty) {
-      throw const FormatException(
-        'Nenhuma nota encontrada neste arquivo .enex.',
+      throw FormatException(
+        AppStrings.tr('Nenhuma nota encontrada neste arquivo .enex.'),
       );
     }
 
@@ -91,7 +97,9 @@ class EnexImporter {
       final content = _htmlToDeltaJson(html);
       final noteId = await _database.createNote(
         notebookId: notebookId,
-        title: title == null || title.isEmpty ? 'Sem título' : title,
+        title: title == null || title.isEmpty
+            ? AppStrings.tr('Sem título')
+            : title,
         content: content,
         createdAt: createdAt,
         updatedAt: updatedAt,
@@ -180,7 +188,7 @@ class EnexImporter {
     html = html.replaceAll('</en-note>', '</div>');
     html = html.replaceAll(
       RegExp(r'<en-crypt[^>]*>.*?</en-crypt>', dotAll: true),
-      '<p>[Conteúdo criptografado do Evernote — não importado]</p>',
+      '<p>${AppStrings.tr('[Conteúdo criptografado do Evernote — não importado]')}</p>',
     );
     html = html.replaceAllMapped(
       RegExp(

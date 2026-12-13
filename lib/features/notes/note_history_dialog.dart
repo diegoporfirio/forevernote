@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
@@ -30,13 +31,14 @@ class _NoteHistoryDialog extends ConsumerWidget {
     final palette = context.palette;
     final versions = ref.watch(noteVersionsProvider(noteId)).value ?? const [];
     return AlertDialog(
-      title: const Text('Histórico de versões'),
+      title: Text(context.tr('Histórico de versões')),
       content: SizedBox(
         width: 520,
         child: versions.isEmpty
             ? Text(
-                'Ainda não há versões anteriores desta nota. Cada alteração '
-                'guarda a versão anterior automaticamente.',
+                context.tr(
+                  'Ainda não há versões anteriores desta nota. Cada alteração guarda a versão anterior automaticamente.',
+                ),
                 style: context.texts.bodyMedium?.copyWith(
                   color: palette.inkMuted,
                   height: 1.5,
@@ -55,7 +57,7 @@ class _NoteHistoryDialog extends ConsumerWidget {
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         version.title.trim().isEmpty
-                            ? 'Sem título'
+                            ? context.tr('Sem título')
                             : version.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -71,7 +73,7 @@ class _NoteHistoryDialog extends ConsumerWidget {
                       ),
                       trailing: TextButton(
                         onPressed: () => _restore(context, ref, version),
-                        child: const Text('Restaurar'),
+                        child: Text(context.tr('Restaurar')),
                       ),
                     );
                   },
@@ -81,7 +83,7 @@ class _NoteHistoryDialog extends ConsumerWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Fechar'),
+          child: Text(context.tr('Fechar')),
         ),
       ],
     );
@@ -94,10 +96,11 @@ class _NoteHistoryDialog extends ConsumerWidget {
   ) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Restaurar esta versão?',
-      message:
-          'A versão atual será guardada no histórico antes de ser substituída.',
-      confirmLabel: 'Restaurar',
+      title: context.tr('Restaurar esta versão?'),
+      message: context.tr(
+        'A versão atual será guardada no histórico antes de ser substituída.',
+      ),
+      confirmLabel: context.tr('Restaurar'),
     );
     if (!confirmed) {
       return;

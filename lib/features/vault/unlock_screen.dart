@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../security/recovery_key.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
@@ -31,7 +32,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
 
   Future<void> _unlockWithPassword() async {
     if (_passwordController.text.isEmpty) {
-      setState(() => _error = 'Digite sua senha.');
+      setState(() => _error = AppStrings.tr('Digite sua senha.'));
       return;
     }
     FocusScope.of(context).unfocus();
@@ -49,7 +50,12 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível desbloquear: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível desbloquear: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -71,7 +77,12 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Desbloqueio rápido indisponível: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Desbloqueio rápido indisponível: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -95,18 +106,18 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     final palette = context.palette;
     final vault = ref.watch(vaultControllerProvider);
     return VaultPageScaffold(
-      eyebrow: 'Cofre trancado',
-      title: 'Bem-vindo de volta',
-      description:
-          'Suas notas estão neste aparelho. Desbloqueie o cofre para abrir '
-          'a chave que protege os backups.',
+      eyebrow: context.tr('Cofre trancado'),
+      title: context.tr('Bem-vindo de volta'),
+      description: context.tr(
+        'Suas notas estão neste aparelho. Desbloqueie o cofre para abrir a chave que protege os backups.',
+      ),
       footer: Row(
         children: [
           Icon(Icons.lock_outline, size: 14, color: palette.inkMuted),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              'A senha nunca é enviada para a internet.',
+              context.tr('A senha nunca é enviada para a internet.'),
               style: context.texts.bodySmall?.copyWith(color: palette.inkMuted),
             ),
           ),
@@ -123,7 +134,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => _unlockWithPassword(),
               decoration: InputDecoration(
-                labelText: 'Senha do cofre',
+                labelText: context.tr('Senha do cofre'),
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
                   onPressed: () => setState(() => _obscure = !_obscure),
@@ -132,7 +143,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
                   ),
-                  tooltip: _obscure ? 'Mostrar senha' : 'Ocultar senha',
+                  tooltip: _obscure
+                      ? context.tr('Mostrar senha')
+                      : context.tr('Ocultar senha'),
                 ),
               ),
             ),
@@ -150,20 +163,26 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.lock_open_outlined, size: 19),
-              label: Text(_busy ? 'Desbloqueando…' : 'Desbloquear'),
+              label: Text(
+                _busy
+                    ? context.tr('Desbloqueando…')
+                    : context.tr('Desbloquear'),
+              ),
             ),
             if (vault.canQuickUnlock) ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _unlockWithBiometrics,
                 icon: const Icon(Icons.fingerprint, size: 20),
-                label: const Text('Desbloquear com biometria'),
+                label: Text(context.tr('Desbloquear com biometria')),
               ),
             ],
             const SizedBox(height: 14),
             TextButton(
               onPressed: _busy ? null : _openRecoveryDialog,
-              child: const Text('Esqueci a senha — usar chave de recuperação'),
+              child: Text(
+                context.tr('Esqueci a senha — usar chave de recuperação'),
+              ),
             ),
           ],
         ),
@@ -195,7 +214,9 @@ class _RecoveryUnlockDialogState extends ConsumerState<_RecoveryUnlockDialog> {
     final raw = RecoveryKey.normalize(_controller.text);
     if (!RecoveryKey.isValid(raw)) {
       setState(
-        () => _error = 'A chave parece incompleta. Confira os caracteres.',
+        () => _error = AppStrings.tr(
+          'A chave parece incompleta. Confira os caracteres.',
+        ),
       );
       return;
     }
@@ -216,7 +237,12 @@ class _RecoveryUnlockDialogState extends ConsumerState<_RecoveryUnlockDialog> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Falha ao usar a chave: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Falha ao usar a chave: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -228,7 +254,7 @@ class _RecoveryUnlockDialogState extends ConsumerState<_RecoveryUnlockDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Chave de recuperação'),
+      title: Text(context.tr('Chave de recuperação')),
       content: SizedBox(
         width: 460,
         child: Column(
@@ -236,8 +262,9 @@ class _RecoveryUnlockDialogState extends ConsumerState<_RecoveryUnlockDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Cole a chave que você guardou quando criou o cofre. '
-              'Hífens e espaços são ignorados.',
+              context.tr(
+                'Cole a chave que você guardou quando criou o cofre. Hífens e espaços são ignorados.',
+              ),
               style: context.texts.bodyMedium?.copyWith(
                 color: context.palette.inkMuted,
                 height: 1.5,
@@ -250,8 +277,8 @@ class _RecoveryUnlockDialogState extends ConsumerState<_RecoveryUnlockDialog> {
               maxLines: 3,
               minLines: 2,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-              decoration: const InputDecoration(
-                labelText: 'Chave de recuperação',
+              decoration: InputDecoration(
+                labelText: context.tr('Chave de recuperação'),
                 hintText: 'XXXX-XXXX-XXXX-…',
               ),
             ),
@@ -265,7 +292,7 @@ class _RecoveryUnlockDialogState extends ConsumerState<_RecoveryUnlockDialog> {
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancelar'),
+          child: Text(context.tr('Cancelar')),
         ),
         FilledButton(
           onPressed: _busy ? null : _submit,
@@ -275,7 +302,7 @@ class _RecoveryUnlockDialogState extends ConsumerState<_RecoveryUnlockDialog> {
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Desbloquear'),
+              : Text(context.tr('Desbloquear')),
         ),
       ],
     );

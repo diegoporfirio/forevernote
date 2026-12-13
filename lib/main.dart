@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'l10n/app_strings.dart';
 import 'data/database_bootstrap.dart';
 import 'providers.dart';
 
@@ -45,17 +46,18 @@ class _DatabaseErrorApp extends StatelessWidget {
               children: [
                 const Icon(Icons.lock_outline, size: 40),
                 const SizedBox(height: 16),
-                const Text(
-                  'Não foi possível abrir o cofre local.',
+                Text(
+                  AppStrings.tr('Não foi possível abrir o cofre local.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
                 SelectableText(error.toString(), textAlign: TextAlign.center),
                 const SizedBox(height: 16),
-                const Text(
-                  'Restabeleça um backup criptografado ou verifique o '
-                  'armazenamento seguro do aparelho.',
+                Text(
+                  AppStrings.tr(
+                    'Restabeleça um backup criptografado ou verifique o armazenamento seguro do aparelho.',
+                  ),
                   textAlign: TextAlign.center,
                 ),
               ],

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../widgets/dialogs.dart';
 
 /// Mostra a chave de recuperação uma única vez e exige confirmação.
@@ -13,7 +14,7 @@ Future<bool> showRecoveryKeyDialog(
   BuildContext context, {
   required String recoveryKey,
   bool canDismiss = false,
-  String title = 'Guarde sua chave de recuperação',
+  String? title,
 }) async {
   final result = await showDialog<bool>(
     context: context,
@@ -22,7 +23,7 @@ Future<bool> showRecoveryKeyDialog(
       return _RecoveryKeyDialog(
         recoveryKey: recoveryKey,
         canDismiss: canDismiss,
-        title: title,
+        title: title ?? context.tr('Guarde sua chave de recuperação'),
       );
     },
   );
@@ -50,28 +51,27 @@ class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.recoveryKey));
     if (mounted) {
-      showAppSnack(context, 'Chave copiada.');
+      showAppSnack(context, context.tr('Chave copiada.'));
     }
   }
 
   Future<void> _save() async {
-    final content =
-        '''
-ForeverNote — chave de recuperação
-==================================
-${widget.recoveryKey}
-
-Sem esta chave e sem a senha do cofre, os backups não podem ser recuperados.
-Guarde este arquivo em um lugar seguro, fora do Google Drive.
-''';
+    final content = AppStrings.tr(
+      'ForeverNote — chave de recuperação\n'
+      '==================================\n'
+      '{key}\n\n'
+      'Sem esta chave e sem a senha do cofre, os backups não podem ser recuperados.\n'
+      'Guarde este arquivo em um lugar seguro, fora do Google Drive.\n',
+      args: {'key': widget.recoveryKey},
+    );
     final location = await FileSaver.instance.saveAs(
-      name: 'forevernote-chave-recuperacao',
+      name: AppStrings.tr('forevernote-recovery-key'),
       bytes: utf8.encode(content),
       fileExtension: 'txt',
       mimeType: MimeType.text,
     );
     if (mounted && location != null) {
-      showAppSnack(context, 'Chave salva.');
+      showAppSnack(context, context.tr('Chave salva.'));
     }
   }
 
@@ -97,8 +97,9 @@ Guarde este arquivo em um lugar seguro, fora do Google Drive.
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Esta é a única forma de recuperar seus backups se você esquecer '
-                'a senha. O ForeverNote não guarda essa chave em lugar nenhum.',
+                context.tr(
+                  'Esta é a única forma de recuperar seus backups se você esquecer a senha. O ForeverNote não guarda essa chave em lugar nenhum.',
+                ),
                 style: context.texts.bodyMedium?.copyWith(
                   color: palette.inkMuted,
                   height: 1.5,
@@ -153,13 +154,13 @@ Guarde este arquivo em um lugar seguro, fora do Google Drive.
                   OutlinedButton.icon(
                     onPressed: _copy,
                     icon: const Icon(Icons.copy_all_outlined, size: 18),
-                    label: const Text('Copiar'),
+                    label: Text(context.tr('Copiar')),
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: _save,
                     icon: const Icon(Icons.download_outlined, size: 18),
-                    label: const Text('Salvar .txt'),
+                    label: Text(context.tr('Salvar .txt')),
                   ),
                 ],
               ),
@@ -173,7 +174,7 @@ Guarde este arquivo em um lugar seguro, fora do Google Drive.
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
                   title: Text(
-                    'Guardei a chave em um lugar seguro.',
+                    context.tr('Guardei a chave em um lugar seguro.'),
                     style: context.texts.bodyMedium,
                   ),
                 ),
@@ -186,11 +187,11 @@ Guarde este arquivo em um lugar seguro, fora do Google Drive.
         if (widget.canDismiss)
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Fechar'),
+            child: Text(context.tr('Fechar')),
           ),
         FilledButton(
           onPressed: _confirmed ? () => Navigator.of(context).pop(true) : null,
-          child: const Text('Continuar'),
+          child: Text(context.tr('Continuar')),
         ),
       ],
     );

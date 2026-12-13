@@ -44,7 +44,7 @@ void main() {
     expect(find.text('Google Drive'), findsOneWidget);
 
     await _pumpScreen(tester, const ImportScreen(), database: database);
-    expect(find.text('Importar notas'), findsOneWidget);
+    expect(find.text('Import notes'), findsOneWidget);
     expect(find.text('Evernote (.enex)'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('HTML (.html)'),
@@ -54,9 +54,9 @@ void main() {
     expect(find.text('HTML (.html)'), findsOneWidget);
 
     await _pumpScreen(tester, const SettingsScreen(), database: database);
-    expect(find.text('Configurações'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Bloquear automaticamente'), 300);
-    expect(find.text('Bloquear automaticamente'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Auto-lock'), 300);
+    expect(find.text('Auto-lock'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

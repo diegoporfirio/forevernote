@@ -6,6 +6,8 @@ import 'package:flutter_quill/quill_delta.dart' show Delta;
 import 'package:flutter_quill_to_pdf/flutter_quill_to_pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../l10n/app_strings.dart';
+
 class PdfService {
   const PdfService();
 
@@ -29,13 +31,10 @@ class PdfService {
   }
 
   /// Gera um PDF a partir do Delta de uma nota.
-  Future<Uint8List> exportDelta(
-    String deltaJson, {
-    String title = 'Nota',
-  }) async {
+  Future<Uint8List> exportDelta(String deltaJson, {String? title}) async {
     final decoded = jsonDecode(deltaJson);
     if (decoded is! List) {
-      throw const FormatException('Conteúdo da nota inválido.');
+      throw FormatException(AppStrings.tr('Conteúdo da nota inválido.'));
     }
     final converter = PDFConverter(
       pageFormat: PDFPageFormat.a4,
@@ -46,7 +45,7 @@ class PdfService {
     );
     final document = await converter.createDocument();
     if (document == null) {
-      throw StateError('Não foi possível gerar o PDF.');
+      throw StateError(AppStrings.tr('Não foi possível gerar o PDF.'));
     }
     return Uint8List.fromList(await document.save());
   }

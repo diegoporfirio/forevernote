@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
 import '../vault/recovery_key_dialog.dart';
@@ -38,7 +39,9 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
     }
     if (!_accepted) {
       setState(() {
-        _error = 'Confirme que entendeu como funciona a recuperação.';
+        _error = AppStrings.tr(
+          'Confirme que entendeu como funciona a recuperação.',
+        );
       });
       return;
     }
@@ -73,7 +76,12 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Não foi possível criar o cofre: $error');
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível criar o cofre: {error}',
+            args: {'error': error},
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -87,14 +95,15 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
     final palette = context.palette;
     final password = _passwordController.text;
     return VaultPageScaffold(
-      eyebrow: 'Novo cofre',
-      title: 'Proteja suas notas',
-      description:
-          'Crie a senha que desbloqueia este aparelho e embrulha a chave '
-          'mestra dos backups. Ela não é enviada para lugar nenhum.',
+      eyebrow: context.tr('Novo cofre'),
+      title: context.tr('Proteja suas notas'),
+      description: context.tr(
+        'Crie a senha que desbloqueia este aparelho e embrulha a chave mestra dos backups. Ela não é enviada para lugar nenhum.',
+      ),
       footer: Text(
-        'Sem a senha e sem a chave de recuperação, nem nós conseguimos abrir '
-        'seus backups. É o preço — e a garantia — da criptografia de ponta a ponta.',
+        context.tr(
+          'Sem a senha e sem a chave de recuperação, nem nós conseguimos abrir seus backups. É o preço — e a garantia — da criptografia de ponta a ponta.',
+        ),
         style: context.texts.bodySmall?.copyWith(
           color: palette.inkMuted,
           height: 1.5,
@@ -112,7 +121,7 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
               textInputAction: TextInputAction.next,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                labelText: 'Senha do cofre',
+                labelText: context.tr('Senha do cofre'),
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
                   onPressed: () => setState(() => _obscure = !_obscure),
@@ -121,13 +130,15 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
                   ),
-                  tooltip: _obscure ? 'Mostrar senha' : 'Ocultar senha',
+                  tooltip: _obscure
+                      ? context.tr('Mostrar senha')
+                      : context.tr('Ocultar senha'),
                 ),
               ),
               validator: (value) {
                 final text = value ?? '';
                 if (text.length < 8) {
-                  return 'Use pelo menos 8 caracteres.';
+                  return context.tr('Use pelo menos 8 caracteres.');
                 }
                 return null;
               },
@@ -140,13 +151,13 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
               obscureText: _obscure,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
-                labelText: 'Confirmar senha',
-                prefixIcon: Icon(Icons.lock_reset_outlined),
+              decoration: InputDecoration(
+                labelText: context.tr('Confirmar senha'),
+                prefixIcon: const Icon(Icons.lock_reset_outlined),
               ),
               validator: (value) {
                 if (value != _passwordController.text) {
-                  return 'As senhas não coincidem.';
+                  return context.tr('As senhas não coincidem.');
                 }
                 return null;
               },
@@ -165,7 +176,9 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(
-                  'Entendo que preciso guardar a chave de recuperação.',
+                  context.tr(
+                    'Entendo que preciso guardar a chave de recuperação.',
+                  ),
                   style: context.texts.bodySmall?.copyWith(height: 1.4),
                 ),
               ),
@@ -184,7 +197,11 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.shield_outlined, size: 19),
-              label: Text(_busy ? 'Criando cofre…' : 'Criar meu cofre'),
+              label: Text(
+                _busy
+                    ? context.tr('Criando cofre…')
+                    : context.tr('Criar meu cofre'),
+              ),
             ),
             const SizedBox(height: 6),
             TextButton.icon(
@@ -196,7 +213,7 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
                       ),
                     ),
               icon: const Icon(Icons.settings_backup_restore, size: 16),
-              label: const Text('Já tenho um backup'),
+              label: Text(context.tr('Já tenho um backup')),
             ),
           ],
         ),
@@ -236,7 +253,12 @@ class _PasswordStrength extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final score = _score;
-    final labels = ['Muito curta', 'Razoável', 'Boa', 'Forte'];
+    final labels = [
+      context.tr('Muito curta'),
+      context.tr('Razoável'),
+      context.tr('Boa'),
+      context.tr('Forte'),
+    ];
     final colors = [
       Theme.of(context).colorScheme.error,
       palette.accent,
@@ -260,7 +282,9 @@ class _PasswordStrength extends StatelessWidget {
         ],
         const SizedBox(width: 4),
         Text(
-          password.isEmpty ? 'Mínimo de 8 caracteres' : labels[score],
+          password.isEmpty
+              ? context.tr('Mínimo de 8 caracteres')
+              : labels[score],
           style: context.texts.bodySmall?.copyWith(
             fontSize: 11,
             color: password.isEmpty ? palette.inkMuted : colors[score],

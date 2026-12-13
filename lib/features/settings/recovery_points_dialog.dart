@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../services/backup/recovery_point_service.dart';
@@ -26,14 +27,14 @@ class _RecoveryPointsDialog extends ConsumerWidget {
     final palette = context.palette;
     final points = ref.watch(recoveryPointsProvider).value ?? const [];
     return AlertDialog(
-      title: const Text('Pontos de recuperação'),
+      title: Text(context.tr('Pontos de recuperação')),
       content: SizedBox(
         width: 540,
         child: points.isEmpty
             ? Text(
-                'Ainda não há pontos de recuperação. Eles são criados '
-                'automaticamente antes de sincronizações e restaurações que '
-                'podem alterar muitas notas.',
+                context.tr(
+                  'Ainda não há pontos de recuperação. Eles são criados automaticamente antes de sincronizações e restaurações que podem alterar muitas notas.',
+                ),
                 style: context.texts.bodyMedium?.copyWith(
                   color: palette.inkMuted,
                   height: 1.5,
@@ -53,8 +54,7 @@ class _RecoveryPointsDialog extends ConsumerWidget {
                       title: Text(point.reason),
                       subtitle: Text(
                         '${formatFullDate(point.createdAt)} • '
-                        '${point.noteCount} nota(s), '
-                        '${point.attachmentCount} anexo(s)',
+                        '${context.tr('{notes} nota(s), {attachments} anexo(s)', args: {'notes': point.noteCount, 'attachments': point.attachmentCount})}',
                         style: context.texts.bodySmall?.copyWith(
                           color: palette.inkMuted,
                         ),
@@ -64,10 +64,10 @@ class _RecoveryPointsDialog extends ConsumerWidget {
                         children: [
                           TextButton(
                             onPressed: () => _restore(context, ref, point),
-                            child: const Text('Restaurar'),
+                            child: Text(context.tr('Restaurar')),
                           ),
                           IconButton(
-                            tooltip: 'Apagar ponto',
+                            tooltip: context.tr('Apagar ponto'),
                             icon: const Icon(Icons.delete_outline, size: 20),
                             onPressed: () => ref
                                 .read(databaseProvider)
@@ -83,7 +83,7 @@ class _RecoveryPointsDialog extends ConsumerWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Fechar'),
+          child: Text(context.tr('Fechar')),
         ),
       ],
     );
@@ -98,11 +98,11 @@ class _RecoveryPointsDialog extends ConsumerWidget {
     final navigator = Navigator.of(context);
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Restaurar este ponto?',
-      message:
-          'O estado atual será guardado em um novo ponto de recuperação antes '
-          'da restauração.',
-      confirmLabel: 'Restaurar',
+      title: context.tr('Restaurar este ponto?'),
+      message: context.tr(
+        'O estado atual será guardado em um novo ponto de recuperação antes da restauração.',
+      ),
+      confirmLabel: context.tr('Restaurar'),
     );
     if (!confirmed) {
       return;
@@ -111,11 +111,25 @@ class _RecoveryPointsDialog extends ConsumerWidget {
       await RecoveryPointService(ref.read(databaseProvider)).restore(point);
       navigator.pop();
       messenger?.showSnackBar(
-        SnackBar(content: Text('Ponto restaurado: ${point.reason}.')),
+        SnackBar(
+          content: Text(
+            AppStrings.tr(
+              'Ponto restaurado: {reason}.',
+              args: {'reason': point.reason},
+            ),
+          ),
+        ),
       );
     } catch (error) {
       messenger?.showSnackBar(
-        SnackBar(content: Text('Não foi possível restaurar: $error')),
+        SnackBar(
+          content: Text(
+            AppStrings.tr(
+              'Não foi possível restaurar: {error}',
+              args: {'error': error},
+            ),
+          ),
+        ),
       );
     }
   }

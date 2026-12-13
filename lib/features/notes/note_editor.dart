@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../services/service_providers.dart';
@@ -51,7 +52,10 @@ class NoteEditorPage extends StatelessWidget {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
         ),
-        title: Text('Nota', style: Theme.of(context).textTheme.titleMedium),
+        title: Text(
+          context.tr('Nota'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
       ),
       body: NoteEditor(noteId: noteId, isPage: true),
     );
@@ -63,11 +67,12 @@ class EmptyEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const EmptyState(
+    return EmptyState(
       icon: Icons.article_outlined,
-      title: 'Selecione uma nota',
-      message:
-          'Escolha uma nota ao lado ou crie uma nova para começar a escrever.',
+      title: context.tr('Selecione uma nota'),
+      message: context.tr(
+        'Escolha uma nota ao lado ou crie uma nova para começar a escrever.',
+      ),
     );
   }
 }
@@ -239,13 +244,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       _lastSavedTitle = title;
       _savedAt = DateTime.now();
     } catch (error) {
-      _saveError = 'Não foi possível salvar.';
+      _saveError = AppStrings.tr('Não foi possível salvar.');
     }
   }
 
   Future<void> _insertImage() async {
-    const typeGroup = XTypeGroup(
-      label: 'Imagens',
+    final typeGroup = XTypeGroup(
+      label: AppStrings.tr('Imagens'),
       extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif'],
       mimeTypes: [
         'image/jpeg',
@@ -256,7 +261,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         'image/heif',
       ],
     );
-    final file = await openFile(acceptedTypeGroups: const [typeGroup]);
+    final file = await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null || !mounted) {
       return;
     }
@@ -291,8 +296,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   Future<void> _attachFile() async {
-    const typeGroup = XTypeGroup(label: 'Anexos');
-    final file = await openFile(acceptedTypeGroups: const [typeGroup]);
+    final typeGroup = XTypeGroup(label: AppStrings.tr('Anexos'));
+    final file = await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null || !mounted) {
       return;
     }
@@ -325,10 +330,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         .read(htmlServiceProvider)
         .exportDelta(
           jsonEncode(controller.document.toDelta().toJson()),
-          title: title.isEmpty ? 'Nota' : title,
+          title: title.isEmpty ? context.tr('Nota') : title,
         );
     await _shareBytes(
-      name: '${_safeFileName(title.isEmpty ? 'nota' : title)}.html',
+      name: '${_safeFileName(title.isEmpty ? context.tr('nota') : title)}.html',
       bytes: utf8.encode(html),
       mimeType: 'text/html',
       title: title,
@@ -347,10 +352,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           .read(pdfServiceProvider)
           .exportDelta(
             jsonEncode(controller.document.toDelta().toJson()),
-            title: title.isEmpty ? 'Nota' : title,
+            title: title.isEmpty ? AppStrings.tr('Nota') : title,
           );
       await _shareBytes(
-        name: '${_safeFileName(title.isEmpty ? 'nota' : title)}.pdf',
+        name:
+            '${_safeFileName(title.isEmpty ? AppStrings.tr('nota') : title)}.pdf',
         bytes: bytes,
         mimeType: 'application/pdf',
         title: title,
@@ -359,7 +365,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       if (mounted) {
         showAppSnack(
           context,
-          'Não foi possível compartilhar o PDF: $error',
+          context.tr(
+            'Não foi possível compartilhar o PDF: {error}',
+            args: {'error': error},
+          ),
           error: true,
         );
       }
@@ -391,7 +400,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       if (mounted) {
         showAppSnack(
           context,
-          'Não foi possível compartilhar: $error',
+          context.tr(
+            'Não foi possível compartilhar: {error}',
+            args: {'error': error},
+          ),
           error: true,
         );
       }
@@ -414,7 +426,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       if (mounted) {
         showAppSnack(
           context,
-          'Não foi possível compartilhar: $error',
+          context.tr(
+            'Não foi possível compartilhar: {error}',
+            args: {'error': error},
+          ),
           error: true,
         );
       }
@@ -446,10 +461,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     final title = _titleController.text.trim();
     final name = await showTextPromptDialog(
       context,
-      title: 'Salvar como modelo',
-      label: 'Nome do modelo',
-      initialValue: title.isEmpty ? 'Meu modelo' : title,
-      confirmLabel: 'Salvar modelo',
+      title: context.tr('Salvar como modelo'),
+      label: context.tr('Nome do modelo'),
+      initialValue: title.isEmpty ? context.tr('Meu modelo') : title,
+      confirmLabel: context.tr('Salvar modelo'),
     );
     if (name == null || !mounted) {
       return;
@@ -462,7 +477,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           content: jsonEncode(controller.document.toDelta().toJson()),
         );
     if (mounted) {
-      showAppSnack(context, 'Modelo "$name" salvo.');
+      showAppSnack(
+        context,
+        context.tr('Modelo "{name}" salvo.', args: {'name': name}),
+      );
     }
   }
 
@@ -477,8 +495,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     try {
       final bytes = await ref
           .read(pdfServiceProvider)
-          .exportDelta(delta, title: title.isEmpty ? 'Nota' : title);
-      final name = _safeFileName(title.isEmpty ? 'nota' : title);
+          .exportDelta(
+            delta,
+            title: title.isEmpty ? AppStrings.tr('Nota') : title,
+          );
+      final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
       await FileSaver.instance.saveAs(
         name: name,
         bytes: bytes,
@@ -486,13 +507,16 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         mimeType: MimeType.pdf,
       );
       if (mounted) {
-        showAppSnack(context, 'Nota exportada em PDF.');
+        showAppSnack(context, context.tr('Nota exportada em PDF.'));
       }
     } catch (error) {
       if (mounted) {
         showAppSnack(
           context,
-          'Não foi possível gerar o PDF: $error',
+          context.tr(
+            'Não foi possível gerar o PDF: {error}',
+            args: {'error': error},
+          ),
           error: true,
         );
       }
@@ -512,8 +536,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     final title = _titleController.text.trim();
     final html = ref
         .read(htmlServiceProvider)
-        .exportDelta(delta, title: title.isEmpty ? 'Nota' : title);
-    final name = _safeFileName(title.isEmpty ? 'nota' : title);
+        .exportDelta(delta, title: title.isEmpty ? context.tr('Nota') : title);
+    final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
     await FileSaver.instance.saveAs(
       name: name,
       bytes: utf8.encode(html),
@@ -522,7 +546,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       customMimeType: 'text/html',
     );
     if (mounted) {
-      showAppSnack(context, 'Nota exportada em HTML.');
+      showAppSnack(context, context.tr('Nota exportada em HTML.'));
     }
   }
 
@@ -534,7 +558,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     final delta = jsonEncode(controller.document.toDelta().toJson());
     final markdown = ref.read(markdownServiceProvider).exportDelta(delta);
     final title = _titleController.text.trim();
-    final name = _safeFileName(title.isEmpty ? 'nota' : title);
+    final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
     await FileSaver.instance.saveAs(
       name: name,
       bytes: utf8.encode(markdown),
@@ -542,7 +566,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       mimeType: MimeType.text,
     );
     if (mounted) {
-      showAppSnack(context, 'Nota exportada em Markdown.');
+      showAppSnack(context, context.tr('Nota exportada em Markdown.'));
     }
   }
 
@@ -616,10 +640,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       if (noteAsync.isLoading) {
         return const Center(child: CircularProgressIndicator());
       }
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.article_outlined,
-        title: 'Nota não encontrada',
-        message: 'Ela pode ter sido excluída em outro lugar.',
+        title: context.tr('Nota não encontrada'),
+        message: context.tr('Ela pode ter sido excluída em outro lugar.'),
       );
     }
 
@@ -687,7 +711,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Esta nota está na lixeira.',
+                      context.tr('Esta nota está na lixeira.'),
                       style: context.texts.bodySmall?.copyWith(
                         color: palette.inkMuted,
                       ),
@@ -695,14 +719,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   ),
                   TextButton(
                     onPressed: () => _restore(note),
-                    child: const Text('Restaurar'),
+                    child: Text(context.tr('Restaurar')),
                   ),
                   TextButton(
                     onPressed: () => _deleteNote(note),
                     style: TextButton.styleFrom(
                       foregroundColor: Theme.of(context).colorScheme.error,
                     ),
-                    child: const Text('Excluir'),
+                    child: Text(context.tr('Excluir')),
                   ),
                 ],
               ),
@@ -761,9 +785,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               onDelete: (attachment) async {
                 final confirmed = await showConfirmDialog(
                   context,
-                  title: 'Remover anexo?',
-                  message: 'O anexo será removido desta nota.',
-                  confirmLabel: 'Remover',
+                  title: context.tr('Remover anexo?'),
+                  message: context.tr('O anexo será removido desta nota.'),
+                  confirmLabel: context.tr('Remover'),
                   destructive: true,
                 );
                 if (confirmed) {
@@ -839,10 +863,10 @@ class _EditorHeader extends StatelessWidget {
         runSpacing: 6,
         children: [
           PopupMenuButton<int>(
-            tooltip: 'Mover para caderno',
+            tooltip: context.tr('Mover para caderno'),
             onSelected: (value) => onMove(value == -1 ? null : value),
             itemBuilder: (context) => [
-              const PopupMenuItem(value: -1, child: Text('Sem caderno')),
+              PopupMenuItem(value: -1, child: Text(context.tr('Sem caderno'))),
               for (final item in notebooks)
                 PopupMenuItem(value: item.id, child: Text(item.name)),
             ],
@@ -866,7 +890,7 @@ class _EditorHeader extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    notebook?.name ?? 'Sem caderno',
+                    notebook?.name ?? context.tr('Sem caderno'),
                     style: context.texts.bodySmall?.copyWith(fontSize: 11.5),
                   ),
                   const SizedBox(width: 2),
@@ -919,7 +943,9 @@ class _EditorHeader extends StatelessWidget {
           _SaveIndicator(saving: saving, error: saveError, savedAt: savedAt),
           const SizedBox(width: 4),
           IconButton(
-            tooltip: note.isPinned ? 'Desafixar' : 'Fixar',
+            tooltip: note.isPinned
+                ? context.tr('Desafixar')
+                : context.tr('Fixar'),
             onPressed: onTogglePin,
             icon: Icon(
               note.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
@@ -930,7 +956,7 @@ class _EditorHeader extends StatelessWidget {
             ),
           ),
           PopupMenuButton<String>(
-            tooltip: 'Mais ações',
+            tooltip: context.tr('Mais ações'),
             iconSize: 18,
             onSelected: (value) {
               switch (value) {
@@ -959,53 +985,53 @@ class _EditorHeader extends StatelessWidget {
               }
             },
             itemBuilder: (context) => [
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'share',
-                child: Text('Compartilhar nota'),
+                child: Text(context.tr('Compartilhar nota')),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'share-html',
-                child: Text('Compartilhar como HTML'),
+                child: Text(context.tr('Compartilhar como HTML')),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'share-pdf',
-                child: Text('Compartilhar como PDF'),
+                child: Text(context.tr('Compartilhar como PDF')),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'export',
-                child: Text('Exportar como Markdown'),
+                child: Text(context.tr('Exportar como Markdown')),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'export-html',
-                child: Text('Exportar como HTML'),
+                child: Text(context.tr('Exportar como HTML')),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'export-pdf',
-                child: Text('Exportar como PDF'),
+                child: Text(context.tr('Exportar como PDF')),
               ),
               if (!note.isTrashed)
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'save-template',
-                  child: Text('Salvar como modelo'),
+                  child: Text(context.tr('Salvar como modelo')),
                 ),
               if (!note.isTrashed)
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'history',
-                  child: Text('Histórico de versões'),
+                  child: Text(context.tr('Histórico de versões')),
                 ),
               if (note.isTrashed) ...[
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'restore',
-                  child: Text('Restaurar da lixeira'),
+                  child: Text(context.tr('Restaurar da lixeira')),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'delete',
-                  child: Text('Excluir para sempre'),
+                  child: Text(context.tr('Excluir para sempre')),
                 ),
               ] else
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'trash',
-                  child: Text('Mover para lixeira'),
+                  child: Text(context.tr('Mover para lixeira')),
                 ),
             ],
           ),
@@ -1060,7 +1086,7 @@ class _SaveIndicator extends StatelessWidget {
           ),
           const SizedBox(width: 5),
           Text(
-            'Salvando',
+            context.tr('Salvando'),
             style: context.texts.bodySmall?.copyWith(
               fontSize: 10.5,
               color: palette.inkMuted,
@@ -1078,7 +1104,7 @@ class _SaveIndicator extends StatelessWidget {
         Icon(Icons.cloud_done_outlined, size: 13, color: palette.inkMuted),
         const SizedBox(width: 4),
         Text(
-          'Salvo',
+          context.tr('Salvo'),
           style: context.texts.bodySmall?.copyWith(
             fontSize: 10.5,
             color: palette.inkMuted,
@@ -1122,7 +1148,7 @@ class _EditorTitle extends StatelessWidget {
             ),
             maxLines: null,
             decoration: InputDecoration(
-              hintText: 'Sem título',
+              hintText: context.tr('Sem título'),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
@@ -1202,12 +1228,12 @@ class _EditorToolbar extends StatelessWidget {
                 showLineHeightButton: false,
                 customButtons: [
                   QuillToolbarCustomButtonOptions(
-                    tooltip: 'Inserir imagem',
+                    tooltip: context.tr('Inserir imagem'),
                     icon: const Icon(Icons.image_outlined, size: 17),
                     onPressed: onInsertImage,
                   ),
                   QuillToolbarCustomButtonOptions(
-                    tooltip: 'Anexar arquivo',
+                    tooltip: context.tr('Anexar arquivo'),
                     icon: const Icon(Icons.attach_file, size: 17),
                     onPressed: onAttach,
                   ),
@@ -1294,7 +1320,7 @@ class _AttachmentsBar extends StatelessWidget {
                   ),
                   const SizedBox(width: 2),
                   PopupMenuButton<String>(
-                    tooltip: 'Ações do anexo',
+                    tooltip: context.tr('Ações do anexo'),
                     padding: EdgeInsets.zero,
                     iconSize: 14,
                     icon: Icon(Icons.more_horiz, color: palette.inkMuted),
@@ -1305,9 +1331,15 @@ class _AttachmentsBar extends StatelessWidget {
                         onDelete(attachment);
                       }
                     },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'save', child: Text('Salvar como…')),
-                      PopupMenuItem(value: 'delete', child: Text('Remover')),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'save',
+                        child: Text(context.tr('Salvar como…')),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(context.tr('Remover')),
+                      ),
                     ],
                   ),
                 ],

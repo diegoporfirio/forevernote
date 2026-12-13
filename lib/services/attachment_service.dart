@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/delta_utils.dart';
 import '../data/app_database.dart';
+import '../l10n/app_strings.dart';
 
 class AttachmentException implements Exception {
   const AttachmentException(this.message);
@@ -36,8 +37,10 @@ class AttachmentService {
   }) async {
     final bytes = await file.readAsBytes();
     if (bytes.length > maxAttachmentBytes) {
-      throw const AttachmentException(
-        'Este arquivo é muito grande. O limite por anexo é 80 MB.',
+      throw AttachmentException(
+        AppStrings.tr(
+          'Este arquivo é muito grande. O limite por anexo é 80 MB.',
+        ),
       );
     }
     final name = file.name.isEmpty ? 'anexo' : file.name;
@@ -116,14 +119,14 @@ class AttachmentService {
   Future<String> imageDataUri(XFile file) async {
     final bytes = await file.readAsBytes();
     if (bytes.length > maxInlineImageBytes) {
-      throw const AttachmentException(
-        'Imagem muito grande. Use até 12 MB por imagem.',
+      throw AttachmentException(
+        AppStrings.tr('Imagem muito grande. Use até 12 MB por imagem.'),
       );
     }
     final originalMime = file.mimeType ?? _mimeFromName(file.name);
     if (!originalMime.startsWith('image/')) {
-      throw const AttachmentException(
-        'O arquivo selecionado não é uma imagem.',
+      throw AttachmentException(
+        AppStrings.tr('O arquivo selecionado não é uma imagem.'),
       );
     }
 

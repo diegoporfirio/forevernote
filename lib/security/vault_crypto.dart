@@ -3,6 +3,9 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+
+import '../l10n/app_strings.dart';
+
 import 'package:uuid/uuid.dart';
 
 import 'recovery_key.dart';
@@ -15,6 +18,9 @@ import 'vault_models.dart';
 /// - MK embrulhada por uma chave derivada da senha (Argon2id) e por uma chave
 ///   derivada da chave de recuperação;
 /// - backups são selados com AES-256-GCM usando a MK.
+VaultUnlockException _cryptoError(String message) =>
+    VaultUnlockException(AppStrings.tr(message));
+
 class VaultCrypto {
   VaultCrypto({
     this.memoryKib = KdfParams.defaultMemoryKib,
@@ -96,7 +102,7 @@ class VaultCrypto {
       metadata.passwordKey,
       kek,
       '$_passwordAadPrefix:${metadata.vaultId}',
-      wrongSecretMessage: 'Senha incorreta.',
+      wrongSecretMessage: AppStrings.tr('Senha incorreta.'),
     );
   }
 
@@ -106,7 +112,7 @@ class VaultCrypto {
   ) async {
     final raw = RecoveryKey.decode(recoveryKey);
     if (raw.length != RecoveryKey.byteLength) {
-      throw const VaultUnlockException(
+      throw _cryptoError(
         'A chave de recuperação parece incompleta. Confira os caracteres.',
       );
     }
@@ -115,7 +121,7 @@ class VaultCrypto {
       metadata.recoveryKey,
       kek,
       '$_recoveryAadPrefix:${metadata.vaultId}',
-      wrongSecretMessage: 'Chave de recuperação incorreta.',
+      wrongSecretMessage: AppStrings.tr('Chave de recuperação incorreta.'),
     );
   }
 
@@ -182,7 +188,7 @@ class VaultCrypto {
     required List<int> aad,
   }) async {
     if (sealedBytes.length < 12 + 16) {
-      throw const VaultUnlockException('Arquivo criptografado inválido.');
+      throw _cryptoError('Arquivo criptografado inválido.');
     }
     final nonce = sealedBytes.sublist(0, 12);
     final macStart = sealedBytes.length - 16;
@@ -197,7 +203,7 @@ class VaultCrypto {
       );
       return Uint8List.fromList(clear);
     } on SecretBoxAuthenticationError {
-      throw const VaultUnlockException(
+      throw _cryptoError(
         'Não foi possível descriptografar: senha ou arquivo inválido.',
       );
     }

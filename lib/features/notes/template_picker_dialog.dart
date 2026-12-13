@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
@@ -25,13 +26,14 @@ class _TemplatePickerDialog extends ConsumerWidget {
     final palette = context.palette;
     final templates = ref.watch(templatesProvider).value ?? const [];
     return AlertDialog(
-      title: const Text('Novo a partir de modelo'),
+      title: Text(context.tr('Novo a partir de modelo')),
       content: SizedBox(
         width: 480,
         child: templates.isEmpty
             ? Text(
-                'Nenhum modelo disponível. Salve uma nota como modelo pelo '
-                'menu da nota.',
+                context.tr(
+                  'Nenhum modelo disponível. Salve uma nota como modelo pelo menu da nota.',
+                ),
                 style: context.texts.bodyMedium?.copyWith(
                   color: palette.inkMuted,
                 ),
@@ -73,7 +75,7 @@ class _TemplatePickerDialog extends ConsumerWidget {
                         ),
                       ),
                       trailing: IconButton(
-                        tooltip: 'Excluir modelo',
+                        tooltip: context.tr('Excluir modelo'),
                         icon: const Icon(Icons.delete_outline, size: 18),
                         onPressed: () => _delete(context, ref, template),
                       ),
@@ -86,7 +88,7 @@ class _TemplatePickerDialog extends ConsumerWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
+          child: Text(context.tr('Cancelar')),
         ),
       ],
     );
@@ -99,9 +101,12 @@ class _TemplatePickerDialog extends ConsumerWidget {
   ) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Excluir modelo?',
-      message: '"${template.name}" será removido.',
-      confirmLabel: 'Excluir',
+      title: context.tr('Excluir modelo?'),
+      message: context.tr(
+        '"{name}" será removido.',
+        args: {'name': template.name},
+      ),
+      confirmLabel: context.tr('Excluir'),
       destructive: true,
     );
     if (confirmed) {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/formatting.dart';
+import 'l10n/app_strings.dart';
 import 'data/app_database.dart';
 import 'security/vault_controller.dart';
 import 'security/vault_crypto.dart';
@@ -79,6 +80,34 @@ class ThemeModeController extends Notifier<ThemeMode> {
 final themeModeProvider = NotifierProvider<ThemeModeController, ThemeMode>(
   ThemeModeController.new,
 );
+
+// -----------------------------------------------------------------------------
+// Language
+// -----------------------------------------------------------------------------
+
+enum AppLocaleMode { system, en, pt }
+
+class LocaleModeController extends AsyncNotifier<AppLocaleMode> {
+  @override
+  Future<AppLocaleMode> build() async {
+    final raw = await ref.read(databaseProvider).getSetting('localeMode');
+    return switch (raw) {
+      'en' => AppLocaleMode.en,
+      'pt' => AppLocaleMode.pt,
+      _ => AppLocaleMode.system,
+    };
+  }
+
+  Future<void> setMode(AppLocaleMode mode) async {
+    state = AsyncData(mode);
+    await ref.read(databaseProvider).setSetting('localeMode', mode.name);
+  }
+}
+
+final localeModeProvider =
+    AsyncNotifierProvider<LocaleModeController, AppLocaleMode>(
+      LocaleModeController.new,
+    );
 
 // -----------------------------------------------------------------------------
 // Bloqueio automático
@@ -337,7 +366,7 @@ class BackupController extends Notifier<BackupState> {
         connected: saved,
         accountEmail: _drive.accountEmail,
         backups: backups,
-        message: 'Conta Google conectada.',
+        message: AppStrings.tr('Conta Google conectada.'),
       );
     });
   }
@@ -349,7 +378,7 @@ class BackupController extends Notifier<BackupState> {
       accountEmail: null,
       backups: const [],
       clearAccount: true,
-      message: 'Conta desconectada.',
+      message: AppStrings.tr('Conta desconectada.'),
     );
   }
 
@@ -361,7 +390,9 @@ class BackupController extends Notifier<BackupState> {
       final backups = await _drive.listSnapshots();
       state = state.copyWith(backups: backups, connected: true);
       if (!silent) {
-        state = state.copyWith(message: 'Lista de backups atualizada.');
+        state = state.copyWith(
+          message: AppStrings.tr('Lista de backups atualizada.'),
+        );
       }
     });
   }
@@ -383,9 +414,10 @@ class BackupController extends Notifier<BackupState> {
         connected: true,
         accountEmail: _drive.accountEmail,
         lastBackupAt: now,
-        message:
-            'Backup enviado: ${document.noteCount} nota(s), '
-            '${formatBytes(file.size)}.',
+        message: AppStrings.tr(
+          'Backup enviado: {notes} nota(s), {size}.',
+          args: {'notes': document.noteCount, 'size': formatBytes(file.size)},
+        ),
       );
     });
   }
@@ -495,18 +527,32 @@ class BackupController extends Notifier<BackupState> {
       await _writeAppliedDeltas(applied);
       final list = await _pruneBackups();
       final summary = mergeResult.totalChanges == 0
-          ? 'Sincronização concluída. ${deltaDocument?.noteCount ?? 0} nota(s) '
-                'alterada(s) neste aparelho.'
-          : 'Sincronização: +${mergeResult.notesAdded} nota(s), '
-                '${mergeResult.notesUpdated} atualizada(s), '
-                '${mergeResult.notesDeleted} removida(s), '
-                '${mergeResult.conflicts} conflito(s).';
+          ? AppStrings.tr(
+              'Sincronização concluída. {count} nota(s) alterada(s) neste aparelho.',
+              args: {'count': deltaDocument?.noteCount ?? 0},
+            )
+          : AppStrings.tr(
+              'Sincronização: +{added} nota(s), {updated} atualizada(s), {deleted} removida(s), {conflicts} conflito(s).',
+              args: {
+                'added': mergeResult.notesAdded,
+                'updated': mergeResult.notesUpdated,
+                'deleted': mergeResult.notesDeleted,
+                'conflicts': mergeResult.conflicts,
+              },
+            );
       final parts = <String>[
         summary,
-        if (appliedDeltas > 0) '$appliedDeltas delta(s) remoto(s) aplicado(s)',
-        if (uploadedDelta != null) 'delta local enviado',
+        if (appliedDeltas > 0)
+          AppStrings.tr(
+            '{count} delta(s) remoto(s) aplicado(s)',
+            args: {'count': appliedDeltas},
+          ),
+        if (uploadedDelta != null) AppStrings.tr('delta local enviado'),
         if (uploadedBackup != null)
-          'backup completo atualizado (${formatBytes(uploadedBackup.size)})',
+          AppStrings.tr(
+            'backup completo atualizado ({size})',
+            args: {'size': formatBytes(uploadedBackup.size)},
+          ),
       ];
       state = state.copyWith(
         backups: list,
@@ -570,7 +616,10 @@ class BackupController extends Notifier<BackupState> {
     await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
     state = state.copyWith(
       lastBackupAt: now,
-      message: 'Backup criptografado salvo (${formatBytes(bytes)}).',
+      message: AppStrings.tr(
+        'Backup criptografado salvo ({size}).',
+        args: {'size': formatBytes(bytes)},
+      ),
     );
   }
 
@@ -591,7 +640,7 @@ class BackupController extends Notifier<BackupState> {
       final backups = await _drive.listSnapshots();
       state = state.copyWith(
         backups: backups,
-        message: 'Backup apagado do Drive.',
+        message: AppStrings.tr('Backup apagado do Drive.'),
       );
     });
   }
@@ -642,9 +691,13 @@ class BackupController extends Notifier<BackupState> {
 
       state = state.copyWith(
         busy: false,
-        message:
-            'Backup restaurado: ${document.noteCount} nota(s), '
-            '${document.attachmentCount} anexo(s).',
+        message: AppStrings.tr(
+          'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
+          args: {
+            'notes': document.noteCount,
+            'attachments': document.attachmentCount,
+          },
+        ),
       );
       return RestoreOutcome(
         document: document,
@@ -697,13 +750,16 @@ class BackupController extends Notifier<BackupState> {
 
   String _describe(Object error) {
     return switch (error) {
-      GoogleAuthException(:final message) => message,
-      DriveException(:final message) => message,
-      VaultUnlockException(:final message) => message,
-      RestoreNeedsCredentials(:final message) => message,
-      SnapshotMergeException(:final message) => message,
-      FormatException(:final message) => message,
-      _ => 'Não foi possível concluir a operação: $error',
+      GoogleAuthException(:final message) => AppStrings.tr(message),
+      DriveException(:final message) => AppStrings.tr(message),
+      VaultUnlockException(:final message) => AppStrings.tr(message),
+      RestoreNeedsCredentials(:final message) => AppStrings.tr(message),
+      SnapshotMergeException(:final message) => AppStrings.tr(message),
+      FormatException(:final message) => AppStrings.tr(message),
+      _ => AppStrings.tr(
+        'Não foi possível concluir a operação: {error}',
+        args: {'error': error},
+      ),
     };
   }
 }

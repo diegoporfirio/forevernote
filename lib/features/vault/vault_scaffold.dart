@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_config.dart';
 import '../../core/app_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../widgets/app_logo.dart';
 
 class VaultPageScaffold extends StatelessWidget {
@@ -144,7 +145,7 @@ class _BrandSide extends StatelessWidget {
           const AppLogo(markSize: 44, fontSize: 26, showTagline: true),
           const Spacer(),
           Text(
-            'Um lugar tranquilo\npara tudo o que importa.',
+            context.tr('Um lugar tranquilo\npara tudo o que importa.'),
             style: context.texts.displaySmall?.copyWith(
               fontFamily: 'Lora',
               fontSize: 44,
@@ -154,34 +155,37 @@ class _BrandSide extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           Text(
-            'Notas ricas, organização simples e backups criptografados no '
-            'Google Drive. Sua senha nunca sai do aparelho.',
+            context.tr(
+              'Notas ricas, organização simples e backups criptografados no Google Drive. Sua senha nunca sai do aparelho.',
+            ),
             style: context.texts.bodyLarge?.copyWith(
               color: palette.inkMuted,
               height: 1.65,
             ),
           ),
           const SizedBox(height: 36),
-          const _Feature(
+          _Feature(
             icon: Icons.lock_outline,
-            title: 'Criptografia de ponta a ponta',
-            message: 'AES-256-GCM e chave derivada da sua senha.',
+            title: context.tr('Criptografia de ponta a ponta'),
+            message: context.tr('AES-256-GCM e chave derivada da sua senha.'),
           ),
           const SizedBox(height: 20),
-          const _Feature(
+          _Feature(
             icon: Icons.devices_outlined,
-            title: 'Local-first, em todos os aparelhos',
-            message: 'Android, iOS, web, macOS e Windows.',
+            title: context.tr('Local-first, em todos os aparelhos'),
+            message: context.tr('Android, iOS, web, macOS e Windows.'),
           ),
           const SizedBox(height: 20),
-          const _Feature(
+          _Feature(
             icon: Icons.cloud_outlined,
-            title: 'Backup no seu Google Drive',
-            message: 'Sem servidor nosso. Você é dono dos seus dados.',
+            title: context.tr('Backup no seu Google Drive'),
+            message: context.tr(
+              'Sem servidor nosso. Você é dono dos seus dados.',
+            ),
           ),
           const Spacer(),
           Text(
-            '${AppConfig.appName} ${AppConfig.appVersion} • feito para durar',
+            '${AppConfig.appName} ${AppConfig.appVersion} • ${context.tr('feito para durar')}',
             style: context.texts.bodySmall?.copyWith(
               color: palette.inkMuted,
               letterSpacing: 0.3,
