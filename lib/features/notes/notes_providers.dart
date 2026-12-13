@@ -152,7 +152,3 @@ final noteConflictsProvider = StreamProvider.family<List<NoteConflict>, int>((
 ) {
   return ref.watch(databaseProvider).watchNoteConflicts(noteId);
 });
-
-final unresolvedConflictCountProvider = FutureProvider<int>((ref) {
-  return ref.watch(databaseProvider).unresolvedConflictCount();
-});

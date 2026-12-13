@@ -41,7 +41,19 @@ class SyncStatusChip extends ConsumerWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            if (status.pendingChanges && status.phase != SyncPhase.pending) ...[
+            if (status.conflicts > 0) ...[
+              const SizedBox(width: 5),
+              Icon(Icons.warning_amber_rounded, size: 12, color: color),
+              Text(
+                '${status.conflicts}',
+                style: context.texts.bodySmall?.copyWith(
+                  fontSize: compact ? 10 : 11,
+                  color: color,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ] else if (status.pendingChanges &&
+                status.phase != SyncPhase.pending) ...[
               const SizedBox(width: 4),
               Icon(Icons.circle, size: 5, color: color),
             ],

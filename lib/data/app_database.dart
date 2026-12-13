@@ -1152,6 +1152,13 @@ class AppDatabase extends _$AppDatabase {
     return row.read<int>('total');
   }
 
+  Stream<int> watchUnresolvedConflictCount() {
+    return customSelect(
+      'SELECT COUNT(*) AS total FROM note_conflicts WHERE resolved_at IS NULL',
+      readsFrom: {noteConflicts},
+    ).watchSingle().map((row) => row.read<int>('total'));
+  }
+
   Future<void> resolveNoteConflict(int conflictId) {
     return (update(noteConflicts)..where((row) => row.id.equals(conflictId)))
         .write(NoteConflictsCompanion(resolvedAt: Value(DateTime.now())));

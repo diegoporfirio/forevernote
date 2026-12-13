@@ -1024,3 +1024,7 @@ class BackupController extends Notifier<BackupState> {
 
 final backupControllerProvider =
     NotifierProvider<BackupController, BackupState>(BackupController.new);
+
+final unresolvedConflictCountProvider = StreamProvider<int>((ref) {
+  return ref.watch(databaseProvider).watchUnresolvedConflictCount();
+});

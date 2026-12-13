@@ -47,12 +47,14 @@ SyncStatus resolveSyncStatus({
   required bool hasError,
   required bool pendingChanges,
   required DateTime? lastSyncAt,
+  int conflicts = 0,
 }) {
   if (!configured || !connected) {
     return SyncStatus(
       phase: SyncPhase.localOnly,
       lastSyncAt: lastSyncAt,
       pendingChanges: pendingChanges,
+      conflicts: conflicts,
     );
   }
   if (!online) {
@@ -60,6 +62,7 @@ SyncStatus resolveSyncStatus({
       phase: SyncPhase.offline,
       lastSyncAt: lastSyncAt,
       pendingChanges: pendingChanges,
+      conflicts: conflicts,
     );
   }
   if (busy) {
@@ -67,6 +70,7 @@ SyncStatus resolveSyncStatus({
       phase: SyncPhase.syncing,
       lastSyncAt: lastSyncAt,
       pendingChanges: pendingChanges,
+      conflicts: conflicts,
     );
   }
   if (hasError) {
@@ -74,6 +78,7 @@ SyncStatus resolveSyncStatus({
       phase: SyncPhase.error,
       lastSyncAt: lastSyncAt,
       pendingChanges: pendingChanges,
+      conflicts: conflicts,
     );
   }
   if (pendingChanges || lastSyncAt == null) {
@@ -81,18 +86,21 @@ SyncStatus resolveSyncStatus({
       phase: SyncPhase.pending,
       lastSyncAt: lastSyncAt,
       pendingChanges: pendingChanges,
+      conflicts: conflicts,
     );
   }
   return SyncStatus(
     phase: SyncPhase.synced,
     lastSyncAt: lastSyncAt,
     pendingChanges: false,
+    conflicts: conflicts,
   );
 }
 
 final syncStatusProvider = Provider<SyncStatus>((ref) {
   final backup = ref.watch(backupControllerProvider);
   final online = ref.watch(connectivityProvider).value ?? true;
+  final conflicts = ref.watch(unresolvedConflictCountProvider).value ?? 0;
   return resolveSyncStatus(
     configured: backup.configured,
     connected: backup.connected,
@@ -101,6 +109,7 @@ final syncStatusProvider = Provider<SyncStatus>((ref) {
     hasError: backup.error != null,
     pendingChanges: backup.pendingChanges,
     lastSyncAt: backup.lastSyncAt,
+    conflicts: conflicts,
   );
 });
 

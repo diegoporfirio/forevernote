@@ -83,7 +83,9 @@ void main() {
     );
 
     expect(await database.unresolvedConflictCount(), 1);
+    expect(await database.watchUnresolvedConflictCount().first, 1);
     await database.resolveNoteConflict(conflictId);
+    expect(await database.watchUnresolvedConflictCount().first, 0);
     expect(await database.unresolvedConflictCount(), 0);
     expect((await database.getNote(noteId))?.content, contains('atual'));
   });
