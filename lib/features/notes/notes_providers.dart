@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/app_database.dart';
 import '../../providers.dart';
+import '../../services/service_providers.dart';
 
 enum NotesView { all, pinned, trash }
 
@@ -78,6 +79,7 @@ final tagsProvider = StreamProvider<List<Tag>>((ref) {
 });
 
 final notesListProvider = StreamProvider<List<Note>>((ref) {
+  ref.watch(searchReadyProvider);
   final filter = ref.watch(notesFilterProvider);
   final database = ref.watch(databaseProvider);
   return database.watchNotes(

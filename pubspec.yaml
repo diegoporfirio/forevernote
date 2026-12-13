@@ -76,6 +76,8 @@ dependencies:
   web: ^1.1.2
   flutter_local_notifications: ^23.0.4
   timezone: ^0.11.2
+  tesseract_ocr: ^0.6.0
+  pdfrx: ^2.13.1
 
 dev_dependencies:
   flutter_test:
@@ -104,6 +106,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/tessdata_config.json
+    - assets/tessdata/
 
   fonts:
     - family: Inter
@@ -188,3 +194,8 @@ hooks:
   user_defines:
     sqlite3:
       source: sqlcipher
+
+
+dependency_overrides:
+  tesseract_ocr:
+    path: third_party/tesseract_ocr

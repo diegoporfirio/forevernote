@@ -1,0 +1,175 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/search/attachment_text_extractor.dart';
+import 'package:forevernote/services/search/search_index_service.dart';
+
+class _FakeExtractor implements AttachmentExtractor {
+  _FakeExtractor(this.text);
+
+  final String text;
+  int calls = 0;
+
+  @override
+  Future<AttachmentExtraction> extract(Attachment attachment) async {
+    calls++;
+    return AttachmentExtraction(text: text, status: 'done', source: 'fake');
+  }
+}
+
+String _delta(String text) => jsonEncode([
+  {'insert': '$text\n'},
+]);
+
+void main() {
+  test('indexes note text and attachment text for full-text search', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final noteId = await database.createNote(
+      title: 'Contrato',
+      content: _delta('informação importante sobre o imóvel'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-1',
+        noteId: noteId,
+        name: 'contrato.pdf',
+        mimeType: 'application/pdf',
+        size: 4,
+        sha256: 'abc',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+      ),
+    );
+
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor('contrato de aluguel do apartamento'),
+    );
+    await service.initialize();
+    await service.processPending();
+
+    expect(database.ftsAvailable, isTrue);
+    expect(
+      (await database.watchNotes(query: 'informacao').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect(
+      (await database.watchNotes(query: 'aluguel').first).map((n) => n.id),
+      contains(noteId),
+    );
+    expect((await database.watchNotes(query: 'inexistente').first), isEmpty);
+
+    final indexed = await database.getAttachmentText('pdf-1');
+    expect(indexed?.status, 'done');
+    expect(indexed?.content, contains('aluguel'));
+  });
+
+  test('does not index plaintext inside encrypted snippets', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final content = jsonEncode([
+      {'insert': 'visível '},
+      {
+        'insert': {
+          'encrypted_text': jsonEncode({'v': 1, 'cipherText': 'segredo'}),
+        },
+      },
+      {'insert': ' fim\n'},
+    ]);
+    final noteId = await database.createNote(
+      title: 'Criptografada',
+      content: content,
+    );
+    final note = await database.getNote(noteId);
+    expect(note?.plainText, isNot(contains('segredo')));
+
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor(''),
+    );
+    await service.initialize();
+    expect(await database.watchNotes(query: 'segredo').first, isEmpty);
+    expect(
+      (await database.watchNotes(query: 'visível').first).map((n) => n.id),
+      contains(noteId),
+    );
+  });
+
+  test('supports multiple terms and falls back to LIKE', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final noteId = await database.createNote(
+      title: 'Alpha',
+      content: _delta('alpha beta gamma'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'image-1',
+        noteId: noteId,
+        name: 'foto.png',
+        mimeType: 'image/png',
+        size: 1,
+        sha256: 'def',
+        bytes: Uint8List.fromList([1]),
+      ),
+    );
+
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor('texto escrito na imagem'),
+    );
+    await service.initialize();
+    await service.processPending();
+
+    expect((await database.watchNotes(query: 'alpha beta').first), isNotEmpty);
+    expect((await database.watchNotes(query: 'alpha delta').first), isEmpty);
+
+    database.ftsAvailable = false;
+    expect(
+      (await database.watchNotes(query: 'imagem').first).map((n) => n.id),
+      contains(noteId),
+    );
+  });
+
+  test('reindexes all attachments on demand', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Reindex',
+      content: _delta('texto'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-reindex',
+        noteId: noteId,
+        name: 'doc.pdf',
+        mimeType: 'application/pdf',
+        size: 1,
+        sha256: 'x',
+        bytes: Uint8List.fromList([1]),
+      ),
+    );
+    final extractor = _FakeExtractor('novo texto');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+    expect(extractor.calls, 1);
+
+    await service.reindexAll();
+    expect(extractor.calls, 2);
+    expect(
+      (await database.getAttachmentText('pdf-reindex'))?.content,
+      'novo texto',
+    );
+  });
+}
