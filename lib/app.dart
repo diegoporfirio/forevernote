@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/app_config.dart';
 import 'core/app_theme.dart';
+import 'l10n/app_strings.dart';
 import 'features/backup/auto_sync_scope.dart';
 import 'features/vault/auto_lock_scope.dart';
 import 'providers.dart';
@@ -24,8 +25,9 @@ class ForeverNoteApp extends ConsumerWidget {
       darkTheme: AppTheme.dark(),
       themeMode: themeMode,
       routerConfig: router,
-      locale: const Locale('pt', 'BR'),
-      supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+      localeListResolutionCallback: (locales, supported) =>
+          resolveAppLocale(locales),
+      supportedLocales: const [Locale('en', 'US'), Locale('pt', 'BR')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
@@ -33,6 +35,7 @@ class ForeverNoteApp extends ConsumerWidget {
         FlutterQuillLocalizations.delegate,
       ],
       builder: (context, child) {
+        AppStrings.updateLocale(Localizations.localeOf(context));
         final media = MediaQuery.of(context);
         final clamped = media.copyWith(
           textScaler: media.textScaler.clamp(
