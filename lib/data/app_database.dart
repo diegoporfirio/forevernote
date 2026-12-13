@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/delta_utils.dart';
+import '../services/search/page_start.dart';
 import '../services/search/search_text.dart';
 import '../services/search/search_fts_query.dart';
 import 'tables.dart';
@@ -50,7 +51,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -90,6 +91,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 9) {
         await migrator.createTable(noteConflicts);
+      }
+      if (from < 10) {
+        await migrator.addColumn(attachmentTexts, attachmentTexts.pageStarts);
       }
     },
     beforeOpen: (details) async {
@@ -634,7 +638,8 @@ class AppDatabase extends _$AppDatabase {
     }
 
     final attachments = await customSelect(
-      'SELECT a.name, a.mime_type, t.content FROM attachment_texts t '
+      'SELECT a.name, a.mime_type, t.attachment_id, t.content, t.page_starts '
+      'FROM attachment_texts t '
       'JOIN attachments a ON a.id = t.attachment_id '
       "WHERE t.note_id = ? AND t.content <> ''",
       variables: [Variable.withInt(noteId)],
@@ -650,8 +655,15 @@ class AppDatabase extends _$AppDatabase {
             ? SearchMatchSource.image
             : SearchMatchSource.attachment,
         label: row.read<String>('name'),
+        attachmentId: row.read<String>('attachment_id'),
       );
       if (match != null) {
+        if (match.source == SearchMatchSource.pdf) {
+          final starts = _parsePageStarts(row.read<String>('page_starts'));
+          return match.copyWith(
+            page: pageForOffset(starts, match.sourceOffset ?? 0),
+          );
+        }
         return match;
       }
     }
@@ -672,6 +684,14 @@ class AppDatabase extends _$AppDatabase {
       }
     }
     return null;
+  }
+
+  List<PageStart> _parsePageStarts(String raw) {
+    try {
+      return parsePageStarts(jsonDecode(raw));
+    } catch (_) {
+      return const [];
+    }
   }
 
   Stream<Note?> watchNote(int id) {
@@ -1051,6 +1071,7 @@ class AppDatabase extends _$AppDatabase {
     required String text,
     required String status,
     required String source,
+    String pageStarts = '[]',
   }) {
     return into(attachmentTexts).insertOnConflictUpdate(
       AttachmentTextsCompanion.insert(
@@ -1059,6 +1080,7 @@ class AppDatabase extends _$AppDatabase {
         content: Value(text),
         status: Value(status),
         source: Value(source),
+        pageStarts: Value(pageStarts),
         updatedAt: Value(DateTime.now()),
       ),
     );

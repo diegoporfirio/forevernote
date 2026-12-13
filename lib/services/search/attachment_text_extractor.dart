@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../data/app_database.dart';
 import 'ocr_service.dart';
+import 'page_start.dart';
 import 'pdf_text_extractor.dart';
 
 class AttachmentExtraction {
@@ -9,11 +10,13 @@ class AttachmentExtraction {
     required this.text,
     required this.status,
     required this.source,
+    this.pageStarts = const [],
   });
 
   final String text;
   final String status;
   final String source;
+  final List<PageStart> pageStarts;
 }
 
 abstract class AttachmentExtractor {
@@ -39,10 +42,14 @@ class AttachmentTextExtractor implements AttachmentExtractor {
     if (mime == 'application/pdf' || name.endsWith('.pdf')) {
       try {
         final result = await pdf.extract(attachment.bytes);
+        final text = _limit(result.text);
         return AttachmentExtraction(
-          text: _limit(result.text),
-          status: result.text.trim().isEmpty ? 'unsupported' : 'done',
+          text: text,
+          status: text.trim().isEmpty ? 'unsupported' : 'done',
           source: result.usedOcr ? 'pdf+ocr' : 'pdf',
+          pageStarts: result.pageStarts
+              .where((start) => start.offset < text.length)
+              .toList(growable: false),
         );
       } on Object {
         return const AttachmentExtraction(

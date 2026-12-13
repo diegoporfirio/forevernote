@@ -53,6 +53,10 @@ void main() {
       text: 'Contrato de aluguel do apartamento 123.',
       status: 'done',
       source: 'pdf',
+      pageStarts: jsonEncode([
+        {'page': 1, 'offset': 0},
+        {'page': 2, 'offset': 20},
+      ]),
     );
     await database.upsertNoteImageText(
       noteId: noteId,
@@ -65,6 +69,8 @@ void main() {
     expect(pdf?.source, SearchMatchSource.pdf);
     expect(pdf?.label, 'contrato.pdf');
     expect(pdf?.snippet, contains('apartamento'));
+    expect(pdf?.page, 2);
+    expect(pdf?.attachmentId, 'pdf-1');
 
     final image = await database.findSearchMatch(noteId, 'fiscal');
     expect(image?.source, SearchMatchSource.image);

@@ -9,6 +9,7 @@ import '../../providers.dart';
 import '../../widgets/dialogs.dart';
 import '../../widgets/empty_state.dart';
 import '../../services/search/search_text.dart';
+import 'attachment_viewer.dart';
 import 'notes_actions.dart';
 import 'web_clip_dialog.dart';
 import 'template_picker_dialog.dart';
@@ -306,9 +307,10 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
 }
 
 class _SearchSnippet extends StatelessWidget {
-  const _SearchSnippet({required this.match});
+  const _SearchSnippet({required this.match, this.onOpenSource});
 
   final SearchMatch match;
+  final VoidCallback? onOpenSource;
 
   @override
   Widget build(BuildContext context) {
@@ -322,6 +324,7 @@ class _SearchSnippet extends StatelessWidget {
       SearchMatchSource.attachment => context.tr('No anexo'),
     };
     final detail = match.label;
+    final page = match.page;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -341,7 +344,11 @@ class _SearchSnippet extends StatelessWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                detail == null ? label : '$label · $detail',
+                [
+                  if (detail == null) label else '$label · $detail',
+                  if (page != null)
+                    context.tr('Página {page}', args: {'page': page}),
+                ].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.texts.bodySmall?.copyWith(
@@ -351,6 +358,27 @@ class _SearchSnippet extends StatelessWidget {
                 ),
               ),
             ),
+            if (onOpenSource != null) ...[
+              const SizedBox(width: 4),
+              InkWell(
+                onTap: onOpenSource,
+                borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    context.tr('Abrir'),
+                    style: context.texts.bodySmall?.copyWith(
+                      fontSize: 10.5,
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 3),
@@ -541,7 +569,23 @@ class _NoteListItem extends ConsumerWidget {
                   const SizedBox(height: 5),
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: _SearchSnippet(match: match),
+                    child: _SearchSnippet(
+                      match: match,
+                      onOpenSource: match.attachmentId == null
+                          ? null
+                          : () async {
+                              final attachment = await ref
+                                  .read(databaseProvider)
+                                  .getAttachment(match.attachmentId!);
+                              if (attachment != null && context.mounted) {
+                                await showAttachmentViewer(
+                                  context,
+                                  attachment,
+                                  initialPage: match.page ?? 1,
+                                );
+                              }
+                            },
+                    ),
                   ),
                 ] else if (preview.isNotEmpty) ...[
                   const SizedBox(height: 4),
