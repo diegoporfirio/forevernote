@@ -196,6 +196,8 @@ hooks:
       source: sqlcipher
 
 
+# Vendored to remove the macOS/iOS podspec entries that conflict with
+# CocoaPods. Apple platforms use the Vision OCR channel instead.
 dependency_overrides:
   tesseract_ocr:
     path: third_party/tesseract_ocr
