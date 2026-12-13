@@ -22,7 +22,7 @@ Future<void> main() async {
       ),
     );
   } catch (error, stack) {
-    debugPrint('Falha ao abrir o banco local: $error');
+    debugPrint('Failed to open the local database: $error');
     debugPrint('$stack');
     runApp(_DatabaseErrorApp(error: error));
   }
