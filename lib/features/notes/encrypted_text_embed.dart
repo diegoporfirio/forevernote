@@ -108,8 +108,9 @@ class _EncryptedChip extends StatelessWidget {
 
 Future<void> showEncryptSnippetDialog(
   BuildContext context,
-  QuillController controller,
-) async {
+  QuillController controller, {
+  SnippetCrypto? crypto,
+}) async {
   final selection = controller.selection;
   if (!selection.isValid || selection.isCollapsed) {
     showAppSnack(
@@ -141,7 +142,8 @@ Future<void> showEncryptSnippetDialog(
   final payload = await showDialog<EncryptedSnippetPayload>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => _EncryptSnippetDialog(text: text),
+    builder: (context) =>
+        _EncryptSnippetDialog(text: text, crypto: crypto ?? SnippetCrypto()),
   );
   if (payload == null || !context.mounted) {
     return;
@@ -157,18 +159,23 @@ Future<void> showEncryptSnippetDialog(
 
 Future<void> showDecryptSnippetDialog(
   BuildContext context,
-  EncryptedSnippetPayload payload,
-) {
+  EncryptedSnippetPayload payload, {
+  SnippetCrypto? crypto,
+}) {
   return showDialog<void>(
     context: context,
-    builder: (context) => _DecryptSnippetDialog(payload: payload),
+    builder: (context) => _DecryptSnippetDialog(
+      payload: payload,
+      crypto: crypto ?? SnippetCrypto(),
+    ),
   );
 }
 
 class _EncryptSnippetDialog extends StatefulWidget {
-  const _EncryptSnippetDialog({required this.text});
+  const _EncryptSnippetDialog({required this.text, required this.crypto});
 
   final String text;
+  final SnippetCrypto crypto;
 
   @override
   State<_EncryptSnippetDialog> createState() => _EncryptSnippetDialogState();
@@ -203,7 +210,7 @@ class _EncryptSnippetDialogState extends State<_EncryptSnippetDialog> {
       _error = null;
     });
     try {
-      final payload = await SnippetCrypto().encrypt(
+      final payload = await widget.crypto.encrypt(
         text: widget.text,
         password: _password.text,
         hint: _hint.text,
@@ -308,9 +315,10 @@ class _EncryptSnippetDialogState extends State<_EncryptSnippetDialog> {
 }
 
 class _DecryptSnippetDialog extends StatefulWidget {
-  const _DecryptSnippetDialog({required this.payload});
+  const _DecryptSnippetDialog({required this.payload, required this.crypto});
 
   final EncryptedSnippetPayload payload;
+  final SnippetCrypto crypto;
 
   @override
   State<_DecryptSnippetDialog> createState() => _DecryptSnippetDialogState();
@@ -334,7 +342,7 @@ class _DecryptSnippetDialogState extends State<_DecryptSnippetDialog> {
       _error = null;
     });
     try {
-      final text = await SnippetCrypto().decrypt(
+      final text = await widget.crypto.decrypt(
         payload: widget.payload,
         password: _password.text,
       );
