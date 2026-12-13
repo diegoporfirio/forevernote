@@ -7,6 +7,7 @@ import '../../core/app_theme.dart';
 import '../../core/platform_support.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import 'delete_all_data_dialog.dart';
 import 'recovery_points_dialog.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
@@ -298,6 +299,15 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       onTap: () => context.push('/import'),
                     ),
+                    _SettingsTile(
+                      icon: Icons.delete_forever_outlined,
+                      title: context.tr('Apagar todos os dados'),
+                      subtitle: context.tr(
+                        'Remove notas, cofre, chaves e backups na nuvem.',
+                      ),
+                      danger: true,
+                      onTap: () => _deleteEverything(context, ref),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -394,6 +404,15 @@ class SettingsScreen extends ConsumerWidget {
     String two(int value) => value.toString().padLeft(2, '0');
     return '${two(local.day)}/${two(local.month)}/${local.year} '
         '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  Future<void> _deleteEverything(BuildContext context, WidgetRef ref) async {
+    final deleted = await showDeleteAllDataDialog(context, ref);
+    if (!deleted || !context.mounted) {
+      return;
+    }
+    showAppSnack(context, context.tr('Todos os dados foram apagados.'));
+    context.go('/');
   }
 
   Future<void> _showChangePassword(BuildContext context, WidgetRef ref) async {
@@ -872,6 +891,7 @@ class _SettingsTile extends StatelessWidget {
     required this.subtitle,
     this.trailing,
     this.onTap,
+    this.danger = false,
   });
 
   final IconData icon;
@@ -879,6 +899,7 @@ class _SettingsTile extends StatelessWidget {
   final String subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -890,13 +911,23 @@ class _SettingsTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            _SectionIcon(icon: icon),
+            _SectionIcon(
+              icon: icon,
+              color: danger ? Theme.of(context).colorScheme.error : null,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: context.texts.titleSmall),
+                  Text(
+                    title,
+                    style: context.texts.titleSmall?.copyWith(
+                      color: danger
+                          ? Theme.of(context).colorScheme.error
+                          : null,
+                    ),
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
@@ -921,9 +952,10 @@ class _SettingsTile extends StatelessWidget {
 }
 
 class _SectionIcon extends StatelessWidget {
-  const _SectionIcon({required this.icon});
+  const _SectionIcon({required this.icon, this.color});
 
   final IconData icon;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -936,7 +968,7 @@ class _SectionIcon extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: palette.divider),
       ),
-      child: Icon(icon, size: 17, color: palette.inkMuted),
+      child: Icon(icon, size: 17, color: color ?? palette.inkMuted),
     );
   }
 }

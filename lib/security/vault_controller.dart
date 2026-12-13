@@ -285,6 +285,14 @@ class VaultController extends Notifier<VaultState> {
     return recovery;
   }
 
+  /// Removes the vault metadata and cached keys from this device.
+  Future<void> deleteVault() async {
+    await _storage.clearMetadata();
+    await _storage.clearCachedMasterKey();
+    await _storage.setBiometricsEnabled(false);
+    state = const VaultState(status: VaultStatus.absent);
+  }
+
   Future<void> adoptVault({
     required VaultMetadata metadata,
     required Uint8List masterKey,

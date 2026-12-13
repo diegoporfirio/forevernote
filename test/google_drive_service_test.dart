@@ -117,7 +117,21 @@ class _FakeDriveServer {
     }
     if (method == 'DELETE' && url.path.startsWith('/drive/v3/files/')) {
       final id = url.pathSegments.last;
-      files.removeWhere((file) => file.id == id);
+      final toDelete = <String>{id};
+      var changed = true;
+      while (changed) {
+        changed = false;
+        for (final file in files) {
+          if (toDelete.contains(file.id)) {
+            continue;
+          }
+          if (file.parents.any(toDelete.contains)) {
+            toDelete.add(file.id);
+            changed = true;
+          }
+        }
+      }
+      files.removeWhere((file) => toDelete.contains(file.id));
       return http.Response('', 204);
     }
     return http.Response('{"error":"rota não simulada"}', 404);
@@ -289,6 +303,35 @@ void main() {
       throwsA(isA<DriveException>()),
     );
     expect(server.files.where((file) => file.name == 'backup.fnec'), isEmpty);
+  });
+
+  test('apaga a pasta do ForeverNote e todo o conteúdo da nuvem', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(_FakeAuth(server.client));
+    final sealed = await _sealedBackup();
+    final creation = await VaultCrypto(
+      memoryKib: 1024,
+      iterations: 1,
+      parallelism: 1,
+    ).createVault(password: 'senha-delete');
+
+    await service.uploadVaultMetadata(creation.metadata);
+    await service.uploadSnapshot(fileName: 'backup.fnec', bytes: sealed);
+    await service.uploadDelta(fileName: 'device_1.fnec', bytes: sealed);
+    expect(await service.listSnapshots(), isNotEmpty);
+    expect(await service.listDeltas(), isNotEmpty);
+
+    await service.deleteAllData();
+
+    expect(
+      server.files.where(
+        (file) => file.name.endsWith('.fnec') || file.name == 'vault.json',
+      ),
+      isEmpty,
+    );
+    expect(server.files.where((file) => file.name == 'ForeverNote'), isEmpty);
+    expect(await service.listSnapshots(), isEmpty);
+    expect(await service.listDeltas(), isEmpty);
   });
 
   test('envia e atualiza vault.json sem duplicar', () async {

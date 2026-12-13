@@ -912,6 +912,43 @@ const Map<String, String> englishStrings = <String, String>{
   'Restabeleça um backup criptografado ou verifique o armazenamento seguro do aparelho.':
       'Restore an encrypted backup or check the device secure storage.',
 
+  'Não foi possível apagar tudo: {error}':
+      'Could not delete everything: {error}',
+
+  'Apagar todos os dados?': 'Delete all data?',
+
+  'Isto apaga permanentemente todas as notas, cadernos, tags, anexos, ajustes, o cofre e suas chaves. Não pode ser desfeito.': 'This permanently deletes all notes, notebooks, tags, attachments, settings, the vault, and its keys. It cannot be undone.',
+
+  'Se o Google Drive estiver conectado, a pasta ForeverNote e todos os backups na nuvem também serão apagados permanentemente.': 'If Google Drive is connected, the ForeverNote folder and every cloud backup inside it are also permanently deleted.',
+
+  'Apagar também os backups do Google Drive':
+      'Also delete Google Drive backups',
+
+  'A pasta ForeverNote será removida.':
+      'The ForeverNote folder will be removed.',
+
+  'Conecte o Google Drive primeiro para apagar os backups na nuvem.':
+      'Connect Google Drive first to delete cloud backups.',
+
+  'O Google Drive não está configurado; apenas os dados locais serão apagados.':
+      'Google Drive is not configured; only local data will be deleted.',
+
+  'Digite DELETE para confirmar': 'Type DELETE to confirm',
+
+  'Use letras maiúsculas.': 'Use uppercase letters.',
+
+  'Apagar tudo': 'Delete everything',
+
+  'Digite DELETE para confirmar a exclusão.':
+      'Type DELETE to confirm the deletion.',
+
+  'Apagar todos os dados': 'Delete all data',
+
+  'Remove notas, cofre, chaves e backups na nuvem.':
+      'Removes notes, vault, keys, and cloud backups.',
+
+  'Todos os dados foram apagados.': 'All data has been deleted.',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
