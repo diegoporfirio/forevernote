@@ -975,6 +975,18 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Todos os dados foram apagados.': 'All data has been deleted.',
 
+  'Verificar rollback': 'Check for rollback',
+
+  'Recusa sincronizar se a nuvem parecer mais antiga.':
+      'Refuses to sync if the cloud looks older.',
+
+  'O manifesto de sincronização não existe mais no Drive. Outro aparelho pode ter restaurado um backup ou apagado os arquivos. Verifique antes de sincronizar.': 'The sync manifest is missing from Drive. Another device may have restored a backup or deleted the files. Check before syncing.',
+
+  'A nuvem parece ter voltado para uma versão anterior (sequência {remote} < {local}). Nada foi aplicado. Verifique o Google Drive ou desative a verificação de rollback nas configurações.': 'The cloud appears to have rolled back (sequence {remote} < {local}). Nothing was applied. Check Google Drive or disable rollback checking in settings.',
+
+  'O manifesto de sincronização pertence a outro cofre.':
+      'The sync manifest belongs to another vault.',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
