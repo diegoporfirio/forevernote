@@ -54,3 +54,27 @@ bool isGoogleAuthConfiguredForPlatform({
     _ => webClientId.isNotEmpty,
   };
 }
+
+/// OAuth client ID to use for the current platform.
+///
+/// On the web the browser's `defaultTargetPlatform` is the host OS (for
+/// example macOS), so `kIsWeb` must be checked before the platform switch.
+String googleClientIdForPlatform({
+  required bool isWeb,
+  required TargetPlatform platform,
+  required String webClientId,
+  required String androidClientId,
+  required String iosClientId,
+  required String macosClientId,
+}) {
+  if (isWeb) {
+    return webClientId;
+  }
+  return switch (platform) {
+    TargetPlatform.android => androidClientId,
+    TargetPlatform.iOS => iosClientId,
+    TargetPlatform.macOS =>
+      macosClientId.isNotEmpty ? macosClientId : iosClientId,
+    _ => webClientId,
+  };
+}
