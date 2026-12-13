@@ -22,6 +22,7 @@ part 'app_database.g.dart';
     NoteTemplates,
     NoteVersions,
     RecoveryPoints,
+    Reminders,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -44,7 +45,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -69,6 +70,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 5) {
         await migrator.createTable(recoveryPoints);
+      }
+      if (from < 6) {
+        await migrator.createTable(reminders);
       }
     },
     beforeOpen: (details) async {
@@ -903,7 +907,78 @@ class AppDatabase extends _$AppDatabase {
       await delete(syncTombstones).go();
       await delete(settings).go();
       await delete(recoveryPoints).go();
+      await delete(reminders).go();
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reminders
+  // ---------------------------------------------------------------------------
+
+  Stream<List<Reminder>> watchReminders(int noteId) {
+    return (select(reminders)
+          ..where((row) => row.noteId.equals(noteId))
+          ..orderBy([(row) => OrderingTerm(expression: row.remindAt)]))
+        .watch();
+  }
+
+  Future<List<Reminder>> allReminders() => select(reminders).get();
+
+  Future<List<Reminder>> pendingReminders() {
+    return (select(reminders)
+          ..where((row) => row.done.equals(false))
+          ..orderBy([(row) => OrderingTerm(expression: row.remindAt)]))
+        .get();
+  }
+
+  Future<List<Reminder>> dueReminders(DateTime now) {
+    return (select(reminders)
+          ..where(
+            (row) =>
+                row.done.equals(false) &
+                row.remindAt.isSmallerOrEqualValue(now),
+          )
+          ..orderBy([(row) => OrderingTerm(expression: row.remindAt)]))
+        .get();
+  }
+
+  Future<Reminder> createReminder({
+    required int noteId,
+    required DateTime remindAt,
+    String message = '',
+  }) async {
+    final id = await into(reminders).insert(
+      RemindersCompanion.insert(
+        noteId: noteId,
+        remindAt: remindAt,
+        message: Value(message),
+      ),
+    );
+    return (select(reminders)..where((row) => row.id.equals(id))).getSingle();
+  }
+
+  Future<void> updateReminder({
+    required int id,
+    required DateTime remindAt,
+    required String message,
+  }) {
+    return (update(reminders)..where((row) => row.id.equals(id))).write(
+      RemindersCompanion(
+        remindAt: Value(remindAt),
+        message: Value(message),
+        done: const Value(false),
+      ),
+    );
+  }
+
+  Future<void> setReminderDone(int id, bool done) {
+    return (update(reminders)..where((row) => row.id.equals(id))).write(
+      RemindersCompanion(done: Value(done)),
+    );
+  }
+
+  Future<void> deleteReminder(int id) {
+    return (delete(reminders)..where((row) => row.id.equals(id))).go();
   }
 
   // ---------------------------------------------------------------------------

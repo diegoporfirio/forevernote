@@ -14,15 +14,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
+import '../../services/service_providers.dart';
+import '../../widgets/dialogs.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
-import '../../services/service_providers.dart';
 import '../../services/share_service.dart';
-import '../../widgets/dialogs.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
 import 'note_history_dialog.dart';
+import 'reminder_dialog.dart';
 import 'notes_providers.dart';
 import 'tag_picker_dialog.dart';
 
@@ -453,6 +454,19 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     _initialize(updated);
   }
 
+  Future<void> _deleteReminder(Reminder reminder) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: context.tr('Remover lembrete?'),
+      message: context.tr('O aviso não será mais exibido.'),
+      confirmLabel: context.tr('Remover'),
+      destructive: true,
+    );
+    if (confirmed && mounted) {
+      await ref.read(reminderServiceProvider).delete(reminder);
+    }
+  }
+
   Future<void> _saveAsTemplate() async {
     final controller = _quill;
     if (controller == null) {
@@ -667,6 +681,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     final noteTags = ref.watch(noteTagsProvider(note.id)).value ?? const [];
     final attachments =
         ref.watch(attachmentsProvider(note.id)).value ?? const [];
+    final reminders =
+        ref.watch(noteRemindersProvider(note.id)).value ?? const [];
     final notebook = notebooks
         .where((n) => n.id == note.notebookId)
         .firstOrNull;
@@ -693,6 +709,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             onExportPdf: _exportPdf,
             onSaveTemplate: _saveAsTemplate,
             onHistory: () => _showHistory(note),
+            onReminder: () => showReminderDialog(context, ref, note),
             onShare: _shareNote,
             onShareHtml: _shareHtml,
             onSharePdf: _sharePdf,
@@ -736,6 +753,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             focusNode: _titleFocusNode,
             readOnly: note.isTrashed,
           ),
+          if (!note.isTrashed && reminders.any((reminder) => !reminder.done))
+            _ReminderBanner(
+              reminder: reminders.firstWhere((reminder) => !reminder.done),
+              onDone: (reminder) =>
+                  ref.read(reminderServiceProvider).complete(reminder),
+              onDelete: (reminder) => _deleteReminder(reminder),
+            ),
           if (!note.isTrashed)
             _EditorToolbar(
               controller: quill,
@@ -821,6 +845,7 @@ class _EditorHeader extends StatelessWidget {
     required this.onExportPdf,
     required this.onSaveTemplate,
     required this.onHistory,
+    required this.onReminder,
     required this.onShare,
     required this.onShareHtml,
     required this.onSharePdf,
@@ -845,6 +870,7 @@ class _EditorHeader extends StatelessWidget {
   final VoidCallback onExportPdf;
   final VoidCallback onSaveTemplate;
   final VoidCallback onHistory;
+  final VoidCallback onReminder;
   final VoidCallback onShare;
   final VoidCallback onShareHtml;
   final VoidCallback onSharePdf;
@@ -970,6 +996,8 @@ class _EditorHeader extends StatelessWidget {
                   onSaveTemplate();
                 case 'history':
                   onHistory();
+                case 'reminder':
+                  onReminder();
                 case 'share':
                   onShare();
                 case 'share-html':
@@ -1018,6 +1046,11 @@ class _EditorHeader extends StatelessWidget {
                 PopupMenuItem(
                   value: 'history',
                   child: Text(context.tr('Histórico de versões')),
+                ),
+              if (!note.isTrashed)
+                PopupMenuItem(
+                  value: 'reminder',
+                  child: Text(context.tr('Adicionar lembrete')),
                 ),
               if (note.isTrashed) ...[
                 PopupMenuItem(
@@ -1345,6 +1378,69 @@ class _AttachmentsBar extends StatelessWidget {
                 ],
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReminderBanner extends StatelessWidget {
+  const _ReminderBanner({
+    required this.reminder,
+    required this.onDone,
+    required this.onDelete,
+  });
+
+  final Reminder reminder;
+  final ValueChanged<Reminder> onDone;
+  final ValueChanged<Reminder> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(32, 0, 32, 8),
+      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.divider),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.notifications_active_outlined,
+            size: 18,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  formatFullDate(reminder.remindAt),
+                  style: context.texts.labelMedium,
+                ),
+                if (reminder.message.trim().isNotEmpty)
+                  Text(
+                    reminder.message,
+                    style: context.texts.bodySmall?.copyWith(
+                      color: palette.inkMuted,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => onDone(reminder),
+            child: Text(context.tr('Concluir')),
+          ),
+          IconButton(
+            tooltip: context.tr('Remover lembrete'),
+            onPressed: () => onDelete(reminder),
+            icon: const Icon(Icons.close, size: 16),
+          ),
         ],
       ),
     );

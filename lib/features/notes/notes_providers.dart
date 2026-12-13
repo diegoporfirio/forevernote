@@ -127,3 +127,10 @@ final noteVersionsProvider = StreamProvider.family<List<NoteVersion>, int>((
 ) {
   return ref.watch(databaseProvider).watchNoteVersions(noteId);
 });
+
+final noteRemindersProvider = StreamProvider.family<List<Reminder>, int>((
+  ref,
+  noteId,
+) {
+  return ref.watch(databaseProvider).watchReminders(noteId);
+});
