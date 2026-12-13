@@ -25,9 +25,10 @@ class SnapshotDocument {
     required this.tombstones,
     this.templates = const [],
     this.noteVersions = const [],
+    this.reminders = const [],
   });
 
-  static const int currentSchemaVersion = 4;
+  static const int currentSchemaVersion = 5;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -43,6 +44,7 @@ class SnapshotDocument {
   final List<Map<String, dynamic>> tombstones;
   final List<Map<String, dynamic>> templates;
   final List<Map<String, dynamic>> noteVersions;
+  final List<Map<String, dynamic>> reminders;
 
   int get noteCount => notes.length;
   int get attachmentCount => attachments.length;
@@ -62,6 +64,7 @@ class SnapshotDocument {
     'tombstones': tombstones,
     'templates': templates,
     'noteVersions': noteVersions,
+    'reminders': reminders,
   };
 
   factory SnapshotDocument.fromJson(Map<String, dynamic> json) {
@@ -93,6 +96,7 @@ class SnapshotDocument {
       tombstones: list('tombstones'),
       templates: list('templates'),
       noteVersions: list('noteVersions'),
+      reminders: list('reminders'),
     );
   }
 
@@ -109,6 +113,7 @@ class SnapshotDocument {
     final tombstones = await database.allTombstones();
     final templates = await database.allTemplates();
     final noteVersions = await database.allNoteVersions();
+    final reminders = await database.allReminders();
 
     final liveSyncIds = <String>{
       for (final row in syncIds)
@@ -242,6 +247,18 @@ class SnapshotDocument {
             },
           )
           .toList(),
+      reminders: reminders
+          .map(
+            (row) => <String, dynamic>{
+              'id': row.id,
+              'noteId': row.noteId,
+              'remindAt': row.remindAt.toUtc().toIso8601String(),
+              'message': row.message,
+              'done': row.done,
+              'createdAt': row.createdAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList(),
     );
   }
 
@@ -328,6 +345,7 @@ class SnapshotDocument {
       await database.delete(database.syncIds).go();
       await database.delete(database.noteTemplates).go();
       await database.delete(database.noteVersions).go();
+      await database.delete(database.reminders).go();
       await database.delete(database.attachments).go();
       await database.delete(database.noteTags).go();
       await database.delete(database.tags).go();
@@ -515,6 +533,25 @@ class SnapshotDocument {
                 plainText:
                     row['plainText'] as String? ??
                     plainTextFromDeltaJson(content),
+                createdAt: Value(_date(row['createdAt'])),
+              ),
+            );
+      }
+
+      for (final row in reminders) {
+        final noteId = row['noteId'] as int?;
+        final remindAt = row['remindAt'] as String?;
+        if (noteId == null || remindAt == null) {
+          continue;
+        }
+        await database
+            .into(database.reminders)
+            .insert(
+              RemindersCompanion.insert(
+                noteId: noteId,
+                remindAt: _date(remindAt),
+                message: Value(row['message'] as String? ?? ''),
+                done: Value(row['done'] as bool? ?? false),
                 createdAt: Value(_date(row['createdAt'])),
               ),
             );

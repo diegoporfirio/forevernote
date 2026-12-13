@@ -8,6 +8,9 @@ import 'html_service.dart';
 import 'pdf_service.dart';
 import 'share_service.dart';
 import 'web_clipper_service.dart';
+import 'reminders/local_notification_scheduler.dart';
+import 'reminders/reminder_scheduler.dart';
+import 'reminders/reminder_service.dart';
 import 'markdown_service.dart';
 
 final attachmentServiceProvider = Provider<AttachmentService>((ref) {
@@ -40,5 +43,16 @@ final webClipperServiceProvider = Provider<WebClipperService>((ref) {
   return WebClipperService(
     client: client,
     htmlService: ref.watch(htmlServiceProvider),
+  );
+});
+
+final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
+  return LocalNotificationReminderScheduler();
+});
+
+final reminderServiceProvider = Provider<ReminderService>((ref) {
+  return ReminderService(
+    database: ref.watch(databaseProvider),
+    scheduler: ref.watch(reminderSchedulerProvider),
   );
 });

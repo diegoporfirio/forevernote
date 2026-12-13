@@ -120,3 +120,14 @@ class RecoveryPoints extends Table {
   IntColumn get attachmentCount => integer().withDefault(const Constant(0))();
   BlobColumn get data => blob()();
 }
+
+/// Local reminders attached to notes.
+class Reminders extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  DateTimeColumn get remindAt => dateTime()();
+  TextColumn get message => text().withDefault(const Constant(''))();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}

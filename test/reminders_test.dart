@@ -1,0 +1,131 @@
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
+import 'package:forevernote/services/reminders/reminder_scheduler.dart';
+import 'package:forevernote/services/reminders/reminder_service.dart';
+
+class _FakeScheduler implements ReminderScheduler {
+  bool initialized = false;
+  bool permissionsRequested = false;
+  final List<int> scheduled = [];
+  final List<int> cancelled = [];
+
+  @override
+  Future<void> initialize() async {
+    initialized = true;
+  }
+
+  @override
+  Future<void> requestPermissions() async {
+    permissionsRequested = true;
+  }
+
+  @override
+  Future<void> schedule(Reminder reminder, String noteTitle) async {
+    scheduled.add(reminder.id);
+  }
+
+  @override
+  Future<void> cancel(int reminderId) async {
+    cancelled.add(reminderId);
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    scheduled.clear();
+  }
+}
+
+void main() {
+  test('creates, completes, deletes, and cascades reminders', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeScheduler();
+    final service = ReminderService(database: database, scheduler: scheduler);
+    final noteId = await database.createNote(
+      title: 'Lembrar',
+      content: '[{"insert":"texto\\n"}]',
+    );
+
+    final reminder = await service.create(
+      noteId: noteId,
+      remindAt: DateTime.now().add(const Duration(hours: 1)),
+      noteTitle: 'Lembrar',
+      message: 'Revisar',
+    );
+    expect(scheduler.permissionsRequested, isTrue);
+    expect(scheduler.scheduled, contains(reminder.id));
+    expect((await database.watchReminders(noteId).first), hasLength(1));
+
+    await service.complete(reminder);
+    expect(scheduler.cancelled, contains(reminder.id));
+    expect((await database.pendingReminders()), isEmpty);
+
+    final second = await service.create(
+      noteId: noteId,
+      remindAt: DateTime.now().add(const Duration(hours: 2)),
+      noteTitle: 'Lembrar',
+    );
+    await service.delete(second);
+    expect(scheduler.cancelled, contains(second.id));
+    expect(await database.allReminders(), hasLength(1));
+
+    await database.deleteNotePermanently(noteId);
+    expect(await database.allReminders(), isEmpty);
+  });
+
+  test('returns due reminders and reschedules pending ones', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeScheduler();
+    final service = ReminderService(database: database, scheduler: scheduler);
+    final noteId = await database.createNote(
+      title: 'Nota',
+      content: '[{"insert":"texto\\n"}]',
+    );
+
+    final past = await database.createReminder(
+      noteId: noteId,
+      remindAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      message: 'Vencido',
+    );
+    final future = await database.createReminder(
+      noteId: noteId,
+      remindAt: DateTime.now().add(const Duration(hours: 1)),
+    );
+    expect(
+      (await database.dueReminders(DateTime.now())).map((row) => row.id),
+      contains(past.id),
+    );
+
+    await service.rescheduleAll();
+    expect(scheduler.scheduled, contains(future.id));
+    expect(scheduler.scheduled, contains(past.id));
+  });
+
+  test('snapshots preserve reminders on restore', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    addTearDown(target.close);
+
+    final noteId = await source.createNote(
+      title: 'Com lembrete',
+      content: '[{"insert":"texto\\n"}]',
+    );
+    await source.createReminder(
+      noteId: noteId,
+      remindAt: DateTime.utc(2027, 1, 1),
+      message: 'Revisar',
+    );
+
+    final snapshot = await SnapshotDocument.capture(source);
+    expect(snapshot.reminders, hasLength(1));
+    await snapshot.restoreInto(target);
+
+    final restored = await target.allReminders();
+    expect(restored, hasLength(1));
+    expect(restored.single.message, 'Revisar');
+  });
+}

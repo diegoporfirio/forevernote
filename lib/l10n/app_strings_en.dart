@@ -1017,6 +1017,37 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Recortar': 'Clip',
 
+  'Adicionar lembrete': 'Add reminder',
+
+  'Escolha uma data futura.': 'Choose a future date.',
+
+  'Lembrete criado.': 'Reminder created.',
+
+  'Não foi possível criar o lembrete: {error}':
+      'Could not create the reminder: {error}',
+
+  'O aviso aparece no aparelho mesmo com o app fechado, quando as notificações estiverem permitidas.': 'The alert appears on the device even when the app is closed, if notifications are allowed.',
+
+  'Mensagem (opcional)': 'Message (optional)',
+
+  'Ex.: revisar antes da reunião': 'E.g. review before the meeting',
+
+  'Salvar lembrete': 'Save reminder',
+
+  'Remover lembrete?': 'Remove reminder?',
+
+  'O aviso não será mais exibido.': 'The alert will no longer be shown.',
+
+  'Concluir': 'Mark done',
+
+  'Remover lembrete': 'Remove reminder',
+
+  'Lembrete': 'Reminder',
+
+  'Lembretes vencidos': 'Due reminders',
+
+  'Concluir todos': 'Mark all done',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
