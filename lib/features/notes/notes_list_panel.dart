@@ -8,6 +8,7 @@ import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
 import '../../widgets/empty_state.dart';
+import '../../services/search/search_text.dart';
 import 'notes_actions.dart';
 import 'web_clip_dialog.dart';
 import 'template_picker_dialog.dart';
@@ -279,6 +280,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                         final note = notes[index];
                         return _NoteListItem(
                           note: note,
+                          query: filter.query,
                           selected: note.id == selectedId,
                           notebook: note.notebookId == null
                               ? null
@@ -303,9 +305,88 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
   }
 }
 
-class _NoteListItem extends StatelessWidget {
+class _SearchSnippet extends StatelessWidget {
+  const _SearchSnippet({required this.match});
+
+  final SearchMatch match;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final start = match.start.clamp(0, match.snippet.length);
+    final end = match.end.clamp(start, match.snippet.length);
+    final label = switch (match.source) {
+      SearchMatchSource.note => context.tr('Na nota'),
+      SearchMatchSource.pdf => context.tr('No PDF'),
+      SearchMatchSource.image => context.tr('Na imagem'),
+      SearchMatchSource.attachment => context.tr('No anexo'),
+    };
+    final detail = match.label;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              switch (match.source) {
+                SearchMatchSource.note => Icons.notes_outlined,
+                SearchMatchSource.pdf => Icons.picture_as_pdf_outlined,
+                SearchMatchSource.image => Icons.image_outlined,
+                SearchMatchSource.attachment => Icons.attach_file,
+              },
+              size: 12,
+              color: palette.accent,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                detail == null ? label : '$label · $detail',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.texts.bodySmall?.copyWith(
+                  fontSize: 10.5,
+                  color: palette.accent,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        Text.rich(
+          TextSpan(
+            children: [
+              if (start > 0) TextSpan(text: match.snippet.substring(0, start)),
+              TextSpan(
+                text: match.snippet.substring(start, end),
+                style: TextStyle(
+                  backgroundColor: palette.highlight,
+                  color: palette.ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (end < match.snippet.length)
+                TextSpan(text: match.snippet.substring(end)),
+            ],
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: context.texts.bodySmall?.copyWith(
+            color: palette.inkMuted,
+            height: 1.45,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NoteListItem extends ConsumerWidget {
   const _NoteListItem({
     required this.note,
+    required this.query,
     required this.selected,
     required this.notebook,
     required this.showNotebook,
@@ -317,6 +398,7 @@ class _NoteListItem extends StatelessWidget {
   });
 
   final Note note;
+  final String query;
   final bool selected;
   final Notebook? notebook;
   final bool showNotebook;
@@ -338,13 +420,21 @@ class _NoteListItem extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
     final title = note.title.trim().isEmpty
         ? context.tr('Sem título')
         : note.title.trim();
     final preview = notePreview(note.plainText);
     final timestamp = formatNoteTimestamp(note.updatedAt);
+    final trimmedQuery = query.trim();
+    final match = trimmedQuery.isEmpty
+        ? null
+        : ref
+              .watch(
+                searchMatchProvider((noteId: note.id, query: trimmedQuery)),
+              )
+              .value;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -447,7 +537,13 @@ class _NoteListItem extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (preview.isNotEmpty) ...[
+                if (match != null) ...[
+                  const SizedBox(height: 5),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _SearchSnippet(match: match),
+                  ),
+                ] else if (preview.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Padding(
                     padding: const EdgeInsets.only(right: 8),

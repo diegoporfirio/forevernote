@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/delta_utils.dart';
+import '../services/search/search_text.dart';
 import '../services/search/search_fts_query.dart';
 import 'tables.dart';
 
@@ -600,6 +601,73 @@ class AppDatabase extends _$AppDatabase {
       variables: variables,
       readsFrom: {notes, attachmentTexts, noteImageTexts},
     ).watch().map((rows) => rows.map((row) => notes.map(row.data)).toList());
+  }
+
+  Future<SearchMatch?> findSearchMatch(int noteId, String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    final note = await getNote(noteId);
+    if (note == null) {
+      return null;
+    }
+    final titleMatch = buildSearchMatch(
+      text: note.title,
+      query: trimmed,
+      source: SearchMatchSource.note,
+    );
+    if (titleMatch != null) {
+      return titleMatch;
+    }
+    final bodyMatch = buildSearchMatch(
+      text: note.plainText,
+      query: trimmed,
+      source: SearchMatchSource.note,
+    );
+    if (bodyMatch != null) {
+      return bodyMatch;
+    }
+
+    final attachments = await customSelect(
+      'SELECT a.name, a.mime_type, t.content FROM attachment_texts t '
+      'JOIN attachments a ON a.id = t.attachment_id '
+      "WHERE t.note_id = ? AND t.content <> ''",
+      variables: [Variable.withInt(noteId)],
+    ).get();
+    for (final row in attachments) {
+      final mime = row.read<String>('mime_type');
+      final match = buildSearchMatch(
+        text: row.read<String>('content'),
+        query: trimmed,
+        source: mime == 'application/pdf'
+            ? SearchMatchSource.pdf
+            : mime.startsWith('image/')
+            ? SearchMatchSource.image
+            : SearchMatchSource.attachment,
+        label: row.read<String>('name'),
+      );
+      if (match != null) {
+        return match;
+      }
+    }
+
+    final images = await customSelect(
+      'SELECT content FROM note_image_texts '
+      "WHERE note_id = ? AND content <> ''",
+      variables: [Variable.withInt(noteId)],
+    ).get();
+    for (final row in images) {
+      final match = buildSearchMatch(
+        text: row.read<String>('content'),
+        query: trimmed,
+        source: SearchMatchSource.image,
+      );
+      if (match != null) {
+        return match;
+      }
+    }
+    return null;
   }
 
   Stream<Note?> watchNote(int id) {
