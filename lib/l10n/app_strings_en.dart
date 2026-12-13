@@ -395,6 +395,17 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Intervalo de sincronização': 'Sync interval',
 
+  'Manter deltas de sincronização': 'Keep sync deltas',
+
+  'Nunca apagar deltas.': 'Never delete deltas.',
+
+  'Deltas cobertos por um snapshot e com mais de {days} dias.':
+      'Deltas covered by a snapshot and older than {days} days.',
+
+  'Retenção de deltas': 'Delta retention',
+
+  '{count} dias': '{count} days',
+
   // Notes
   'Escreva algo...': 'Write something...',
   'Título': 'Title',

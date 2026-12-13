@@ -18,6 +18,7 @@ void main() {
     expect(initial.autoSyncOnChange, isTrue);
     expect(initial.autoSyncIntervalMinutes, 5);
     expect(initial.backupRetention, 20);
+    expect(initial.deltaRetentionDays, 30);
 
     await container
         .read(syncSettingsProvider.notifier)
@@ -26,17 +27,20 @@ void main() {
         .read(syncSettingsProvider.notifier)
         .setAutoSyncOnChange(false);
     await container.read(syncSettingsProvider.notifier).setAutoSyncInterval(15);
+    await container.read(syncSettingsProvider.notifier).setDeltaRetention(90);
     await container.read(syncSettingsProvider.notifier).setBackupRetention(5);
 
     expect(await database.getSetting('autoSyncOnOpen'), 'false');
     expect(await database.getSetting('autoSyncOnChange'), 'false');
     expect(await database.getSetting('autoSyncIntervalMinutes'), '15');
+    expect(await database.getSetting('deltaRetentionDays'), '90');
     expect(await database.getSetting('backupRetentionCount'), '5');
 
     final updated = await container.read(syncSettingsProvider.future);
     expect(updated.autoSyncOnOpen, isFalse);
     expect(updated.autoSyncOnChange, isFalse);
     expect(updated.autoSyncIntervalMinutes, 15);
+    expect(updated.deltaRetentionDays, 90);
     expect(updated.backupRetention, 5);
   });
 }
