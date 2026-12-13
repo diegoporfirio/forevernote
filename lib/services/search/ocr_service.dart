@@ -18,8 +18,9 @@ class TesseractOcrService implements OcrService {
     if (imageBytes.isEmpty) {
       return null;
     }
+    String? input;
     try {
-      final input = await prepareOcrInput(imageBytes);
+      input = await prepareOcrInput(imageBytes);
       final text = await TesseractOcr.extractText(
         input,
         config: OCRConfig(
@@ -38,6 +39,10 @@ class TesseractOcrService implements OcrService {
         debugPrint('OCR unavailable: $error');
       }
       return null;
+    } finally {
+      if (input != null) {
+        await disposeOcrInput(input);
+      }
     }
   }
 }

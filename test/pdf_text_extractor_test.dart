@@ -1,8 +1,21 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/services/search/ocr_service.dart';
 import 'package:forevernote/services/search/pdf_text_extractor.dart';
+
+import '../integration_test/fixtures/scanned_pdf_base64.dart';
+
+class _RecordingOcr implements OcrService {
+  final List<Uint8List> calls = [];
+
+  @override
+  Future<String?> recognize(Uint8List imageBytes) async {
+    calls.add(imageBytes);
+    return 'scanned page text';
+  }
+}
 
 // A one-page PDF generated with a text layer.
 const String _pdfBase64 =
@@ -17,6 +30,18 @@ void main() {
     expect(result.usedOcr, isFalse);
     expect(result.text, contains('ForeverNote PDF search test'));
     expect(result.text, contains('Contrato de aluguel do apartamento 123.'));
+  });
+
+  test('falls back to OCR for pages without a text layer', () async {
+    final ocr = _RecordingOcr();
+    final result = await PdfTextExtractor(ocr: ocr)
+        .extract(base64Decode(scannedPdfBase64));
+
+    expect(result.pageCount, 1);
+    expect(result.usedOcr, isTrue);
+    expect(result.text, contains('scanned page text'));
+    expect(ocr.calls, hasLength(1));
+    expect(ocr.calls.single.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
   });
 
   test('normalizes extracted text', () {
