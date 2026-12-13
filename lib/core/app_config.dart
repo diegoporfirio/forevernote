@@ -13,7 +13,7 @@ class AppConfig {
   const AppConfig._();
 
   static const String appName = 'ForeverNote';
-  static const String appTagline = 'Suas notas, para sempre.';
+  static const String appTagline = 'Your notes, forever.';
   static const String appVersion = '0.13.0';
 
   static const String googleAndroidClientId = String.fromEnvironment(
