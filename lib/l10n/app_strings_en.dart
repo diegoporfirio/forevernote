@@ -1156,6 +1156,12 @@ const Map<String, String> englishStrings = <String, String>{
   'Versão restaurada.': 'Version restored.',
   '(nota vazia)': '(empty note)',
 
+  'Desbloquear com Face ID': 'Unlock with Face ID',
+  'Desbloquear com reconhecimento facial': 'Unlock with face recognition',
+  'Desbloquear com digital': 'Unlock with fingerprint',
+  'Desbloquear com íris': 'Unlock with iris',
+  'ou': 'or',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
