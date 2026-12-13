@@ -47,54 +47,98 @@ Future<String?> showTextPromptDialog(
   String? confirmLabel,
   int maxLength = 120,
   String? Function(String value)? validator,
-}) async {
-  final controller = TextEditingController(text: initialValue);
-  final formKey = GlobalKey<FormState>();
-  final result = await showDialog<String>(
+}) {
+  return showDialog<String>(
     context: context,
-    builder: (context) {
-      return AlertDialog(
-        title: Text(title),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: controller,
-            autofocus: true,
-            maxLength: maxLength,
-            decoration: InputDecoration(labelText: label, hintText: hint),
-            validator: (value) {
-              final text = (value ?? '').trim();
-              if (text.isEmpty) {
-                return context.tr('Informe um nome.');
-              }
-              return validator?.call(text);
-            },
-            onFieldSubmitted: (_) {
-              if (formKey.currentState?.validate() ?? false) {
-                Navigator.of(context).pop(controller.text.trim());
-              }
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.tr('Cancelar')),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState?.validate() ?? false) {
-                Navigator.of(context).pop(controller.text.trim());
-              }
-            },
-            child: Text(confirmLabel ?? context.tr('Confirmar')),
-          ),
-        ],
-      );
-    },
+    builder: (context) => _TextPromptDialog(
+      title: title,
+      label: label,
+      hint: hint,
+      initialValue: initialValue,
+      confirmLabel: confirmLabel,
+      maxLength: maxLength,
+      validator: validator,
+    ),
   );
-  controller.dispose();
-  return result;
+}
+
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog({
+    required this.title,
+    required this.label,
+    required this.hint,
+    required this.initialValue,
+    required this.confirmLabel,
+    required this.maxLength,
+    required this.validator,
+  });
+
+  final String title;
+  final String label;
+  final String? hint;
+  final String initialValue;
+  final String? confirmLabel;
+  final int maxLength;
+  final String? Function(String value)? validator;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue,
+  );
+  final _formKey = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_formKey.currentState?.validate() ?? false) {
+      Navigator.of(context).pop(_controller.text.trim());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: widget.maxLength,
+          decoration: InputDecoration(
+            labelText: widget.label,
+            hintText: widget.hint,
+          ),
+          validator: (value) {
+            final text = (value ?? '').trim();
+            if (text.isEmpty) {
+              return context.tr('Informe um nome.');
+            }
+            return widget.validator?.call(text);
+          },
+          onFieldSubmitted: (_) => _submit(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.tr('Cancelar')),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel ?? context.tr('Confirmar')),
+        ),
+      ],
+    );
+  }
 }
 
 void showAppSnack(BuildContext context, String message, {bool error = false}) {

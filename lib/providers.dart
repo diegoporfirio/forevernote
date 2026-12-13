@@ -338,6 +338,7 @@ class BackupState {
     this.backups = const [],
     this.lastBackupAt,
     this.lastSyncAt,
+    this.pendingChanges = false,
   });
 
   final bool configured;
@@ -349,6 +350,7 @@ class BackupState {
   final List<DriveBackupFile> backups;
   final DateTime? lastBackupAt;
   final DateTime? lastSyncAt;
+  final bool pendingChanges;
 
   BackupState copyWith({
     bool? configured,
@@ -360,6 +362,7 @@ class BackupState {
     List<DriveBackupFile>? backups,
     DateTime? lastBackupAt,
     DateTime? lastSyncAt,
+    bool? pendingChanges,
     bool clearMessage = false,
     bool clearError = false,
     bool clearAccount = false,
@@ -374,6 +377,7 @@ class BackupState {
       backups: backups ?? this.backups,
       lastBackupAt: lastBackupAt ?? this.lastBackupAt,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+      pendingChanges: pendingChanges ?? this.pendingChanges,
     );
   }
 }
@@ -427,6 +431,12 @@ class BackupController extends Notifier<BackupState> {
     state = state.copyWith(connected: saved, accountEmail: _drive.accountEmail);
     if (saved) {
       await refresh(silent: true);
+    }
+  }
+
+  void markPendingChanges() {
+    if (!state.pendingChanges) {
+      state = state.copyWith(pendingChanges: true);
     }
   }
 
@@ -686,6 +696,7 @@ class BackupController extends Notifier<BackupState> {
         accountEmail: _drive.accountEmail,
         lastBackupAt: uploadedBackup != null ? now : state.lastBackupAt,
         lastSyncAt: now,
+        pendingChanges: false,
         message: '${parts.join(' • ')}.',
       );
     });
@@ -1013,3 +1024,7 @@ class BackupController extends Notifier<BackupState> {
 
 final backupControllerProvider =
     NotifierProvider<BackupController, BackupState>(BackupController.new);
+
+final unresolvedConflictCountProvider = StreamProvider<int>((ref) {
+  return ref.watch(databaseProvider).watchUnresolvedConflictCount();
+});

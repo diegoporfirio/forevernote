@@ -5049,6 +5049,584 @@ class NoteImageTextsCompanion extends UpdateCompanion<NoteImageText> {
   }
 }
 
+class $NoteConflictsTable extends NoteConflicts
+    with TableInfo<$NoteConflictsTable, NoteConflict> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NoteConflictsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _noteIdMeta = const VerificationMeta('noteId');
+  @override
+  late final GeneratedColumn<int> noteId = GeneratedColumn<int>(
+    'note_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES notes (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _otherNoteIdMeta = const VerificationMeta(
+    'otherNoteId',
+  );
+  @override
+  late final GeneratedColumn<int> otherNoteId = GeneratedColumn<int>(
+    'other_note_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES notes (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _localTitleMeta = const VerificationMeta(
+    'localTitle',
+  );
+  @override
+  late final GeneratedColumn<String> localTitle = GeneratedColumn<String>(
+    'local_title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localContentMeta = const VerificationMeta(
+    'localContent',
+  );
+  @override
+  late final GeneratedColumn<String> localContent = GeneratedColumn<String>(
+    'local_content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _remoteTitleMeta = const VerificationMeta(
+    'remoteTitle',
+  );
+  @override
+  late final GeneratedColumn<String> remoteTitle = GeneratedColumn<String>(
+    'remote_title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _remoteContentMeta = const VerificationMeta(
+    'remoteContent',
+  );
+  @override
+  late final GeneratedColumn<String> remoteContent = GeneratedColumn<String>(
+    'remote_content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _resolvedAtMeta = const VerificationMeta(
+    'resolvedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> resolvedAt = GeneratedColumn<DateTime>(
+    'resolved_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    noteId,
+    otherNoteId,
+    localTitle,
+    localContent,
+    remoteTitle,
+    remoteContent,
+    createdAt,
+    resolvedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'note_conflicts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<NoteConflict> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('note_id')) {
+      context.handle(
+        _noteIdMeta,
+        noteId.isAcceptableOrUnknown(data['note_id']!, _noteIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_noteIdMeta);
+    }
+    if (data.containsKey('other_note_id')) {
+      context.handle(
+        _otherNoteIdMeta,
+        otherNoteId.isAcceptableOrUnknown(
+          data['other_note_id']!,
+          _otherNoteIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('local_title')) {
+      context.handle(
+        _localTitleMeta,
+        localTitle.isAcceptableOrUnknown(data['local_title']!, _localTitleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_localTitleMeta);
+    }
+    if (data.containsKey('local_content')) {
+      context.handle(
+        _localContentMeta,
+        localContent.isAcceptableOrUnknown(
+          data['local_content']!,
+          _localContentMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_localContentMeta);
+    }
+    if (data.containsKey('remote_title')) {
+      context.handle(
+        _remoteTitleMeta,
+        remoteTitle.isAcceptableOrUnknown(
+          data['remote_title']!,
+          _remoteTitleMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_remoteTitleMeta);
+    }
+    if (data.containsKey('remote_content')) {
+      context.handle(
+        _remoteContentMeta,
+        remoteContent.isAcceptableOrUnknown(
+          data['remote_content']!,
+          _remoteContentMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_remoteContentMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('resolved_at')) {
+      context.handle(
+        _resolvedAtMeta,
+        resolvedAt.isAcceptableOrUnknown(data['resolved_at']!, _resolvedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  NoteConflict map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NoteConflict(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      noteId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}note_id'],
+      )!,
+      otherNoteId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}other_note_id'],
+      ),
+      localTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_title'],
+      )!,
+      localContent: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_content'],
+      )!,
+      remoteTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}remote_title'],
+      )!,
+      remoteContent: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}remote_content'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      resolvedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}resolved_at'],
+      ),
+    );
+  }
+
+  @override
+  $NoteConflictsTable createAlias(String alias) {
+    return $NoteConflictsTable(attachedDatabase, alias);
+  }
+}
+
+class NoteConflict extends DataClass implements Insertable<NoteConflict> {
+  final int id;
+  final int noteId;
+  final int? otherNoteId;
+  final String localTitle;
+  final String localContent;
+  final String remoteTitle;
+  final String remoteContent;
+  final DateTime createdAt;
+  final DateTime? resolvedAt;
+  const NoteConflict({
+    required this.id,
+    required this.noteId,
+    this.otherNoteId,
+    required this.localTitle,
+    required this.localContent,
+    required this.remoteTitle,
+    required this.remoteContent,
+    required this.createdAt,
+    this.resolvedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['note_id'] = Variable<int>(noteId);
+    if (!nullToAbsent || otherNoteId != null) {
+      map['other_note_id'] = Variable<int>(otherNoteId);
+    }
+    map['local_title'] = Variable<String>(localTitle);
+    map['local_content'] = Variable<String>(localContent);
+    map['remote_title'] = Variable<String>(remoteTitle);
+    map['remote_content'] = Variable<String>(remoteContent);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || resolvedAt != null) {
+      map['resolved_at'] = Variable<DateTime>(resolvedAt);
+    }
+    return map;
+  }
+
+  NoteConflictsCompanion toCompanion(bool nullToAbsent) {
+    return NoteConflictsCompanion(
+      id: Value(id),
+      noteId: Value(noteId),
+      otherNoteId: otherNoteId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(otherNoteId),
+      localTitle: Value(localTitle),
+      localContent: Value(localContent),
+      remoteTitle: Value(remoteTitle),
+      remoteContent: Value(remoteContent),
+      createdAt: Value(createdAt),
+      resolvedAt: resolvedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resolvedAt),
+    );
+  }
+
+  factory NoteConflict.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NoteConflict(
+      id: serializer.fromJson<int>(json['id']),
+      noteId: serializer.fromJson<int>(json['noteId']),
+      otherNoteId: serializer.fromJson<int?>(json['otherNoteId']),
+      localTitle: serializer.fromJson<String>(json['localTitle']),
+      localContent: serializer.fromJson<String>(json['localContent']),
+      remoteTitle: serializer.fromJson<String>(json['remoteTitle']),
+      remoteContent: serializer.fromJson<String>(json['remoteContent']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      resolvedAt: serializer.fromJson<DateTime?>(json['resolvedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'noteId': serializer.toJson<int>(noteId),
+      'otherNoteId': serializer.toJson<int?>(otherNoteId),
+      'localTitle': serializer.toJson<String>(localTitle),
+      'localContent': serializer.toJson<String>(localContent),
+      'remoteTitle': serializer.toJson<String>(remoteTitle),
+      'remoteContent': serializer.toJson<String>(remoteContent),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'resolvedAt': serializer.toJson<DateTime?>(resolvedAt),
+    };
+  }
+
+  NoteConflict copyWith({
+    int? id,
+    int? noteId,
+    Value<int?> otherNoteId = const Value.absent(),
+    String? localTitle,
+    String? localContent,
+    String? remoteTitle,
+    String? remoteContent,
+    DateTime? createdAt,
+    Value<DateTime?> resolvedAt = const Value.absent(),
+  }) => NoteConflict(
+    id: id ?? this.id,
+    noteId: noteId ?? this.noteId,
+    otherNoteId: otherNoteId.present ? otherNoteId.value : this.otherNoteId,
+    localTitle: localTitle ?? this.localTitle,
+    localContent: localContent ?? this.localContent,
+    remoteTitle: remoteTitle ?? this.remoteTitle,
+    remoteContent: remoteContent ?? this.remoteContent,
+    createdAt: createdAt ?? this.createdAt,
+    resolvedAt: resolvedAt.present ? resolvedAt.value : this.resolvedAt,
+  );
+  NoteConflict copyWithCompanion(NoteConflictsCompanion data) {
+    return NoteConflict(
+      id: data.id.present ? data.id.value : this.id,
+      noteId: data.noteId.present ? data.noteId.value : this.noteId,
+      otherNoteId: data.otherNoteId.present
+          ? data.otherNoteId.value
+          : this.otherNoteId,
+      localTitle: data.localTitle.present
+          ? data.localTitle.value
+          : this.localTitle,
+      localContent: data.localContent.present
+          ? data.localContent.value
+          : this.localContent,
+      remoteTitle: data.remoteTitle.present
+          ? data.remoteTitle.value
+          : this.remoteTitle,
+      remoteContent: data.remoteContent.present
+          ? data.remoteContent.value
+          : this.remoteContent,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      resolvedAt: data.resolvedAt.present
+          ? data.resolvedAt.value
+          : this.resolvedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NoteConflict(')
+          ..write('id: $id, ')
+          ..write('noteId: $noteId, ')
+          ..write('otherNoteId: $otherNoteId, ')
+          ..write('localTitle: $localTitle, ')
+          ..write('localContent: $localContent, ')
+          ..write('remoteTitle: $remoteTitle, ')
+          ..write('remoteContent: $remoteContent, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('resolvedAt: $resolvedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    noteId,
+    otherNoteId,
+    localTitle,
+    localContent,
+    remoteTitle,
+    remoteContent,
+    createdAt,
+    resolvedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NoteConflict &&
+          other.id == this.id &&
+          other.noteId == this.noteId &&
+          other.otherNoteId == this.otherNoteId &&
+          other.localTitle == this.localTitle &&
+          other.localContent == this.localContent &&
+          other.remoteTitle == this.remoteTitle &&
+          other.remoteContent == this.remoteContent &&
+          other.createdAt == this.createdAt &&
+          other.resolvedAt == this.resolvedAt);
+}
+
+class NoteConflictsCompanion extends UpdateCompanion<NoteConflict> {
+  final Value<int> id;
+  final Value<int> noteId;
+  final Value<int?> otherNoteId;
+  final Value<String> localTitle;
+  final Value<String> localContent;
+  final Value<String> remoteTitle;
+  final Value<String> remoteContent;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> resolvedAt;
+  const NoteConflictsCompanion({
+    this.id = const Value.absent(),
+    this.noteId = const Value.absent(),
+    this.otherNoteId = const Value.absent(),
+    this.localTitle = const Value.absent(),
+    this.localContent = const Value.absent(),
+    this.remoteTitle = const Value.absent(),
+    this.remoteContent = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+  });
+  NoteConflictsCompanion.insert({
+    this.id = const Value.absent(),
+    required int noteId,
+    this.otherNoteId = const Value.absent(),
+    required String localTitle,
+    required String localContent,
+    required String remoteTitle,
+    required String remoteContent,
+    this.createdAt = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+  }) : noteId = Value(noteId),
+       localTitle = Value(localTitle),
+       localContent = Value(localContent),
+       remoteTitle = Value(remoteTitle),
+       remoteContent = Value(remoteContent);
+  static Insertable<NoteConflict> custom({
+    Expression<int>? id,
+    Expression<int>? noteId,
+    Expression<int>? otherNoteId,
+    Expression<String>? localTitle,
+    Expression<String>? localContent,
+    Expression<String>? remoteTitle,
+    Expression<String>? remoteContent,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? resolvedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (noteId != null) 'note_id': noteId,
+      if (otherNoteId != null) 'other_note_id': otherNoteId,
+      if (localTitle != null) 'local_title': localTitle,
+      if (localContent != null) 'local_content': localContent,
+      if (remoteTitle != null) 'remote_title': remoteTitle,
+      if (remoteContent != null) 'remote_content': remoteContent,
+      if (createdAt != null) 'created_at': createdAt,
+      if (resolvedAt != null) 'resolved_at': resolvedAt,
+    });
+  }
+
+  NoteConflictsCompanion copyWith({
+    Value<int>? id,
+    Value<int>? noteId,
+    Value<int?>? otherNoteId,
+    Value<String>? localTitle,
+    Value<String>? localContent,
+    Value<String>? remoteTitle,
+    Value<String>? remoteContent,
+    Value<DateTime>? createdAt,
+    Value<DateTime?>? resolvedAt,
+  }) {
+    return NoteConflictsCompanion(
+      id: id ?? this.id,
+      noteId: noteId ?? this.noteId,
+      otherNoteId: otherNoteId ?? this.otherNoteId,
+      localTitle: localTitle ?? this.localTitle,
+      localContent: localContent ?? this.localContent,
+      remoteTitle: remoteTitle ?? this.remoteTitle,
+      remoteContent: remoteContent ?? this.remoteContent,
+      createdAt: createdAt ?? this.createdAt,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (noteId.present) {
+      map['note_id'] = Variable<int>(noteId.value);
+    }
+    if (otherNoteId.present) {
+      map['other_note_id'] = Variable<int>(otherNoteId.value);
+    }
+    if (localTitle.present) {
+      map['local_title'] = Variable<String>(localTitle.value);
+    }
+    if (localContent.present) {
+      map['local_content'] = Variable<String>(localContent.value);
+    }
+    if (remoteTitle.present) {
+      map['remote_title'] = Variable<String>(remoteTitle.value);
+    }
+    if (remoteContent.present) {
+      map['remote_content'] = Variable<String>(remoteContent.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (resolvedAt.present) {
+      map['resolved_at'] = Variable<DateTime>(resolvedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NoteConflictsCompanion(')
+          ..write('id: $id, ')
+          ..write('noteId: $noteId, ')
+          ..write('otherNoteId: $otherNoteId, ')
+          ..write('localTitle: $localTitle, ')
+          ..write('localContent: $localContent, ')
+          ..write('remoteTitle: $remoteTitle, ')
+          ..write('remoteContent: $remoteContent, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('resolvedAt: $resolvedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5068,6 +5646,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $NoteImageTextsTable noteImageTexts = $NoteImageTextsTable(this);
+  late final $NoteConflictsTable noteConflicts = $NoteConflictsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5087,6 +5666,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     reminders,
     attachmentTexts,
     noteImageTexts,
+    noteConflicts,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5152,6 +5732,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('note_image_texts', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'notes',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('note_conflicts', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'notes',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('note_conflicts', kind: UpdateKind.update)],
     ),
   ]);
 }
@@ -9795,6 +10389,489 @@ typedef $$NoteImageTextsTableProcessedTableManager =
       NoteImageText,
       PrefetchHooks Function({bool noteId})
     >;
+typedef $$NoteConflictsTableCreateCompanionBuilder =
+    NoteConflictsCompanion Function({
+      Value<int> id,
+      required int noteId,
+      Value<int?> otherNoteId,
+      required String localTitle,
+      required String localContent,
+      required String remoteTitle,
+      required String remoteContent,
+      Value<DateTime> createdAt,
+      Value<DateTime?> resolvedAt,
+    });
+typedef $$NoteConflictsTableUpdateCompanionBuilder =
+    NoteConflictsCompanion Function({
+      Value<int> id,
+      Value<int> noteId,
+      Value<int?> otherNoteId,
+      Value<String> localTitle,
+      Value<String> localContent,
+      Value<String> remoteTitle,
+      Value<String> remoteContent,
+      Value<DateTime> createdAt,
+      Value<DateTime?> resolvedAt,
+    });
+
+final class $$NoteConflictsTableReferences
+    extends BaseReferences<_$AppDatabase, $NoteConflictsTable, NoteConflict> {
+  $$NoteConflictsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $NotesTable _noteIdTable(_$AppDatabase db) =>
+      db.notes.createAlias('note_conflicts__note_id__notes__id');
+
+  $$NotesTableProcessedTableManager get noteId {
+    final $_column = $_itemColumn<int>('note_id')!;
+
+    final manager = $$NotesTableTableManager(
+      $_db,
+      $_db.notes,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_noteIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $NotesTable _otherNoteIdTable(_$AppDatabase db) =>
+      db.notes.createAlias('note_conflicts__other_note_id__notes__id');
+
+  $$NotesTableProcessedTableManager? get otherNoteId {
+    final $_column = $_itemColumn<int>('other_note_id');
+    if ($_column == null) return null;
+    final manager = $$NotesTableTableManager(
+      $_db,
+      $_db.notes,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_otherNoteIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$NoteConflictsTableFilterComposer
+    extends Composer<_$AppDatabase, $NoteConflictsTable> {
+  $$NoteConflictsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localTitle => $composableBuilder(
+    column: $table.localTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localContent => $composableBuilder(
+    column: $table.localContent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get remoteTitle => $composableBuilder(
+    column: $table.remoteTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get remoteContent => $composableBuilder(
+    column: $table.remoteContent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$NotesTableFilterComposer get noteId {
+    final $$NotesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.noteId,
+      referencedTable: $db.notes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NotesTableFilterComposer(
+            $db: $db,
+            $table: $db.notes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$NotesTableFilterComposer get otherNoteId {
+    final $$NotesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.otherNoteId,
+      referencedTable: $db.notes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NotesTableFilterComposer(
+            $db: $db,
+            $table: $db.notes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$NoteConflictsTableOrderingComposer
+    extends Composer<_$AppDatabase, $NoteConflictsTable> {
+  $$NoteConflictsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localTitle => $composableBuilder(
+    column: $table.localTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localContent => $composableBuilder(
+    column: $table.localContent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get remoteTitle => $composableBuilder(
+    column: $table.remoteTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get remoteContent => $composableBuilder(
+    column: $table.remoteContent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$NotesTableOrderingComposer get noteId {
+    final $$NotesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.noteId,
+      referencedTable: $db.notes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NotesTableOrderingComposer(
+            $db: $db,
+            $table: $db.notes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$NotesTableOrderingComposer get otherNoteId {
+    final $$NotesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.otherNoteId,
+      referencedTable: $db.notes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NotesTableOrderingComposer(
+            $db: $db,
+            $table: $db.notes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$NoteConflictsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $NoteConflictsTable> {
+  $$NoteConflictsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get localTitle => $composableBuilder(
+    column: $table.localTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get localContent => $composableBuilder(
+    column: $table.localContent,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get remoteTitle => $composableBuilder(
+    column: $table.remoteTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get remoteContent => $composableBuilder(
+    column: $table.remoteContent,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => column,
+  );
+
+  $$NotesTableAnnotationComposer get noteId {
+    final $$NotesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.noteId,
+      referencedTable: $db.notes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NotesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.notes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$NotesTableAnnotationComposer get otherNoteId {
+    final $$NotesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.otherNoteId,
+      referencedTable: $db.notes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NotesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.notes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$NoteConflictsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $NoteConflictsTable,
+          NoteConflict,
+          $$NoteConflictsTableFilterComposer,
+          $$NoteConflictsTableOrderingComposer,
+          $$NoteConflictsTableAnnotationComposer,
+          $$NoteConflictsTableCreateCompanionBuilder,
+          $$NoteConflictsTableUpdateCompanionBuilder,
+          (NoteConflict, $$NoteConflictsTableReferences),
+          NoteConflict,
+          PrefetchHooks Function({bool noteId, bool otherNoteId})
+        > {
+  $$NoteConflictsTableTableManager(_$AppDatabase db, $NoteConflictsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$NoteConflictsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$NoteConflictsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$NoteConflictsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> noteId = const Value.absent(),
+                Value<int?> otherNoteId = const Value.absent(),
+                Value<String> localTitle = const Value.absent(),
+                Value<String> localContent = const Value.absent(),
+                Value<String> remoteTitle = const Value.absent(),
+                Value<String> remoteContent = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> resolvedAt = const Value.absent(),
+              }) => NoteConflictsCompanion(
+                id: id,
+                noteId: noteId,
+                otherNoteId: otherNoteId,
+                localTitle: localTitle,
+                localContent: localContent,
+                remoteTitle: remoteTitle,
+                remoteContent: remoteContent,
+                createdAt: createdAt,
+                resolvedAt: resolvedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int noteId,
+                Value<int?> otherNoteId = const Value.absent(),
+                required String localTitle,
+                required String localContent,
+                required String remoteTitle,
+                required String remoteContent,
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> resolvedAt = const Value.absent(),
+              }) => NoteConflictsCompanion.insert(
+                id: id,
+                noteId: noteId,
+                otherNoteId: otherNoteId,
+                localTitle: localTitle,
+                localContent: localContent,
+                remoteTitle: remoteTitle,
+                remoteContent: remoteContent,
+                createdAt: createdAt,
+                resolvedAt: resolvedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$NoteConflictsTable, NoteConflict>(table),
+                  $$NoteConflictsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({noteId = false, otherNoteId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (noteId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.noteId,
+                        referencedTable: $$NoteConflictsTableReferences
+                            ._noteIdTable(db),
+                        referencedColumn: $$NoteConflictsTableReferences
+                            ._noteIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+                    if (otherNoteId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.otherNoteId,
+                        referencedTable: $$NoteConflictsTableReferences
+                            ._otherNoteIdTable(db),
+                        referencedColumn: $$NoteConflictsTableReferences
+                            ._otherNoteIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$NoteConflictsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $NoteConflictsTable,
+      NoteConflict,
+      $$NoteConflictsTableFilterComposer,
+      $$NoteConflictsTableOrderingComposer,
+      $$NoteConflictsTableAnnotationComposer,
+      $$NoteConflictsTableCreateCompanionBuilder,
+      $$NoteConflictsTableUpdateCompanionBuilder,
+      (NoteConflict, $$NoteConflictsTableReferences),
+      NoteConflict,
+      PrefetchHooks Function({bool noteId, bool otherNoteId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -9826,4 +10903,6 @@ class $AppDatabaseManager {
       $$AttachmentTextsTableTableManager(_db, _db.attachmentTexts);
   $$NoteImageTextsTableTableManager get noteImageTexts =>
       $$NoteImageTextsTableTableManager(_db, _db.noteImageTexts);
+  $$NoteConflictsTableTableManager get noteConflicts =>
+      $$NoteConflictsTableTableManager(_db, _db.noteConflicts);
 }

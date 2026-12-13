@@ -159,3 +159,21 @@ class NoteImageTexts extends Table {
   @override
   Set<Column<Object>> get primaryKey => {noteId, imageHash};
 }
+
+/// Two versions of the same note preserved when devices edit it concurrently.
+class NoteConflicts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get noteId =>
+      integer().references(Notes, #id, onDelete: KeyAction.cascade)();
+  IntColumn get otherNoteId => integer().nullable().references(
+    Notes,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  TextColumn get localTitle => text()();
+  TextColumn get localContent => text()();
+  TextColumn get remoteTitle => text()();
+  TextColumn get remoteContent => text()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get resolvedAt => dateTime().nullable()();
+}

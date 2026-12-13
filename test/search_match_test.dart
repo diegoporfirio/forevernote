@@ -1,0 +1,75 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/search/search_text.dart';
+
+void main() {
+  test('finds a match in the note title and body', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Contrato de aluguel',
+      content: jsonEncode([
+        {'insert': 'O imóvel fica na rua principal.\n'},
+      ]),
+    );
+
+    final title = await database.findSearchMatch(noteId, 'aluguel');
+    expect(title?.source, SearchMatchSource.note);
+    expect(title?.snippet, contains('aluguel'));
+
+    final body = await database.findSearchMatch(noteId, 'principal');
+    expect(body?.source, SearchMatchSource.note);
+    expect(body?.snippet, contains('principal'));
+  });
+
+  test('finds matches in PDF, image, and attachment text', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Documentos',
+      content: jsonEncode([
+        {'insert': 'texto comum\n'},
+      ]),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-1',
+        noteId: noteId,
+        name: 'contrato.pdf',
+        mimeType: 'application/pdf',
+        size: 4,
+        sha256: 'a',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+      ),
+    );
+    await database.upsertAttachmentText(
+      attachmentId: 'pdf-1',
+      noteId: noteId,
+      text: 'Contrato de aluguel do apartamento 123.',
+      status: 'done',
+      source: 'pdf',
+    );
+    await database.upsertNoteImageText(
+      noteId: noteId,
+      imageHash: 'hash',
+      content: 'Nota fiscal do aluguel',
+      status: 'done',
+    );
+
+    final pdf = await database.findSearchMatch(noteId, 'apartamento');
+    expect(pdf?.source, SearchMatchSource.pdf);
+    expect(pdf?.label, 'contrato.pdf');
+    expect(pdf?.snippet, contains('apartamento'));
+
+    final image = await database.findSearchMatch(noteId, 'fiscal');
+    expect(image?.source, SearchMatchSource.image);
+    expect(image?.snippet, contains('fiscal'));
+
+    expect(await database.findSearchMatch(noteId, 'inexistente'), equals(null));
+  });
+}

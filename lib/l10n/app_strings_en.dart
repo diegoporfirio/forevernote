@@ -1108,6 +1108,60 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Reindexação iniciada.': 'Reindexing started.',
 
+  'Sincronizado': 'Synced',
+  'Tudo sincronizado': 'Everything synced',
+  'Sincronizando': 'Syncing',
+  'Sincronizando…': 'Syncing…',
+  'Alterações pendentes': 'Pending changes',
+  'Pendente': 'Pending',
+  'Sem internet — sincroniza depois': 'Offline — will sync later',
+  'Offline': 'Offline',
+  'Erro ao sincronizar': 'Sync error',
+  'Local': 'Local',
+  'Somente local': 'This device only',
+  'Sincronizada': 'Synced',
+  'Estado desta nota no backup em nuvem: {status}':
+      'This note in the cloud backup: {status}',
+  'Última sincronização: {time}': 'Last sync: {time}',
+  'As notas ficam neste aparelho e serão sincronizadas quando o Drive estiver conectado.':
+      'Notes stay on this device and sync when Drive is connected.',
+
+  'Abrir': 'Open',
+  'Não foi possível abrir a imagem.': 'Could not open the image.',
+  'Arquivo de texto vazio.': 'Empty text file.',
+  'Pré-visualização indisponível para este formato.':
+      'Preview unavailable for this format.',
+  'Use “Salvar como…” para abrir o arquivo em outro aplicativo.':
+      'Use “Save as…” to open the file in another app.',
+
+  'Inserir vídeo do YouTube': 'Insert YouTube video',
+  'Link do vídeo': 'Video link',
+  'Inserir': 'Insert',
+  'Link do YouTube inválido.': 'Invalid YouTube link.',
+  'Vídeo do YouTube': 'YouTube video',
+  'Não foi possível abrir o vídeo.': 'Could not open the video.',
+
+  'Conflito de sincronização': 'Sync conflict',
+  'Duas versões desta nota foram preservadas. Compare e escolha qual manter.': 'Two versions of this note were preserved. Compare them and choose which one to keep.',
+  'Comparar versões': 'Compare versions',
+  'Manter atual': 'Keep current',
+  'Versão local': 'Local version',
+  'Versão da nuvem': 'Cloud version',
+  'Neste aparelho': 'On this device',
+  'Recebida da nuvem': 'Received from the cloud',
+  'Restaurar local': 'Restore local',
+  'Restaurar nuvem': 'Restore cloud',
+  'Abrir cópia': 'Open copy',
+  'Conflito resolvido.': 'Conflict resolved.',
+  'Versão restaurada.': 'Version restored.',
+  '(nota vazia)': '(empty note)',
+
+  'Desbloquear com Face ID': 'Unlock with Face ID',
+  'Desbloquear com reconhecimento facial': 'Unlock with face recognition',
+  'Desbloquear com digital': 'Unlock with fingerprint',
+  'Desbloquear com íris': 'Unlock with iris',
+  'ou': 'or',
+
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',

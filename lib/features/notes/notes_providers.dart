@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/app_database.dart';
 import '../../providers.dart';
+import '../../services/search/search_text.dart';
 import '../../services/service_providers.dart';
 
 enum NotesView { all, pinned, trash }
@@ -135,4 +136,19 @@ final noteRemindersProvider = StreamProvider.family<List<Reminder>, int>((
   noteId,
 ) {
   return ref.watch(databaseProvider).watchReminders(noteId);
+});
+
+final searchMatchProvider =
+    FutureProvider.family<SearchMatch?, ({int noteId, String query})>((
+      ref,
+      key,
+    ) {
+      return ref.watch(databaseProvider).findSearchMatch(key.noteId, key.query);
+    });
+
+final noteConflictsProvider = StreamProvider.family<List<NoteConflict>, int>((
+  ref,
+  noteId,
+) {
+  return ref.watch(databaseProvider).watchNoteConflicts(noteId);
 });
