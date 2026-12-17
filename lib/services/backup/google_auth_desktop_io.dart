@@ -45,7 +45,7 @@ class DesktopGoogleAuthService implements GoogleAuthService {
   }
 
   @override
-  Future<http.Client> client() async {
+  Future<http.Client> client({bool interactive = false}) async {
     if (!isConfigured) {
       throw GoogleAuthException(
         AppStrings.tr(
@@ -67,6 +67,12 @@ class DesktopGoogleAuthService implements GoogleAuthService {
         await _storage.delete(key: _refreshTokenKey);
         _refreshToken = null;
       }
+    }
+
+    if (!interactive) {
+      throw GoogleAuthException(
+        AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
+      );
     }
 
     final credentials = await obtainAccessCredentialsViaUserConsent(

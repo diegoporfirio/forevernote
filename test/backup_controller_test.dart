@@ -27,7 +27,7 @@ class _FakeAuth implements GoogleAuthService {
   bool get requiresWebButton => false;
 
   @override
-  Future<http.Client> client() {
+  Future<http.Client> client({bool interactive = false}) {
     throw UnimplementedError();
   }
 
@@ -50,6 +50,9 @@ class _FakeDrive extends GoogleDriveService {
   final Map<String, DateTime> deltaDates = {};
   Uint8List? manifestBytes;
   VaultMetadata? uploadedMetadata;
+  bool hasSavedSessionResult = true;
+  int listSnapshotsCalls = 0;
+  Object? listSnapshotsError;
 
   @override
   bool get isConfigured => true;
@@ -61,7 +64,7 @@ class _FakeDrive extends GoogleDriveService {
   String? get accountEmail => 'teste@forevernote.local';
 
   @override
-  Future<bool> hasSavedSession() async => true;
+  Future<bool> hasSavedSession() async => hasSavedSessionResult;
 
   @override
   Future<void> connect() async {}
@@ -94,6 +97,11 @@ class _FakeDrive extends GoogleDriveService {
 
   @override
   Future<List<DriveBackupFile>> listSnapshots() async {
+    listSnapshotsCalls++;
+    final error = listSnapshotsError;
+    if (error != null) {
+      throw error;
+    }
     return snapshots.entries
         .map(
           (entry) => DriveBackupFile(
@@ -649,4 +657,57 @@ void main() {
     );
     expect(drive.snapshots.length, 2);
   });
+
+  test(
+    'does not refresh on startup without a saved Drive authorization',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive()..hasSavedSessionResult = false;
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(backupControllerProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final state = container.read(backupControllerProvider);
+      expect(state.connected, isFalse);
+      expect(state.accountEmail, isNull);
+      expect(drive.listSnapshotsCalls, 0);
+    },
+  );
+
+  test(
+    'returns to disconnected state when Drive authorization is lost',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await _waitUntilReady(container);
+      expect(container.read(backupControllerProvider).connected, isTrue);
+      drive.listSnapshotsError = const GoogleAuthException(
+        'A sessão do Google expirou. Entre novamente.',
+      );
+
+      await container.read(backupControllerProvider.notifier).refresh();
+
+      final state = container.read(backupControllerProvider);
+      expect(state.connected, isFalse);
+      expect(state.accountEmail, isNull);
+      expect(state.error, isNotNull);
+    },
+  );
 }

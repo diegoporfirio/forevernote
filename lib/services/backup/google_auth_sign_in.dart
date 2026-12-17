@@ -37,7 +37,11 @@ class GoogleSignInAuthService implements GoogleAuthService {
   @override
   Future<bool> hasSavedSession() async {
     await restoreSession();
-    return _account != null;
+    final account = _account;
+    if (account == null) {
+      return false;
+    }
+    return await _existingAuthorization(account) != null;
   }
 
   @override
@@ -89,7 +93,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
   }
 
   @override
-  Future<http.Client> client() async {
+  Future<http.Client> client({bool interactive = false}) async {
     if (!isConfigured) {
       throw GoogleAuthException(
         AppStrings.tr('O Google Drive ainda não foi configurado neste build.'),
@@ -98,6 +102,11 @@ class GoogleSignInAuthService implements GoogleAuthService {
     await restoreSession();
     var account = _account;
     if (account == null) {
+      if (!interactive) {
+        throw GoogleAuthException(
+          AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
+        );
+      }
       if (kIsWeb || !GoogleSignIn.instance.supportsAuthenticate()) {
         throw GoogleAuthException(
           AppStrings.tr('Use o botão do Google para entrar na conta.'),
@@ -116,18 +125,32 @@ class GoogleSignInAuthService implements GoogleAuthService {
       _account = account;
     }
 
-    final authorization = await _authorize(account);
+    final authorization = await _authorize(account, interactive: interactive);
     return authorization.authClient(scopes: _scopes);
   }
 
-  Future<GoogleSignInClientAuthorization> _authorize(
+  Future<GoogleSignInClientAuthorization?> _existingAuthorization(
     GoogleSignInAccount account,
   ) async {
-    final existing = await account.authorizationClient.authorizationForScopes(
-      _scopes,
-    );
+    try {
+      return await account.authorizationClient.authorizationForScopes(_scopes);
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<GoogleSignInClientAuthorization> _authorize(
+    GoogleSignInAccount account, {
+    required bool interactive,
+  }) async {
+    final existing = await _existingAuthorization(account);
     if (existing != null) {
       return existing;
+    }
+    if (!interactive) {
+      throw GoogleAuthException(
+        AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
+      );
     }
     try {
       return await account.authorizationClient.authorizeScopes(_scopes);

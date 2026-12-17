@@ -24,12 +24,21 @@ abstract class GoogleAuthService {
 
   String? get accountEmail;
 
-  /// Checks whether a saved session exists without opening a login UI.
+  /// Checks whether a saved session with Drive authorization exists without
+  /// opening any Google UI.
+  ///
+  /// Implementations must not trigger sign-in or consent screens here.
   Future<bool> hasSavedSession();
 
   Future<void> restoreSession();
 
-  Future<http.Client> client();
+  /// Returns an HTTP client for Drive API calls.
+  ///
+  /// When [interactive] is false (the default), this must never open Google
+  /// sign-in or consent screens; if the user needs to sign in or grant access,
+  /// it throws [GoogleAuthException]. Only explicit user actions, such as the
+  /// "Connect Google Drive" button, should pass `interactive: true`.
+  Future<http.Client> client({bool interactive = false});
 
   Future<void> signOut();
 }

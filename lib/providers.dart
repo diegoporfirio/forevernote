@@ -428,7 +428,11 @@ class BackupController extends Notifier<BackupState> {
       return;
     }
     final saved = await _drive.hasSavedSession();
-    state = state.copyWith(connected: saved, accountEmail: _drive.accountEmail);
+    state = state.copyWith(
+      connected: saved,
+      accountEmail: saved ? _drive.accountEmail : null,
+      clearAccount: !saved,
+    );
     if (saved) {
       await refresh(silent: true);
     }
@@ -997,7 +1001,12 @@ class BackupController extends Notifier<BackupState> {
       await action();
       return true;
     } catch (error) {
-      state = state.copyWith(error: _describe(error));
+      final lostAuthorization = error is GoogleAuthException && state.connected;
+      state = state.copyWith(
+        error: _describe(error),
+        connected: lostAuthorization ? false : null,
+        clearAccount: lostAuthorization,
+      );
       return false;
     } finally {
       state = state.copyWith(busy: false);

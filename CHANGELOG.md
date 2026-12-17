@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Google Drive no longer opens the Google sign-in or consent screen automatically on startup when an account has no Drive authorization. Silent restore and sync only reuse existing authorization; sign-in and consent are requested only from the explicit “Connect Google Drive” action. If authorization expires while connected, the backup screen returns to the disconnected state with an in-app error.
+
 ## [0.18.0] - 2026-12-13
 
 ### Changed
