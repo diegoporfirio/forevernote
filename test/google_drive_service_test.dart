@@ -33,6 +33,7 @@ class _FakeAuth implements GoogleAuthService {
 
   final http.Client _client;
   bool signedOut = false;
+  final List<bool> interactiveCalls = [];
 
   @override
   String? get accountEmail => 'teste@forevernote.local';
@@ -44,7 +45,10 @@ class _FakeAuth implements GoogleAuthService {
   bool get requiresWebButton => false;
 
   @override
-  Future<http.Client> client() async => _client;
+  Future<http.Client> client({bool interactive = false}) async {
+    interactiveCalls.add(interactive);
+    return _client;
+  }
 
   @override
   Future<bool> hasSavedSession() async => true;
@@ -368,6 +372,18 @@ void main() {
     final service = GoogleDriveService(auth);
     await service.disconnect();
     expect(auth.signedOut, isTrue);
+  });
+
+  test('prompts for authorization only on explicit connect', () async {
+    final server = _FakeDriveServer();
+    final auth = _FakeAuth(server.client);
+    final service = GoogleDriveService(auth);
+
+    await service.connect();
+    expect(auth.interactiveCalls, [true]);
+
+    await service.listSnapshots();
+    expect(auth.interactiveCalls, [true, false]);
   });
 }
 

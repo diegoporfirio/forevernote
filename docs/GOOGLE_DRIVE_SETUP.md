@@ -14,11 +14,17 @@ folder. Broad Drive access and a security audit are not required.
    - App name: `ForeverNote`.
    - Support email and developer contact information.
    - Scopes: add only `https://www.googleapis.com/auth/drive.file`.
-   - Test users: add your account while testing.
-4. When ready, publish the app to **Production**. In **Testing** mode the Google
-   refresh token expires after 7 days; in production it stays valid. Because the
-   scope is non-sensitive, verification is basic and does not require a security
-   audit.
+   - Test users: add your Google account while testing. In **Testing** mode only
+     accounts on the test-user list can authorize the app; other accounts see
+     **“Access blocked: ForeverNote has not completed the Google verification
+     process”**.
+4. When ready, publish the app to **Production** (Google Auth Platform →
+   **Audience** → **Publish app**, or OAuth consent screen → **Publish app**).
+   In **Testing** mode the Google refresh token expires after 7 days; in
+   production it stays valid. Because the scope is non-sensitive, verification
+   is basic and does not require a security audit; unverified production builds
+   may still show the “Google hasn’t verified this app” warning until brand
+   verification is complete.
 
 ## 2. Create the OAuth clients
 
@@ -127,6 +133,8 @@ fvm flutter build web --release --dart-define-from-file=dart_defines.json
 | “Google Drive is not configured in this build” | Missing dart-defines or the build was made without them. |
 | `redirect_uri_mismatch` on Windows | The OAuth client is not a Desktop client or the loopback port is blocked. |
 | Refresh token expires after 7 days | The consent screen is still in **Testing**. Publish it to production. |
+| “Access blocked: ForeverNote has not completed the Google verification process” (“O app não concluiu o processo de verificação do Google”) | The OAuth consent screen is in **Testing** and the signed-in account is not a **Test user**, or the app was not published to **Production**. Add the account under **Test users** (or publish the app) in Google Auth Platform → **Audience**; the `drive.file` scope does not require a security audit. |
+| The Google consent screen opens as soon as the app starts | The app no longer requests authorization on startup: silent restore only uses an existing Drive authorization. If a Google page still appears, it came from pressing **Connect Google Drive**; fix the OAuth consent screen status above. |
 | “Use the Google button to sign in” on the web | Browser sign-in must start from the official Google Identity Services button, then Drive must be authorized. |
 | “App not verified” warning | Normal until basic verification is complete; the `drive.file` scope does not require a security audit. |
 | Empty list on another account | Each account has its own `ForeverNote` folder; a backup belongs to the account that created it. |

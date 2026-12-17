@@ -61,7 +61,7 @@ class GoogleDriveService {
   }
 
   Future<void> connect() async {
-    final client = await _auth.client();
+    final client = await _auth.client(interactive: true);
     client.close();
   }
 

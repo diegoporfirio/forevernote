@@ -24,7 +24,8 @@ class _FakeAuth implements GoogleAuthService {
   bool get requiresWebButton => false;
 
   @override
-  Future<http.Client> client() => throw UnimplementedError();
+  Future<http.Client> client({bool interactive = false}) =>
+      throw UnimplementedError();
 
   @override
   Future<bool> hasSavedSession() async => false;
