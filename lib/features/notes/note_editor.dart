@@ -27,6 +27,7 @@ import '../../services/share_service.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
 import 'encrypted_text_embed.dart';
+import 'editor_toolbar.dart';
 import 'note_history_dialog.dart';
 import 'reminder_dialog.dart';
 import 'notes_providers.dart';
@@ -782,7 +783,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             ),
           NoteConflictBanner(noteId: note.id, onReload: _reloadNote),
           if (!note.isTrashed)
-            _EditorToolbar(
+            EditorToolbar(
               controller: quill,
               onInsertImage: _insertImage,
               onAttach: _attachFile,
@@ -1228,99 +1229,6 @@ class _EditorTitle extends StatelessWidget {
                 fontWeight: FontWeight.w500,
                 fontSize: 32,
                 color: context.palette.inkMuted.withValues(alpha: 0.45),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EditorToolbar extends StatelessWidget {
-  const _EditorToolbar({
-    required this.controller,
-    required this.onInsertImage,
-    required this.onAttach,
-    required this.onEncryptSelection,
-    required this.onInsertYoutube,
-  });
-
-  final QuillController controller;
-  final VoidCallback onInsertImage;
-  final VoidCallback onAttach;
-  final VoidCallback onEncryptSelection;
-  final VoidCallback onInsertYoutube;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 824),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 6, 24, 2),
-          child: Container(
-            decoration: BoxDecoration(
-              color: palette.surfaceMuted.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: palette.divider),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            child: QuillSimpleToolbar(
-              controller: controller,
-              config: QuillSimpleToolbarConfig(
-                multiRowsDisplay: true,
-                showDividers: true,
-                showFontFamily: false,
-                showFontSize: false,
-                showBoldButton: true,
-                showItalicButton: true,
-                showUnderLineButton: true,
-                showStrikeThrough: true,
-                showInlineCode: true,
-                showColorButton: false,
-                showBackgroundColorButton: false,
-                showClearFormat: false,
-                showAlignmentButtons: false,
-                showHeaderStyle: true,
-                showListNumbers: true,
-                showListBullets: true,
-                showListCheck: true,
-                showCodeBlock: true,
-                showQuote: true,
-                showIndent: false,
-                showLink: true,
-                showUndo: true,
-                showRedo: true,
-                showDirection: false,
-                showSearchButton: false,
-                showSubscript: false,
-                showSuperscript: false,
-                showSmallButton: false,
-                showLineHeightButton: false,
-                customButtons: [
-                  QuillToolbarCustomButtonOptions(
-                    tooltip: context.tr('Inserir imagem'),
-                    icon: const Icon(Icons.image_outlined, size: 17),
-                    onPressed: onInsertImage,
-                  ),
-                  QuillToolbarCustomButtonOptions(
-                    tooltip: context.tr('Anexar arquivo'),
-                    icon: const Icon(Icons.attach_file, size: 17),
-                    onPressed: onAttach,
-                  ),
-                  QuillToolbarCustomButtonOptions(
-                    tooltip: context.tr('Inserir vídeo do YouTube'),
-                    icon: const Icon(Icons.smart_display_outlined, size: 17),
-                    onPressed: onInsertYoutube,
-                  ),
-                  QuillToolbarCustomButtonOptions(
-                    tooltip: context.tr('Criptografar trecho'),
-                    icon: const Icon(Icons.lock_outline, size: 17),
-                    onPressed: onEncryptSelection,
-                  ),
-                ],
               ),
             ),
           ),
