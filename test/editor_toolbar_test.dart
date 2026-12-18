@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_theme.dart';
+import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/features/notes/editor_toolbar.dart';
 
 Future<void> _pumpToolbar(
@@ -98,6 +99,7 @@ void main() {
       'editor-toolbar-style',
       'editor-toolbar-bold',
       'editor-toolbar-attach',
+      'editor-toolbar-checklist',
     ]) {
       final rect = tester.getRect(find.byKey(ValueKey(key)));
       expect(rect.left, greaterThanOrEqualTo(toolbarRect.left));
@@ -171,6 +173,65 @@ void main() {
       controller.getSelectionStyle().attributes.containsKey('list'),
       isFalse,
     );
+  });
+
+  testWidgets('removes checklist formatting with a collapsed selection', (
+    tester,
+  ) async {
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'Item'},
+        {
+          'insert': '\n',
+          'attributes': {'list': 'unchecked'},
+        },
+      ]),
+      selection: const TextSelection.collapsed(offset: 4),
+    );
+    await _pumpToolbar(tester, controller: controller, width: 820);
+
+    await tester.tap(find.byKey(const ValueKey('editor-toolbar-checklist')));
+    await tester.pump();
+
+    expect(
+      controller.getSelectionStyle().attributes.containsKey('list'),
+      isFalse,
+    );
+    expect(controller.document.toPlainText(), 'Item\n');
+  });
+
+  testWidgets('inserts a table through the toolbar dialog', (tester) async {
+    final controller = _controllerWithSelection('texto');
+    await _pumpToolbar(tester, controller: controller, width: 820);
+
+    await tester.tap(find.byKey(const ValueKey('editor-toolbar-table')));
+    await tester.pumpAndSettle();
+    expect(find.text('Inserir tabela'), findsOneWidget);
+    expect(find.text('Linhas'), findsOneWidget);
+    expect(find.text('Colunas'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('table-rows-plus')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('table-dialog-confirm')));
+    await tester.pumpAndSettle();
+
+    final ops = controller.document.toDelta().toJson();
+    final embedOp = ops.cast<Map>().firstWhere(
+      (op) =>
+          op['insert'] is Map &&
+          (op['insert'] as Map).containsKey(tableEmbedType),
+    );
+    final table = NoteTable.tryDecode(
+      (embedOp['insert'] as Map)[tableEmbedType],
+    );
+    expect(table, isNotNull);
+    expect(table!.rowCount, 4);
+    expect(table.columnCount, 3);
+    expect(table.headerRow, isTrue);
+    final plain = controller.document.toPlainText();
+    final embedOffset = plain.indexOf('\uFFFC');
+    final line = controller.document.queryChild(embedOffset).node as Line;
+    expect(line.children.length, 1);
   });
 
   testWidgets('selects heading styles and resets to normal', (tester) async {

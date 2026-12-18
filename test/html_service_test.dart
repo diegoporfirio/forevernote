@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/services/html_service.dart';
 
 void main() {
@@ -68,5 +69,57 @@ void main() {
 
   test('does not break on invalid Delta', () {
     expect(service.exportDelta('não é json'), isEmpty);
+  });
+
+  test('exports and imports tables as HTML tables', () {
+    final table = NoteTable.empty(rows: 2, columns: 2)
+        .withCell(0, 0, 'Nome')
+        .withCell(0, 1, 'Valor')
+        .withCell(1, 0, 'A')
+        .withCell(1, 1, 'B');
+    final html = service.exportDelta(
+      jsonEncode([
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    expect(html, contains('<table'));
+    expect(html, contains('<th>Nome</th>'));
+    expect(html, contains('<td>A</td>'));
+
+    final imported = service.importHtml('''
+<html><body>
+<p>Antes</p>
+<table>
+  <thead><tr><th>Nome</th><th>Valor</th></tr></thead>
+  <tbody>
+    <tr><td>A</td><td>B</td></tr>
+    <tr><td>C</td><td>D</td></tr>
+  </tbody>
+</table>
+<p>Depois</p>
+</body></html>
+''');
+    expect(imported, contains(tableEmbedType));
+    expect(imported, contains('Antes'));
+    expect(imported, contains('Depois'));
+    final decoded = jsonDecode(imported) as List;
+    final embedOp = decoded.cast<Map>().firstWhere(
+      (op) =>
+          op['insert'] is Map &&
+          (op['insert'] as Map).containsKey(tableEmbedType),
+    );
+    final restored = NoteTable.tryDecode(
+      (embedOp['insert'] as Map)[tableEmbedType],
+    );
+    expect(restored, isNotNull);
+    expect(restored!.headerRow, isTrue);
+    expect(restored.rows, [
+      ['Nome', 'Valor'],
+      ['A', 'B'],
+      ['C', 'D'],
+    ]);
   });
 }

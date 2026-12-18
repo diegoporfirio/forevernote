@@ -28,10 +28,12 @@ import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
 import 'encrypted_text_embed.dart';
 import 'editor_toolbar.dart';
+import 'checklist_editing.dart';
 import 'note_history_dialog.dart';
 import 'note_search_bar.dart';
 import 'reminder_dialog.dart';
 import 'notes_providers.dart';
+import 'table_embed.dart';
 import 'tag_picker_dialog.dart';
 
 class _OpenNoteSearchIntent extends Intent {
@@ -149,10 +151,17 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     _quill?.removeListener(_scheduleSave);
     _quill?.dispose();
     final document = _documentFromJson(note.content);
-    _quill = QuillController(
+    final controller = QuillController(
       document: document,
       selection: const TextSelection.collapsed(offset: 0),
-    )..addListener(_scheduleSave);
+    );
+    controller.onReplaceText = (index, len, data) {
+      if (handleChecklistBackspace(controller, index, len, data)) {
+        return false;
+      }
+      return true;
+    };
+    _quill = controller..addListener(_scheduleSave);
     _quill!.readOnly = note.isTrashed;
     _titleController.text = note.title;
     _titleController.selection = TextSelection.collapsed(
@@ -855,6 +864,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                     ),
                     const EncryptedTextEmbedBuilder(),
                     const YoutubeEmbedBuilder(),
+                    const TableEmbedBuilder(),
                   ],
                   onLaunchUrl: (url) async {
                     final videoId = youtubeVideoId(url);
@@ -876,6 +886,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                     SingleActivator(LogicalKeyboardKey.keyF, meta: true):
                         _OpenNoteSearchIntent(),
                   },
+                  // flutter_quill offers no stable alternative to intercept a
+                  // hardware backspace at the very start of the document.
+                  // ignore: experimental_member_use
+                  onKeyPressed: (event, node) =>
+                      handleChecklistKeyEvent(quill, event),
                   customActions: {
                     _OpenNoteSearchIntent:
                         CallbackAction<_OpenNoteSearchIntent>(

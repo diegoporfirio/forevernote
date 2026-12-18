@@ -1,10 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
 
 import '../core/delta_utils.dart';
-
+import '../core/note_table.dart';
 import '../l10n/app_strings.dart';
 
 class HtmlService {
@@ -22,10 +24,7 @@ class HtmlService {
           .whereType<Map>()
           .map((row) => row.cast<String, dynamic>())
           .toList();
-      final body = QuillDeltaToHtmlConverter(
-        ops,
-        ConverterOptions.forEmail(),
-      ).convert();
+      final body = _convertOpsToHtml(ops);
       final safeTitle = const HtmlEscape().convert(effectiveTitle);
       return '''<!DOCTYPE html>
 <html lang="${AppStrings.locale.languageCode == 'pt' ? 'pt-BR' : 'en'}">
@@ -40,6 +39,8 @@ class HtmlService {
     blockquote { border-left: 4px solid #ccc; margin-left: 0; padding-left: 16px; color: #555; }
     pre { background: #f4f4f4; padding: 12px; overflow: auto; }
     code { background: #f4f4f4; padding: 2px 4px; }
+    table { border-collapse: collapse; margin: 12px 0; }
+    th, td { border: 1px solid #ccc; padding: 6px 10px; text-align: left; vertical-align: top; }
     a { color: #1f5c4d; }
   </style>
 </head>
@@ -52,9 +53,108 @@ $body
     }
   }
 
+  String _convertOpsToHtml(List<Map<String, dynamic>> ops) {
+    final buffer = StringBuffer();
+    final pending = <Map<String, dynamic>>[];
+    var skipNextNewline = false;
+
+    void flush() {
+      if (pending.isEmpty) {
+        return;
+      }
+      final converter = QuillDeltaToHtmlConverter(
+        pending.map((op) => Map<String, dynamic>.from(op)).toList(),
+        ConverterOptions.forEmail(),
+      );
+      buffer.write(converter.convert());
+      pending.clear();
+    }
+
+    for (final op in ops) {
+      final insert = op['insert'];
+      if (insert is Map && insert.containsKey(tableEmbedType)) {
+        final table = NoteTable.tryDecode(insert[tableEmbedType]);
+        if (table != null) {
+          flush();
+          buffer.write(table.toHtml());
+          skipNextNewline = true;
+          continue;
+        }
+      }
+      if (skipNextNewline) {
+        skipNextNewline = false;
+        if (insert == '\n' && op['attributes'] == null) {
+          continue;
+        }
+      }
+      pending.add(op);
+    }
+    flush();
+    return buffer.toString();
+  }
+
   /// Converts an HTML document into a Quill Delta.
   String importHtml(String html) {
-    final delta = HtmlToDelta().convert(html);
-    return jsonEncode(delta.toJson());
+    final parsed = html_parser.parse(html);
+    final tables = <String, NoteTable>{};
+    for (final element in parsed.querySelectorAll('table')) {
+      final table = _noteTableFromElement(element);
+      if (table == null) {
+        continue;
+      }
+      final token = tableToken(tables.length);
+      tables[token] = table;
+      element.replaceWith(dom.Element.tag('p')..text = token);
+    }
+    final source = tables.isEmpty ? html : (parsed.body?.innerHtml ?? html);
+    final delta = HtmlToDelta().convert(source);
+    if (tables.isEmpty) {
+      return jsonEncode(delta.toJson());
+    }
+    final ops = replaceTablePlaceholdersInDelta(delta.toJson(), tables);
+    return jsonEncode(ops);
+  }
+
+  NoteTable? _noteTableFromElement(dom.Element element) {
+    final rows = <List<String>>[];
+    var headerRow = true;
+    for (final row in _tableRows(element)) {
+      final cells = row.children
+          .where((cell) => cell.localName == 'td' || cell.localName == 'th')
+          .toList();
+      if (cells.isEmpty) {
+        continue;
+      }
+      if (rows.isEmpty) {
+        headerRow = cells.any((cell) => cell.localName == 'th');
+      }
+      rows.add([
+        for (final cell in cells)
+          cell.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+      ]);
+    }
+    if (rows.isEmpty) {
+      return null;
+    }
+    try {
+      return NoteTable(rows: rows, headerRow: headerRow);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  Iterable<dom.Element> _tableRows(dom.Element table) sync* {
+    for (final child in table.children) {
+      final name = child.localName;
+      if (name == 'tr') {
+        yield child;
+      } else if (name == 'thead' || name == 'tbody' || name == 'tfoot') {
+        for (final row in child.children) {
+          if (row.localName == 'tr') {
+            yield row;
+          }
+        }
+      }
+    }
   }
 }

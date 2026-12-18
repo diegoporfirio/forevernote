@@ -7,6 +7,7 @@ import 'package:flutter_quill_to_pdf/flutter_quill_to_pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../core/delta_utils.dart';
+import '../core/note_table.dart';
 import '../l10n/app_strings.dart';
 
 class PdfService {
@@ -39,7 +40,7 @@ class PdfService {
     }
     final converter = PDFConverter(
       pageFormat: PDFPageFormat.a4,
-      document: Delta.fromJson(decoded),
+      document: Delta.fromJson(_replaceTablesWithText(decoded)),
       fallbacks: const [],
       themeData: await _theme(),
       textDirection: ui.TextDirection.ltr,
@@ -49,5 +50,32 @@ class PdfService {
       throw StateError(AppStrings.tr('Não foi possível gerar o PDF.'));
     }
     return Uint8List.fromList(await document.save());
+  }
+
+  List<dynamic> _replaceTablesWithText(List<dynamic> ops) {
+    final result = <dynamic>[];
+    for (final raw in ops) {
+      if (raw is Map) {
+        final op = raw.cast<String, dynamic>();
+        final insert = op['insert'];
+        if (insert is Map && insert.containsKey(tableEmbedType)) {
+          final table = NoteTable.tryDecode(insert[tableEmbedType]);
+          if (table != null) {
+            for (var rowIndex = 0; rowIndex < table.rowCount; rowIndex++) {
+              final row = table.rows[rowIndex];
+              final isHeader = table.headerRow && rowIndex == 0;
+              result.add(<String, dynamic>{
+                'insert': row.join('  |  '),
+                if (isHeader) 'attributes': {'bold': true},
+              });
+              result.add(<String, dynamic>{'insert': '\n'});
+            }
+            continue;
+          }
+        }
+      }
+      result.add(raw);
+    }
+    return result;
   }
 }

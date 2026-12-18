@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Editable tables in the note editor: insert a table from the toolbar with the
+  desired rows, columns, and optional header row; edit cells inline; add or
+  remove rows and columns; and remove the table. Tables are included in search,
+  Markdown/HTML import and export, and PDF export.
 - Audit hand-off package with scope, formats, file map, reproducible checks,
   accepted risks, and reviewer questions in `docs/AUDIT_PACKAGE.md`.
 - Device integration coverage for SQLCipher (fresh database and legacy
@@ -19,6 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Checklist items are easier to remove: pressing backspace at the start of a
+  checklist line clears the checklist formatting, and the checklist toggle stays
+  visible in the compact toolbar.
 - Restoring another vault now clears the cached biometric master key and
   disables quick unlock, preventing a stale key from being used with the new
   vault metadata after a restart.

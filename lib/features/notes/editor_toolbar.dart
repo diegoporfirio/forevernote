@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 
 import '../../core/app_theme.dart';
 import '../../l10n/app_strings.dart';
+import 'table_embed.dart';
 
 /// Responsive formatting toolbar for the note editor.
 ///
@@ -180,7 +181,24 @@ class _EditorToolbarState extends State<EditorToolbar> {
             isSelected: attributes.containsKey(Attribute.inlineCode.key),
           ),
         ];
-        final listGroup = [
+        final checklistButton = _ToolbarButton(
+          key: const ValueKey('editor-toolbar-checklist'),
+          icon: Icons.checklist_rounded,
+          tooltip: context.tr('Lista de verificação'),
+          size: buttonSize,
+          iconSize: iconSize,
+          isSelected: isChecklist,
+          onPressed: () {
+            controller
+              ..skipRequestKeyboard = true
+              ..formatSelection(
+                isChecklist
+                    ? Attribute.clone(Attribute.unchecked, null)
+                    : Attribute.unchecked,
+              );
+          },
+        );
+        final listButtons = [
           toggleButton(
             key: const ValueKey('editor-toolbar-numbered-list'),
             attribute: Attribute.ol,
@@ -195,24 +213,8 @@ class _EditorToolbarState extends State<EditorToolbar> {
             tooltip: context.tr('Marcadores'),
             isSelected: listAttribute == Attribute.ul.value,
           ),
-          _ToolbarButton(
-            key: const ValueKey('editor-toolbar-checklist'),
-            icon: Icons.checklist_rounded,
-            tooltip: context.tr('Lista de verificação'),
-            size: buttonSize,
-            iconSize: iconSize,
-            isSelected: isChecklist,
-            onPressed: () {
-              controller
-                ..skipRequestKeyboard = true
-                ..formatSelection(
-                  isChecklist
-                      ? Attribute.clone(Attribute.unchecked, null)
-                      : Attribute.unchecked,
-                );
-            },
-          ),
         ];
+        final listGroup = [...listButtons, checklistButton];
         final blockGroup = [
           toggleButton(
             key: const ValueKey('editor-toolbar-quote'),
@@ -229,6 +231,11 @@ class _EditorToolbarState extends State<EditorToolbar> {
             isSelected: attributes.containsKey(Attribute.codeBlock.key),
           ),
           _LinkButton(
+            controller: controller,
+            size: buttonSize,
+            iconSize: iconSize,
+          ),
+          _TableButton(
             controller: controller,
             size: buttonSize,
             iconSize: iconSize,
@@ -293,7 +300,7 @@ class _EditorToolbarState extends State<EditorToolbar> {
           final compactGroups = <List<Widget>>[
             styleGroup,
             formatGroup,
-            listGroup,
+            listButtons,
             blockGroup,
             [imageButton, youtubeButton, encryptButton],
           ];
@@ -365,6 +372,10 @@ class _EditorToolbarState extends State<EditorToolbar> {
                 ),
               ),
               compactDivider(),
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: checklistButton,
+              ),
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: attachButton,
@@ -538,6 +549,30 @@ class _LinkButton extends StatelessWidget {
       iconSize: iconSize,
       isSelected: QuillTextLink.isSelected(controller),
       onPressed: () => _openLinkDialog(context),
+    );
+  }
+}
+
+class _TableButton extends StatelessWidget {
+  const _TableButton({
+    required this.controller,
+    required this.size,
+    required this.iconSize,
+  });
+
+  final QuillController controller;
+  final double size;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return _ToolbarButton(
+      key: const ValueKey('editor-toolbar-table'),
+      icon: Icons.table_chart_outlined,
+      tooltip: context.tr('Inserir tabela'),
+      size: size,
+      iconSize: iconSize,
+      onPressed: () => showInsertTableDialog(context, controller),
     );
   }
 }

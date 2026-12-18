@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../l10n/app_strings.dart';
+import 'note_table.dart';
 
 const String emptyDeltaJson = '[{"insert":"\\n"}]';
 
@@ -25,6 +26,11 @@ String plainTextFromDeltaJson(String content) {
         buffer.write(' ${AppStrings.tr('[texto criptografado]')} ');
       } else if (insert is Map && insert['youtube'] is String) {
         buffer.write(' https://youtu.be/${insert['youtube']} ');
+      } else if (insert is Map && insert.containsKey(tableEmbedType)) {
+        final table = NoteTable.tryDecode(insert[tableEmbedType]);
+        if (table != null) {
+          buffer.write(' ${table.toPlainText()} ');
+        }
       }
     }
     return buffer.toString().replaceAll('﻿', '');

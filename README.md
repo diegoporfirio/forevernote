@@ -11,7 +11,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - Vault protected by a master password, a recovery key (QR code + text file), and optional biometric quick unlock bound to OS biometric access control on Android, iOS, and macOS.
 - Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
-- Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, links, and images).
+- Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, tables, links, and images).
 - Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files, with highlighted match snippets, the source (note, PDF, or image), and the PDF page.
 - File attachments and images (images are optimized before being stored).
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.

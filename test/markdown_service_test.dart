@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/services/markdown_service.dart';
 
 void main() {
@@ -24,5 +27,72 @@ Olá **mundo** com *ênfase*.
     expect(exported, contains('**mundo**'));
     expect(exported, contains('item um'));
     expect(exported, contains('citação'));
+  });
+
+  test('exports tables as Markdown and imports Markdown tables', () {
+    final table = NoteTable.empty(rows: 2, columns: 2)
+        .withCell(0, 0, 'Nome')
+        .withCell(0, 1, 'Valor')
+        .withCell(1, 0, 'A|B')
+        .withCell(1, 1, '10');
+    final deltaJson = service.exportDelta(
+      jsonEncode([
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    expect(deltaJson, contains('| Nome | Valor |'));
+    expect(deltaJson, contains(r'| A\|B | 10 |'));
+
+    final imported = service.importMarkdown('''
+Antes
+
+| Nome | Valor |
+| --- | --- |
+| A | 10 |
+| B | 20 |
+
+Depois
+''');
+    expect(imported, contains(tableEmbedType));
+    final decoded = jsonDecode(imported) as List;
+    final embedOp = decoded.cast<Map>().firstWhere(
+      (op) =>
+          op['insert'] is Map &&
+          (op['insert'] as Map).containsKey(tableEmbedType),
+    );
+    final restored = NoteTable.tryDecode(
+      (embedOp['insert'] as Map)[tableEmbedType],
+    );
+    expect(restored, isNotNull);
+    expect(restored!.rows, [
+      ['Nome', 'Valor'],
+      ['A', '10'],
+      ['B', '20'],
+    ]);
+    expect(imported, contains('Antes'));
+    expect(imported, contains('Depois'));
+  });
+
+  test('round-trips a table through Markdown', () {
+    final table = NoteTable.empty(rows: 2, columns: 2, headerRow: true)
+        .withCell(0, 0, 'Coluna 1')
+        .withCell(0, 1, 'Coluna 2')
+        .withCell(1, 0, 'linha 1')
+        .withCell(1, 1, 'linha 2');
+    final exported = service.exportDelta(
+      jsonEncode([
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    final imported = service.importMarkdown(exported);
+    expect(imported, contains('Coluna 1'));
+    expect(imported, contains('linha 2'));
+    expect(imported, contains(tableEmbedType));
   });
 }

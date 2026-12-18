@@ -1,0 +1,235 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/app_theme.dart';
+import 'package:forevernote/core/delta_utils.dart';
+import 'package:forevernote/core/note_table.dart';
+import 'package:forevernote/features/notes/table_embed.dart';
+
+NoteTable _sampleTable() {
+  return NoteTable.empty(rows: 2, columns: 2)
+      .withCell(0, 0, 'Nome')
+      .withCell(0, 1, 'Valor')
+      .withCell(1, 0, 'A')
+      .withCell(1, 1, 'B');
+}
+
+String? _tableEmbedData(QuillController controller) {
+  for (final raw in controller.document.toDelta().toJson()) {
+    final insert = raw['insert'];
+    if (insert is Map && insert[tableEmbedType] is String) {
+      return insert[tableEmbedType] as String;
+    }
+  }
+  return null;
+}
+
+Future<void> _pumpTableEditor(
+  WidgetTester tester,
+  QuillController controller,
+) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.light(),
+      locale: const Locale('pt', 'BR'),
+      supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        FlutterQuillLocalizations.delegate,
+      ],
+      home: Scaffold(
+        body: QuillEditor.basic(
+          controller: controller,
+          focusNode: FocusNode(),
+          config: const QuillEditorConfig(embedBuilders: [TableEmbedBuilder()]),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+void main() {
+  test('encodes, decodes, and normalizes table data', () {
+    final table = NoteTable.empty(
+      rows: 2,
+      columns: 3,
+      headerRow: true,
+    ).withCell(0, 0, 'A').withCell(1, 2, 'B');
+    final decoded = NoteTable.tryDecode(table.encode());
+    expect(decoded, isNotNull);
+    expect(decoded!.rowCount, 2);
+    expect(decoded.columnCount, 3);
+    expect(decoded.headerRow, isTrue);
+    expect(decoded.rows[0][0], 'A');
+    expect(decoded.rows[1][2], 'B');
+
+    final normalized = NoteTable.tryDecode(
+      jsonEncode({
+        'headerRow': false,
+        'rows': [
+          [1, 2],
+          ['x'],
+        ],
+      }),
+    );
+    expect(normalized, isNotNull);
+    expect(normalized!.headerRow, isFalse);
+    expect(normalized.rows, [
+      ['1', '2'],
+      ['x', ''],
+    ]);
+
+    expect(NoteTable.tryDecode('not json'), isNull);
+    expect(NoteTable.tryDecode('{"rows":[]}'), isNull);
+    expect(NoteTable.tryDecode('{"rows":"x"}'), isNull);
+  });
+
+  test('adds and removes rows and columns keeping at least one of each', () {
+    final table = NoteTable.empty(rows: 1, columns: 1).withCell(0, 0, 'x');
+
+    expect(table.removeRow(0).rowCount, 1);
+    expect(table.removeColumn(0).columnCount, 1);
+
+    final expanded = table.addRow().addColumn();
+    expect(expanded.rowCount, 2);
+    expect(expanded.columnCount, 2);
+    expect(expanded.rows[0][0], 'x');
+
+    final shrunk = expanded.removeRow(0).removeColumn(0);
+    expect(shrunk.rowCount, 1);
+    expect(shrunk.columnCount, 1);
+    expect(shrunk.rows[0][0], '');
+  });
+
+  test('formats table as plain text, Markdown, and HTML', () {
+    final table = _sampleTable();
+    expect(table.toPlainText(), contains('Nome'));
+    expect(table.toPlainText(), contains('B'));
+
+    final markdown = table.toMarkdown();
+    expect(markdown, contains('| Nome | Valor |'));
+    expect(markdown, contains('| --- | --- |'));
+    final escaped = NoteTable(
+      rows: [
+        ['a|b', 'c\nd'],
+      ],
+    ).toMarkdown();
+    expect(escaped, contains(r'a\|b'));
+    expect(escaped, contains('c<br>d'));
+
+    final html = table.toHtml();
+    expect(html, contains('<table'));
+    expect(html, contains('<th>Nome</th>'));
+    expect(html, contains('<td>A</td>'));
+    expect(
+      NoteTable(
+        rows: [
+          ['<script>'],
+        ],
+      ).toHtml(),
+      isNot(contains('<script>')),
+    );
+  });
+
+  test('replaces table placeholders in Delta ops', () {
+    final table = _sampleTable();
+    final token = tableToken(0);
+    final ops = replaceTablePlaceholdersInDelta(
+      [
+        {'insert': 'antes '},
+        {'insert': '$token\n'},
+      ],
+      {token: table},
+    );
+    expect(ops, hasLength(3));
+    expect(ops[0]['insert'], 'antes ');
+    expect(ops[1]['insert'], contains(tableEmbedType));
+    expect(ops[2]['insert'], '\n');
+  });
+
+  test('plain text extraction includes table cells', () {
+    final table = _sampleTable();
+    final delta = jsonEncode([
+      {
+        'insert': {tableEmbedType: table.encode()},
+      },
+      {'insert': '\n'},
+    ]);
+    final text = plainTextFromDeltaJson(delta);
+    expect(text, contains('Nome'));
+    expect(text, contains('Valor'));
+    expect(text, contains('B'));
+  });
+
+  test('inserts a table on its own line at the cursor', () {
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'antes\ndepois\n'},
+      ]),
+      selection: const TextSelection.collapsed(offset: 2),
+    );
+
+    insertTableIntoController(controller, _sampleTable());
+
+    final plain = controller.document.toPlainText();
+    final embedOffset = plain.indexOf('\uFFFC');
+    expect(embedOffset, 3);
+    final embedLine = controller.document.queryChild(embedOffset).node as Line;
+    expect(embedLine.children.length, 1);
+    expect(_tableEmbedData(controller), isNotNull);
+    expect(NoteTable.tryDecode(_tableEmbedData(controller))!.rows[1][1], 'B');
+  });
+
+  testWidgets('renders an editable table and updates the document', (
+    tester,
+  ) async {
+    final controller = QuillController(
+      document: Document.fromJson([
+        {
+          'insert': {tableEmbedType: _sampleTable().encode()},
+        },
+        {'insert': '\n'},
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+
+    await _pumpTableEditor(tester, controller);
+
+    expect(find.byType(TableEmbedWidget), findsOneWidget);
+    expect(find.byKey(const ValueKey('table-cell-0-0')), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(4));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('table-cell-0-0')),
+      'Novo',
+    );
+    await tester.pump();
+
+    expect(
+      NoteTable.tryDecode(_tableEmbedData(controller))!.rows[0][0],
+      'Novo',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('table-add-row')));
+    await tester.pump();
+    expect(find.byType(TextField), findsNWidgets(6));
+    expect(NoteTable.tryDecode(_tableEmbedData(controller))!.rowCount, 3);
+
+    await tester.tap(find.byKey(const ValueKey('table-remove-column-1')));
+    await tester.pump();
+    expect(find.byType(TextField), findsNWidgets(3));
+    expect(NoteTable.tryDecode(_tableEmbedData(controller))!.columnCount, 1);
+
+    await tester.tap(find.byKey(const ValueKey('table-delete')));
+    await tester.pump();
+    expect(find.byType(TableEmbedWidget), findsNothing);
+    expect(_tableEmbedData(controller), isNull);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+}
