@@ -64,31 +64,6 @@ class VaultController extends Notifier<VaultState> {
   VaultStorage get _storage => ref.read(vaultStorageProvider);
   VaultCrypto get _crypto => ref.read(vaultCryptoProvider);
 
-  Future<bool> _authenticate(String reason) async {
-    try {
-      return await _biometrics.authenticate(reason);
-    } on LocalAuthException catch (error) {
-      throw _unlockError(_biometricErrorMessage(error));
-    } on PlatformException {
-      throw _unlockError('Não foi possível confirmar sua identidade.');
-    }
-  }
-
-  String _biometricErrorMessage(LocalAuthException error) {
-    return switch (error.code) {
-      LocalAuthExceptionCode.noBiometricsEnrolled => 'Nenhuma biometria cadastrada neste aparelho. Cadastre uma digital nas configurações do sistema.',
-      LocalAuthExceptionCode.noBiometricHardware ||
-      LocalAuthExceptionCode.noCredentialsSet =>
-        'Biometria indisponível neste aparelho.',
-      LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable =>
-        'Leitor biométrico indisponível no momento. Tente novamente.',
-      LocalAuthExceptionCode.temporaryLockout =>
-        'Muitas tentativas biométricas. Tente novamente em instantes.',
-      LocalAuthExceptionCode.biometricLockout => 'Biometria bloqueada. Desbloqueie o aparelho com a senha e tente novamente.',
-      _ => 'Não foi possível confirmar sua identidade.',
-    };
-  }
-
   @override
   VaultState build() {
     Future<void>.microtask(_load);
@@ -98,12 +73,20 @@ class VaultController extends Notifier<VaultState> {
   Future<void> _load() async {
     try {
       final metadata = await _storage.readMetadata();
-      final enabled = await _storage.isBiometricsEnabled();
-      final cached = await _storage.readCachedMasterKey();
+      // Legacy versions stored the cached key without OS biometric binding.
+      // Delete it; the next password unlock recreates the protected key.
+      await _storage.clearLegacyCachedMasterKey();
+      var enabled = await _storage.isBiometricsEnabled();
+      if (!supportsBiometricQuickUnlock && enabled) {
+        await _storage.clearCachedMasterKey();
+        await _storage.setBiometricsEnabled(false);
+        enabled = false;
+      }
+      final hasCachedKey = enabled && await _storage.hasCachedMasterKey();
 
       var available = false;
       BiometricType? biometricType;
-      if (supportsLocalBiometrics) {
+      if (supportsBiometricQuickUnlock) {
         try {
           final supported = await _biometrics.isSupported();
           final types = supported
@@ -139,7 +122,7 @@ class VaultController extends Notifier<VaultState> {
         metadata: metadata,
         biometricsAvailable: available,
         biometricsEnabled: enabled,
-        hasCachedKey: cached != null,
+        hasCachedKey: hasCachedKey,
         biometricType: biometricType,
       );
     } catch (error) {
@@ -178,9 +161,20 @@ class VaultController extends Notifier<VaultState> {
   }
 
   Future<void> _afterUnlock(VaultMetadata metadata, Uint8List masterKey) async {
-    var hasCachedKey = false;
-    if (state.biometricsEnabled) {
+    var biometricsEnabled = state.biometricsEnabled;
+    var hasCachedKey = state.hasCachedKey;
+    if (biometricsEnabled && state.biometricsAvailable && !hasCachedKey) {
       hasCachedKey = await _storage.writeCachedMasterKey(masterKey);
+      if (!hasCachedKey) {
+        await _storage.clearCachedMasterKey();
+        await _storage.setBiometricsEnabled(false);
+        biometricsEnabled = false;
+      }
+    } else if (biometricsEnabled && !hasCachedKey) {
+      // The cached key cannot be recreated on this device (e.g. biometrics
+      // were removed or the platform is unsupported).
+      await _storage.setBiometricsEnabled(false);
+      biometricsEnabled = false;
     }
     await DatabaseKeyGate.instance.unlock(masterKey);
     state = VaultState(
@@ -188,8 +182,22 @@ class VaultController extends Notifier<VaultState> {
       metadata: metadata,
       masterKey: masterKey,
       biometricsAvailable: state.biometricsAvailable,
-      biometricsEnabled: state.biometricsEnabled,
+      biometricsEnabled: biometricsEnabled,
       hasCachedKey: hasCachedKey,
+      biometricType: state.biometricType,
+    );
+  }
+
+  void _markCachedKeyUnavailable(
+    VaultMetadata metadata, {
+    bool disable = false,
+  }) {
+    state = VaultState(
+      status: VaultStatus.locked,
+      metadata: metadata,
+      biometricsAvailable: state.biometricsAvailable,
+      biometricsEnabled: disable ? false : state.biometricsEnabled,
+      hasCachedKey: false,
       biometricType: state.biometricType,
     );
   }
@@ -199,13 +207,31 @@ class VaultController extends Notifier<VaultState> {
     if (metadata == null) {
       throw _unlockError('Nenhum cofre encontrado.');
     }
-    final cached = await _storage.readCachedMasterKey();
-    if (cached == null) {
+    if (!supportsBiometricQuickUnlock) {
       throw _unlockError('Desbloqueio rápido indisponível. Entre com a senha.');
     }
-    final authenticated = await _authenticate('Desbloquear o ForeverNote');
-    if (!authenticated) {
+    Uint8List? cached;
+    try {
+      // The OS prompts for biometrics while decrypting the protected key.
+      cached = await _storage.readCachedMasterKey();
+    } on PlatformException catch (error) {
+      await _storage.invalidateCachedMasterKey();
+      _markCachedKeyUnavailable(metadata);
+      final message = error.message ?? '';
+      if (message.contains('BIOMETRIC_UNAVAILABLE')) {
+        throw _unlockError('Biometria indisponível neste aparelho.');
+      }
       throw _unlockError('Não foi possível confirmar sua identidade.');
+    } catch (_) {
+      await _storage.invalidateCachedMasterKey();
+      _markCachedKeyUnavailable(metadata);
+      throw _unlockError('Não foi possível confirmar sua identidade.');
+    }
+    if (cached == null) {
+      await _storage.invalidateCachedMasterKey();
+      await _storage.setBiometricsEnabled(false);
+      _markCachedKeyUnavailable(metadata, disable: true);
+      throw _unlockError('Desbloqueio rápido indisponível. Entre com a senha.');
     }
     await DatabaseKeyGate.instance.unlock(cached);
     state = VaultState(
@@ -225,19 +251,18 @@ class VaultController extends Notifier<VaultState> {
       if (session == null) {
         throw _unlockError('Desbloqueie o cofre primeiro.');
       }
-      final authenticated = await _authenticate('Ativar o desbloqueio rápido');
-      if (!authenticated) {
-        throw _unlockError('Não foi possível ativar o desbloqueio rápido.');
+      if (!state.biometricsAvailable || !supportsBiometricQuickUnlock) {
+        throw _unlockError('Biometria indisponível neste aparelho.');
       }
+      // The protected store authenticates through the OS when writing on
+      // Android; on Apple platforms the Keychain item is created with
+      // biometric access control and prompts when read.
       final cached = await _storage.writeCachedMasterKey(session.masterKey);
-      final saved = await _storage.setBiometricsEnabled(true);
-      if (!cached || !saved) {
+      final saved = cached && await _storage.setBiometricsEnabled(true);
+      if (!saved) {
         await _storage.clearCachedMasterKey();
         await _storage.setBiometricsEnabled(false);
-        throw _unlockError(
-          'O armazenamento seguro deste aparelho não está disponível. '
-          'Assine o app ou use a senha.',
-        );
+        throw _unlockError('Não foi possível ativar o desbloqueio rápido.');
       }
       state = VaultState(
         status: VaultStatus.unlocked,

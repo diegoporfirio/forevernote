@@ -107,7 +107,7 @@ class SettingsScreen extends ConsumerWidget {
                 _SettingsSection(
                   title: context.tr('Cofre e segurança'),
                   children: [
-                    if (supportsLocalBiometrics)
+                    if (supportsBiometricQuickUnlock)
                       _SettingsTile(
                         icon: Icons.fingerprint,
                         title: context.tr('Desbloqueio rápido'),

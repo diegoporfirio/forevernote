@@ -47,9 +47,9 @@ independent audit has **not** been performed yet.
 | Primitive vectors | Argon2id reference vector and NIST AES-256-GCM vectors | Done |
 | Primitive vectors | AAD tampering rejected | Done |
 | Nonce/salt | Formal uniqueness argument documented in `docs/SECURITY.md` | Done |
-| Web XSS | CSP allowlist and pinned Tesseract.js SRI hash in the web build | Done |
-| Web XSS | Trusted Types (`require-trusted-types-for`) | **Pending** (Flutter DOM sinks) |
-| Biometric cache | MK in platform secure storage; app-level biometric prompt | Accepted risk (OS-level auth binding pending) |
+| Web XSS | CSP allowlist, no inline scripts, and pinned Tesseract.js SRI hash | Done |
+| Web XSS | Trusted Types (`require-trusted-types-for 'script'`) with policy allowlist (`flutter-js`, `flutter-engine`, `gis-dart`, `flutter-tesseract`) | Done |
+| Biometric cache | MK bound to OS biometric access control (Android Keystore strong biometric per operation; Apple Keychain `biometryCurrentSet`, device-only) | Done |
 | External audit | Independent review of the design and implementation | **Pending** |
 | Side channels | Argon2/AES timing and memory review | Documented; external review pending |
 | Real devices | Android/iOS biometrics, SQLCipher, and OCR validation | Manual checklist (below) |
@@ -73,18 +73,27 @@ independent audit has **not** been performed yet.
 These flows need real hardware/accounts before a release and cannot be covered by
 the unit suite:
 
-1. **Android:** enable quick unlock with an enrolled fingerprint, cancel the
-   prompt, hit lockout after repeated attempts, verify the prompt is
-   biometric-only (no PIN fallback), restart the app, and unlock with biometrics.
+1. **Android:** enable quick unlock with an enrolled fingerprint (native
+   BiometricPrompt from the protected store), cancel the prompt, hit lockout
+   after repeated attempts, verify the prompt is biometric-only (no PIN
+   fallback), restart the app, and unlock with biometrics. Then enroll a new
+   fingerprint and verify the old protected key is invalidated and quick unlock
+   recovers after a password unlock/re-enable.
 2. **iOS/macOS:** same quick-unlock flow with Face ID/Touch ID, including a
-   signed distribution build with the Keychain Sharing entitlement.
+   signed distribution build with the Keychain Sharing entitlement; verify the
+   Keychain item uses `biometryCurrentSet` and that changing enrolled
+   biometrics invalidates it.
 3. **SQLCipher:** fresh install, legacy plaintext migration, and restore from a
    `.fnec` backup on Android/iOS.
 4. **OCR:** Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr
-   on Windows, and Tesseract.js on the web with the CSP enabled.
+   on Windows, and Tesseract.js on the web with the CSP/Trusted Types policy
+   enabled.
 5. **Google Drive:** first connect (interactive), silent restore on startup,
    expired authorization fallback, two-device delta sync, and delete-all-data
    folder removal.
+6. **Web:** load the release bundle in a Chromium browser with the CSP and
+   Trusted Types enforced, verify start, vault creation/unlock, Drive sign-in,
+   and OCR; confirm disallowed policies and raw script assignments are blocked.
 
 ## Formal vectors
 
@@ -109,10 +118,6 @@ The web crypto test validates Argon2id + AES-GCM in a real Chromium runtime.
 ## Open items before an external audit
 
 1. Independent review of the vault, snippet, backup, and sync formats.
-2. Trusted Types / XSS hardening beyond the current CSP + SRI policy.
-3. Independent side-channel review of the pure-Dart Argon2id on the web.
-4. Real-device validation on Android/iOS for biometrics, SQLCipher, and OCR
+2. Independent side-channel review of the pure-Dart Argon2id on the web.
+3. Real-device validation on Android/iOS for biometrics, SQLCipher, and OCR
    (checklist above).
-5. OS-level biometric binding for the cached master key (Keychain access
-   control / Android Keystore user-auth requirement) instead of the current
-   app-level `local_auth` prompt.

@@ -8,7 +8,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 
 ## Features
 
-- Vault protected by a master password, a recovery key (QR code + text file), and optional biometric quick unlock.
+- Vault protected by a master password, a recovery key (QR code + text file), and optional biometric quick unlock bound to OS biometric access control on Android, iOS, and macOS.
 - Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
 - Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, links, and images).
@@ -158,7 +158,8 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Renaming a tag locally is not propagated to other devices yet.
 - On the **web**, restoring a different vault in a browser that already has an old local database requires clearing site data; the database is encrypted with the previous vault's key. A clean browser restores normally.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
-- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build ships a Content Security Policy and pins the Tesseract.js CDN script with SRI; Trusted Types are not enabled yet.
+- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build enforces a Content Security Policy and Trusted Types allowlist for script sinks, blocks inline scripts, and pins the Tesseract.js CDN script with SRI.
+- Quick unlock is available on Android, iOS, and macOS (bound to Android Keystore/Apple Keychain biometric access control). Windows unlocks with the vault password.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
 - OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
 - Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.

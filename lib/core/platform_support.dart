@@ -14,14 +14,16 @@ bool get isDesktopPlatform {
 bool get isWindowsDesktop =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
-bool get supportsLocalBiometrics {
+/// Platforms where the cached master key can be bound to OS biometric access
+/// control (Android Keystore or Apple Keychain). Other platforms stay
+/// password-only instead of falling back to an app-level biometric prompt.
+bool get supportsBiometricQuickUnlock {
   if (kIsWeb) {
     return false;
   }
   return defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows;
+      defaultTargetPlatform == TargetPlatform.macOS;
 }
 
 String get platformName {

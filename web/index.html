@@ -19,13 +19,14 @@
   <!--
     Content Security Policy for the web build. It restricts scripts, network
     calls, frames, and workers to the app itself plus the Google Identity,
-    Google Drive, and pinned Tesseract.js CDN endpoints. Trusted Types are not
-    enabled yet because Flutter and plugins still use DOM sinks incompatible
-    with require-trusted-types-for.
+    Google Drive, and pinned Tesseract.js CDN endpoints. Trusted Types are
+    enforced for script sinks and only the policies needed by Flutter
+    (`flutter-js`, `flutter-engine`), Google Sign-In (`gis-dart`), and the
+    bundled Tesseract.js loader (`flutter-tesseract`) are allowed.
   -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
-    script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://cdn.jsdelivr.net https://www.gstatic.com;
+    script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com https://apis.google.com https://cdn.jsdelivr.net https://www.gstatic.com;
     style-src 'self' 'unsafe-inline';
     img-src 'self' data: blob: https://*.googleusercontent.com;
     font-src 'self' data:;
@@ -36,6 +37,8 @@
     base-uri 'self';
     form-action 'self';
     object-src 'none';
+    trusted-types flutter-js flutter-engine gis-dart flutter-tesseract;
+    require-trusted-types-for 'script';
   ">
   <meta name="description" content="ForeverNote — suas notas, criptografadas e para sempre. Backup no Google Drive com criptografia de ponta a ponta.">
 
@@ -114,13 +117,7 @@
           }
     }
   </style>
-  <script id="splash-screen-script">
-    function removeSplashFromWeb() {
-      document.getElementById("splash")?.remove();
-      document.getElementById("splash-branding")?.remove();
-      document.body.style.background = "transparent";
-    }
-  </script>
+  <script src="splash_screen.js"></script>
   <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
   <meta name="theme-color" content="#1F5C4D">
 </head>

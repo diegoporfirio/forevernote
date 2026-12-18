@@ -35,6 +35,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reminders table schema is now version 11 (nullable `updatedAt` for sync
   ordering); backup snapshot schema is version 6.
 
+### Security
+
+- The web build now enforces Trusted Types (`require-trusted-types-for 'script'`)
+  with an allowlist limited to the policies used by Flutter (`flutter-js`,
+  `flutter-engine`), Google Sign-In (`gis-dart`), and the pinned Tesseract.js
+  loader (`flutter-tesseract`). Inline scripts were removed from `web/index.html`
+  and `script-src` no longer allows `'unsafe-inline'`.
+- Quick unlock now stores the cached master key in OS-biometric-bound storage:
+  Android Keystore AES-GCM with per-operation strong-biometric authentication,
+  and Apple Keychain device-only items with `biometryCurrentSet`. The app-level
+  `local_auth` prompt was removed from the key-read path; legacy unprotected
+  cached keys are deleted on startup and recreated under the protected store.
+  Quick unlock is no longer offered on Windows (password-only).
+
 ## [0.18.1] - 2026-12-17
 
 ### Fixed

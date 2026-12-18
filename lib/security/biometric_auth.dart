@@ -1,14 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
-/// Thin wrapper around `local_auth` so vault code can be tested with a fake.
+/// Thin wrapper around `local_auth` for capability detection only.
+///
+/// Actual biometric authentication for quick unlock is enforced by the
+/// operating system through the secure storage protecting the cached key.
 abstract class BiometricAuth {
   Future<bool> isSupported();
 
   Future<List<BiometricType>> getAvailableBiometrics();
-
-  /// Prompts for biometric authentication only, never device credentials.
-  Future<bool> authenticate(String reason);
 }
 
 class LocalAuthBiometricAuth implements BiometricAuth {
@@ -23,10 +23,6 @@ class LocalAuthBiometricAuth implements BiometricAuth {
   @override
   Future<List<BiometricType>> getAvailableBiometrics() =>
       _localAuth.getAvailableBiometrics();
-
-  @override
-  Future<bool> authenticate(String reason) =>
-      _localAuth.authenticate(localizedReason: reason, biometricOnly: true);
 }
 
 final biometricAuthProvider = Provider<BiometricAuth>((ref) {

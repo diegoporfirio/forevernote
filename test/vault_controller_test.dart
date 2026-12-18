@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/security/biometric_auth.dart';
@@ -12,25 +11,12 @@ import 'package:local_auth/local_auth.dart';
 class _FakeBiometricAuth implements BiometricAuth {
   bool supported = false;
   List<BiometricType> types = const [];
-  bool result = true;
-  Object? error;
-  int authenticateCalls = 0;
 
   @override
   Future<bool> isSupported() async => supported;
 
   @override
   Future<List<BiometricType>> getAvailableBiometrics() async => types;
-
-  @override
-  Future<bool> authenticate(String reason) async {
-    authenticateCalls++;
-    final failure = error;
-    if (failure != null) {
-      throw failure;
-    }
-    return result;
-  }
 }
 
 class _FakeVaultStorage extends VaultStorage {
@@ -40,6 +26,11 @@ class _FakeVaultStorage extends VaultStorage {
   Uint8List? cachedKey;
   bool biometrics = false;
   bool writeCachedKeySucceeds = true;
+  Object? readError;
+  int readCalls = 0;
+  int writeCalls = 0;
+  int clearLegacyCalls = 0;
+  int invalidateCalls = 0;
 
   @override
   Future<VaultMetadata?> readMetadata() async => metadata;
@@ -51,10 +42,26 @@ class _FakeVaultStorage extends VaultStorage {
   Future<void> clearMetadata() async => metadata = null;
 
   @override
-  Future<Uint8List?> readCachedMasterKey() async => cachedKey;
+  Future<void> clearLegacyCachedMasterKey() async {
+    clearLegacyCalls++;
+  }
+
+  @override
+  Future<bool> hasCachedMasterKey() async => cachedKey != null;
+
+  @override
+  Future<Uint8List?> readCachedMasterKey() async {
+    readCalls++;
+    final failure = readError;
+    if (failure != null) {
+      throw failure;
+    }
+    return cachedKey;
+  }
 
   @override
   Future<bool> writeCachedMasterKey(Uint8List value) async {
+    writeCalls++;
     if (!writeCachedKeySucceeds) {
       return false;
     }
@@ -64,6 +71,12 @@ class _FakeVaultStorage extends VaultStorage {
 
   @override
   Future<void> clearCachedMasterKey() async => cachedKey = null;
+
+  @override
+  Future<void> invalidateCachedMasterKey() async {
+    invalidateCalls++;
+    cachedKey = null;
+  }
 
   @override
   Future<bool> isBiometricsEnabled() async => biometrics;
@@ -243,7 +256,7 @@ void main() {
 
     expect(storage.biometrics, isTrue);
     expect(storage.cachedKey, creation.masterKey);
-    expect(biometrics.authenticateCalls, 1);
+    expect(storage.writeCalls, 1);
     final unlocked = container.read(vaultControllerProvider);
     expect(unlocked.biometricsEnabled, isTrue);
     expect(unlocked.canQuickUnlock, isTrue);
@@ -251,11 +264,127 @@ void main() {
 
     controller.lock();
     expect(container.read(vaultControllerProvider).canQuickUnlock, isTrue);
+    expect(storage.readCalls, 0);
     await controller.unlockWithBiometrics();
     final afterUnlock = container.read(vaultControllerProvider);
     expect(afterUnlock.isUnlocked, isTrue);
     expect(afterUnlock.biometricType, BiometricType.fingerprint);
-    expect(biometrics.authenticateCalls, 2);
+    expect(storage.readCalls, 1);
+    expect(storage.writeCalls, 1);
+  });
+
+  test('does not read the protected key at startup', () async {
+    final storage = _FakeVaultStorage();
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-startup');
+    storage
+      ..metadata = creation.metadata
+      ..cachedKey = creation.masterKey
+      ..biometrics = true;
+    final biometrics = _FakeBiometricAuth()
+      ..supported = true
+      ..types = const [BiometricType.face];
+
+    final container = _container(storage, biometrics: biometrics);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.locked);
+
+    final state = container.read(vaultControllerProvider);
+    expect(state.biometricsEnabled, isTrue);
+    expect(state.hasCachedKey, isTrue);
+    expect(state.canQuickUnlock, isTrue);
+    expect(storage.readCalls, 0);
+    expect(storage.clearLegacyCalls, 1);
+
+    await container
+        .read(vaultControllerProvider.notifier)
+        .unlockWithBiometrics();
+    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+    expect(storage.readCalls, 1);
+  });
+
+  test('recovers a legacy cached key on the next password unlock', () async {
+    final storage = _FakeVaultStorage();
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-legado');
+    storage
+      ..metadata = creation.metadata
+      ..cachedKey = null
+      ..biometrics = true;
+    final biometrics = _FakeBiometricAuth()
+      ..supported = true
+      ..types = const [BiometricType.fingerprint];
+
+    final container = _container(storage, biometrics: biometrics);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.locked);
+    expect(container.read(vaultControllerProvider).biometricsEnabled, isTrue);
+    expect(container.read(vaultControllerProvider).hasCachedKey, isFalse);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    await controller.unlockWithPassword('senha-legado');
+    final unlocked = container.read(vaultControllerProvider);
+    expect(unlocked.hasCachedKey, isTrue);
+    expect(storage.cachedKey, creation.masterKey);
+    expect(storage.writeCalls, 1);
+
+    controller.lock();
+    await controller.unlockWithPassword('senha-legado');
+    expect(storage.writeCalls, 1, reason: 'existing protected key is reused');
+  });
+
+  test('handles invalidated and missing protected keys', () async {
+    final storage = _FakeVaultStorage();
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-invalida');
+    storage
+      ..metadata = creation.metadata
+      ..cachedKey = creation.masterKey
+      ..biometrics = true;
+    final biometrics = _FakeBiometricAuth()
+      ..supported = true
+      ..types = const [BiometricType.fingerprint];
+    final container = _container(storage, biometrics: biometrics);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.locked);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    storage.readError = PlatformException(
+      code: 'Exception encountered',
+      message: 'BIOMETRIC_UNAVAILABLE: No biometric hardware detected',
+    );
+    await expectLater(
+      controller.unlockWithBiometrics(),
+      throwsA(
+        isA<VaultUnlockException>().having(
+          (error) => error.message,
+          'message',
+          contains('Biometrics are unavailable'),
+        ),
+      ),
+    );
+    expect(storage.invalidateCalls, 1);
+    final afterError = container.read(vaultControllerProvider);
+    expect(afterError.isUnlocked, isFalse);
+    expect(afterError.hasCachedKey, isFalse);
+    expect(afterError.biometricsEnabled, isTrue);
+
+    storage.readError = null;
+    await expectLater(
+      controller.unlockWithBiometrics(),
+      throwsA(
+        isA<VaultUnlockException>().having(
+          (error) => error.message,
+          'message',
+          contains('Quick unlock unavailable'),
+        ),
+      ),
+    );
+    final afterMissing = container.read(vaultControllerProvider);
+    expect(afterMissing.isUnlocked, isFalse);
+    expect(afterMissing.hasCachedKey, isFalse);
+    expect(afterMissing.biometricsEnabled, isFalse);
+    expect(storage.biometrics, isFalse);
   });
 
   test('does not offer quick unlock when no biometrics are enrolled', () async {
@@ -274,48 +403,43 @@ void main() {
     expect(state.biometricType, isNull);
   });
 
-  test('translates biometric plugin failures into vault errors', () async {
-    final storage = _FakeVaultStorage();
-    final biometrics = _FakeBiometricAuth()
-      ..supported = true
-      ..types = const [BiometricType.fingerprint]
-      ..error = const LocalAuthException(
-        code: LocalAuthExceptionCode.noBiometricsEnrolled,
+  test(
+    'surfaces protected-store failures when enabling quick unlock',
+    () async {
+      final storage = _FakeVaultStorage();
+      final biometrics = _FakeBiometricAuth()
+        ..supported = true
+        ..types = const [BiometricType.fingerprint];
+      final container = _container(storage, biometrics: biometrics);
+      addTearDown(container.dispose);
+      await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+      final controller = container.read(vaultControllerProvider.notifier);
+      final creation = await controller.createVault(password: 'senha-erro-bio');
+      await controller.adoptVault(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
       );
-    final container = _container(storage, biometrics: biometrics);
-    addTearDown(container.dispose);
-    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+      storage.writeCachedKeySucceeds = false;
 
-    final controller = container.read(vaultControllerProvider.notifier);
-    final creation = await controller.createVault(password: 'senha-erro-bio');
-    await controller.adoptVault(
-      metadata: creation.metadata,
-      masterKey: creation.masterKey,
-    );
-
-    await expectLater(
-      controller.setBiometricsEnabled(true),
-      throwsA(
-        isA<VaultUnlockException>().having(
-          (error) => error.message,
-          'message',
-          contains('No biometrics enrolled'),
+      await expectLater(
+        controller.setBiometricsEnabled(true),
+        throwsA(
+          isA<VaultUnlockException>().having(
+            (error) => error.message,
+            'message',
+            contains('Could not enable quick unlock'),
+          ),
         ),
-      ),
-    );
-    expect(storage.biometrics, isFalse);
-    expect(storage.cachedKey, isNull);
-
-    biometrics.error = const LocalAuthException(
-      code: LocalAuthExceptionCode.userCanceled,
-    );
-    await expectLater(
-      controller.setBiometricsEnabled(true),
-      throwsA(isA<VaultUnlockException>()),
-    );
-    expect(storage.biometrics, isFalse);
-    expect(storage.cachedKey, isNull);
-  });
+      );
+      expect(storage.biometrics, isFalse);
+      expect(storage.cachedKey, isNull);
+      expect(
+        container.read(vaultControllerProvider).biometricsEnabled,
+        isFalse,
+      );
+    },
+  );
 
   test('does not offer quick unlock when caching the key fails', () async {
     final storage = _FakeVaultStorage();
@@ -324,8 +448,11 @@ void main() {
     storage
       ..metadata = creation.metadata
       ..biometrics = true;
+    final biometrics = _FakeBiometricAuth()
+      ..supported = true
+      ..types = const [BiometricType.fingerprint];
 
-    final container = _container(storage);
+    final container = _container(storage, biometrics: biometrics);
     addTearDown(container.dispose);
     await _waitFor(container, (state) => state.status == VaultStatus.locked);
 
@@ -335,6 +462,7 @@ void main() {
 
     final state = container.read(vaultControllerProvider);
     expect(state.isUnlocked, isTrue);
+    expect(state.biometricsEnabled, isFalse);
     expect(state.hasCachedKey, isFalse);
     expect(state.canQuickUnlock, isFalse);
     expect(storage.cachedKey, isNull);

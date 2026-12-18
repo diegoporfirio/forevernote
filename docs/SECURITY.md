@@ -178,21 +178,22 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 
 ## Local storage
 
-- Vault metadata and the cached MK (when quick unlock is enabled) live in
-  `flutter_secure_storage`: Keychain on iOS/macOS, Keystore/EncryptedSharedPreferences
-  on Android, DPAPI on Windows, and WebCrypto in the browser.
-- **Biometric quick unlock residual risk:** the cached MK is stored in the
-  platform secure storage, and `local_auth` gates reading it behind a
-  biometric-only prompt in the app process. The Keychain/Keystore item itself
-  is not yet bound to OS-level biometric access control (for example,
-  `AccessControlFlag.biometryCurrentSet` on Apple platforms or
-  `AndroidOptions.biometric` with per-operation authentication), so code that
-  can already read the app's secure storage while the device is unlocked is not
-  blocked by the biometric prompt. Quick unlock only has the cached key written
-  when the user explicitly enables it, and the key is removed when disabled,
+- Vault metadata lives in `flutter_secure_storage` (Keychain on iOS/macOS,
+  Keystore on Android, DPAPI on Windows, WebCrypto in the browser).
+- **Biometric quick unlock:** the cached MK lives in a separate store bound to
+  OS biometric access control. On Android it uses a Keystore AES-GCM key with
+  `enforceBiometrics` and per-operation authentication, accepting strong
+  biometrics only (no PIN/pattern fallback). On iOS/macOS the Keychain item is
+  device-only (`unlocked_this_device`) with `biometryCurrentSet`, so changing
+  the enrolled biometrics invalidates it. The OS prompt is triggered while
+  reading/writing the protected key; `local_auth` is only used to detect
+  availability and show the correct biometric label. Legacy cached keys written
+  without OS binding are deleted on startup and re-created under the protected
+  store on the next password unlock. The cached key is removed when disabled,
   when the vault is deleted, when another vault is restored/adopted, or on
-  lock-down flows. OS-level binding is tracked as a hardening item in
-  [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+  lock-down flows. Quick unlock is offered only on Android, iOS, and macOS;
+  Windows remains password-only because its secure storage cannot require
+  biometric authentication.
 - On unsigned macOS builds (or without the Keychain Sharing entitlement), macOS
   denies Keychain access with `-34018`. Public vault metadata (already wrapped
   keys) falls back to `SharedPreferences`; the cached MK is disabled. Release

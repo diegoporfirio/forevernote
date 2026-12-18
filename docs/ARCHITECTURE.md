@@ -115,7 +115,10 @@ feature grows business rules that are independent of storage and UI, add a
 - `VaultCrypto` derives the key-encryption key with Argon2id, wraps the master
   key with AES-256-GCM, and opens sealed payloads.
 - `VaultController` owns the in-memory session. It never persists the master key
-  in plaintext.
+  in plaintext. `VaultStorage` stores the optional cached key in
+  OS-biometric-bound secure storage (Android Keystore / Apple Keychain
+  `biometryCurrentSet`), while `local_auth` is used only for capability
+  detection.
 - `DatabaseKeyGate` delivers the database key after unlock. On the web the key
   is derived from the master key and never stored.
 

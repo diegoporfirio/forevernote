@@ -13,6 +13,45 @@ class TesseractOcrWeb {
       'https://cdn.jsdelivr.net/npm/tesseract.js@$tesseractJsVersion/dist/tesseract.min.js';
 
   static Completer<void>? _scriptLoadCompleter;
+  static JSObject? _trustedTypesPolicy;
+
+  /// Creates a Trusted Types policy that only allows the pinned Tesseract.js
+  /// CDN URL, keeping the dynamic script loader compatible with
+  /// `require-trusted-types-for 'script'`.
+  static JSObject _ensureTrustedTypesPolicy(JSObject trustedTypes) {
+    final existing = _trustedTypesPolicy;
+    if (existing != null) {
+      return existing;
+    }
+    final options = JSObject();
+    options.setProperty(
+      'createScriptURL'.toJS,
+      ((JSString url) {
+        if (url.toDart != tesseractJsCdnUrl) {
+          throw StateError('Unexpected script URL: ${url.toDart}');
+        }
+        return url;
+      }).toJS,
+    );
+    final policy = trustedTypes.callMethodVarArgs<JSObject>(
+      'createPolicy'.toJS,
+      <JSAny?>['flutter-tesseract'.toJS, options],
+    );
+    _trustedTypesPolicy = policy;
+    return policy;
+  }
+
+  static JSAny _scriptUrl() {
+    final trustedTypes = globalContext['trustedTypes'];
+    if (trustedTypes.isUndefinedOrNull) {
+      return tesseractJsCdnUrl.toJS;
+    }
+    final policy = _ensureTrustedTypesPolicy(trustedTypes as JSObject);
+    return policy.callMethod<JSAny>(
+      'createScriptURL'.toJS,
+      tesseractJsCdnUrl.toJS,
+    );
+  }
 
   static void registerWith(Registrar registrar) {
     final channel = MethodChannel(
@@ -240,11 +279,12 @@ class TesseractOcrWeb {
       'createElement'.toJS,
       'script'.toJS,
     );
-    script.setProperty('src'.toJS, tesseractJsCdnUrl.toJS);
+    script.setProperty('src'.toJS, _scriptUrl());
     // Pin the exact CDN bytes so a compromised CDN cannot inject script.
     script.setProperty(
       'integrity'.toJS,
-      'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED'.toJS,
+      'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED'
+          .toJS,
     );
     script.setProperty('crossOrigin'.toJS, 'anonymous'.toJS);
     script.setProperty('async'.toJS, true.toJS);
