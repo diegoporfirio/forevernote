@@ -100,6 +100,8 @@ void main() {
     expect(expanded.rowCount, 2);
     expect(expanded.columnCount, 2);
     expect(expanded.rows[0][0], 'x');
+    expect(expanded.withHeaderRow(false).headerRow, isFalse);
+    expect(expanded.withHeaderRow(false).rows, expanded.rows);
 
     final shrunk = expanded.removeRow(0).removeColumn(0);
     expect(shrunk.rowCount, 1);

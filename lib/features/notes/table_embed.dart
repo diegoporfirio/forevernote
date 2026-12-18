@@ -213,6 +213,14 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
     _applyStructuralChange(table.removeColumn(index));
   }
 
+  void _toggleHeaderRow() {
+    final table = _table;
+    if (table == null) {
+      return;
+    }
+    _applyStructuralChange(table.withHeaderRow(!table.headerRow));
+  }
+
   void _deleteTable() {
     if (widget.embedContext.readOnly) {
       return;
@@ -481,6 +489,25 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
               style: const TextStyle(fontSize: 11.5),
             ),
             style: compactStyle(palette.ink),
+          ),
+          TextButton.icon(
+            key: const ValueKey('table-toggle-header'),
+            onPressed: _toggleHeaderRow,
+            icon: Icon(
+              _table?.headerRow ?? false
+                  ? Icons.table_rows_rounded
+                  : Icons.table_rows_outlined,
+              size: 15,
+            ),
+            label: Text(
+              context.tr('Cabeçalho'),
+              style: const TextStyle(fontSize: 11.5),
+            ),
+            style: compactStyle(
+              _table?.headerRow ?? false
+                  ? Theme.of(context).colorScheme.primary
+                  : palette.ink,
+            ),
           ),
           TextButton.icon(
             key: const ValueKey('table-delete'),

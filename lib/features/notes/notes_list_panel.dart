@@ -161,7 +161,10 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               notes.length == 1
@@ -175,8 +178,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                               ),
                             ),
                             if (filter.view == NotesView.trash &&
-                                notes.isNotEmpty) ...[
-                              const SizedBox(width: 8),
+                                notes.isNotEmpty)
                               InkWell(
                                 onTap: _emptyTrash,
                                 child: Text(
@@ -187,7 +189,6 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                                   ),
                                 ),
                               ),
-                            ],
                           ],
                         ),
                       ],

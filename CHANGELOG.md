@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-18
+
+### Added
+
+- Toggle the header row on an existing table without recreating it.
+- PDF export now renders tables as a bordered grid with a shaded header row
+  instead of flattening them into plain text lines.
+
+### Fixed
+
+- Dates and times now follow the selected app language in English and
+  Portuguese instead of always using the Brazilian locale.
+- The trash view header now wraps the note count and Empty action instead of
+  overflowing on narrow panels.
+
+### Changed
+
+- Version bumped to `0.20.0+24`.
+
 ## [0.19.0] - 2026-12-18
 
 ### Added

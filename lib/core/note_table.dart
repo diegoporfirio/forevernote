@@ -110,6 +110,10 @@ class NoteTable {
   String encode() =>
       jsonEncode({'version': 1, 'headerRow': headerRow, 'rows': rows});
 
+  NoteTable withHeaderRow(bool value) {
+    return NoteTable(rows: rows, headerRow: value);
+  }
+
   NoteTable withCell(int row, int column, String value) {
     if (row < 0 || row >= rowCount || column < 0 || column >= columnCount) {
       return this;

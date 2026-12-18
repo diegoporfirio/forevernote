@@ -62,6 +62,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Linhas': 'Rows',
   'Colunas': 'Columns',
   'Linha de cabeçalho': 'Header row',
+  'Cabeçalho': 'Header',
   'Diminuir': 'Decrease',
   'Aumentar': 'Increase',
   'A tabela será inserida na posição do cursor e pode ser editada diretamente.': 'The table will be inserted at the cursor position and can be edited directly.',

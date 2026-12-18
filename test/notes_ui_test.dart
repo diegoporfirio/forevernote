@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/notes/notes_area.dart';
+import 'package:forevernote/features/notes/notes_providers.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_models.dart';
@@ -133,6 +134,61 @@ void main() {
 
     expect(find.text('All notes'), findsOneWidget);
     expect(find.text('1 note'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(database.close);
+  });
+
+  testWidgets('emptying trash removes trashed notes without overflow', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final ids = await tester.runAsync(() async {
+      final activeId = await database.createNote(title: 'Ativa');
+      final trashedId = await database.createNote(title: 'Na lixeira');
+      await database.setTrashed(trashedId, true);
+      return (activeId, trashedId);
+    });
+    final (activeId, trashedId) = ids!;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(_FakeVaultController.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            FlutterQuillLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('pt', 'BR')],
+          locale: const Locale('pt', 'BR'),
+          home: const Scaffold(body: NotesArea()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(NotesArea)),
+    );
+    container.read(selectedNoteIdProvider.notifier).select(activeId);
+    container.read(notesFilterProvider.notifier).showTrash();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Esvaziar').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Esvaziar'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(selectedNoteIdProvider), isNull);
+    expect(await tester.runAsync(() => database.getNote(trashedId)), isNull);
+    expect(await tester.runAsync(() => database.getNote(activeId)), isNotNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
