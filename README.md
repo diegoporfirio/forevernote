@@ -133,10 +133,12 @@ fvm dart format --set-exit-if-changed lib test integration_test
 fvm flutter analyze --no-pub
 fvm flutter test --no-pub
 fvm flutter test integration_test/app_test.dart -d macos
+fvm flutter test integration_test/ocr_test.dart -d macos
+fvm flutter test integration_test/native_services_test.dart -d macos
 fvm flutter test --platform chrome test/snippet_crypto_test.dart
 ```
 
-CI also runs the web crypto test, the macOS integration test, and builds web, Android, and Windows.
+CI also runs the web crypto test, the web Trusted Types browser check, the macOS integration tests (app, OCR/PDF, and native SQLCipher/OCR), and builds web, Android, and Windows. The audit hand-off package is in [docs/AUDIT_PACKAGE.md](docs/AUDIT_PACKAGE.md).
 
 ### macOS signing
 

@@ -11,7 +11,7 @@ import 'fixtures/scanned_pdf_base64.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('macOS Vision OCR reads text from an image', (tester) async {
+  testWidgets('Apple Vision OCR reads text from an image', (tester) async {
     final image = img.Image(width: 900, height: 240);
     img.fill(image, color: img.ColorRgb8(255, 255, 255));
     img.drawString(
@@ -29,7 +29,7 @@ void main() {
     expect(text, contains('123'));
   });
 
-  testWidgets('macOS Vision OCR reads a scanned PDF without a text layer', (
+  testWidgets('Apple Vision OCR reads a scanned PDF without a text layer', (
     tester,
   ) async {
     final bytes = base64Decode(scannedPdfBase64);

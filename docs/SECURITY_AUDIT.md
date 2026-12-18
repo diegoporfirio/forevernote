@@ -1,7 +1,9 @@
 # Security audit checklist
 
-Status: internal review and formal primitive vectors are in place. An external,
-independent audit has **not** been performed yet.
+Status: internal review and formal primitive vectors are in place, including
+Trusted Types enforcement and OS-level biometric binding. An external,
+independent audit has **not** been performed yet; the auditor hand-off package
+is in [AUDIT_PACKAGE.md](AUDIT_PACKAGE.md).
 
 ## Scope
 
@@ -52,7 +54,7 @@ independent audit has **not** been performed yet.
 | Biometric cache | MK bound to OS biometric access control (Android Keystore strong biometric per operation; Apple Keychain `biometryCurrentSet`, device-only) | Done |
 | External audit | Independent review of the design and implementation | **Pending** |
 | Side channels | Argon2/AES timing and memory review | Documented; external review pending |
-| Real devices | Android/iOS biometrics, SQLCipher, and OCR validation | Manual checklist (below) |
+| Real devices | Android/iOS biometrics, SQLCipher, and OCR validation | Simulator/emulator SQLCipher + OCR verified; physical biometric hardware manual checklist (below) |
 | Metadata | File names/sizes/timestamps visible to Drive | Accepted risk |
 | Key rotation | Vault-wide key rotation after a password change | Password rewrap only (documented in `docs/SECURITY.md`) |
 
@@ -66,7 +68,9 @@ independent audit has **not** been performed yet.
   behavior has not been independently reviewed. Passwords remain the primary
   defense against offline guessing; use long unique passwords.
 - Error paths (wrong password, wrong recovery key, invalid snippet password,
-  tampered AAD) return fixed messages and do not expose partial key material.
+  tampered AAD) return fixed messages and do not expose partial key material;
+  `test/security_error_paths_test.dart` checks message uniformity and absence
+  of secret fragments.
 
 ## Manual device validation checklist
 
@@ -95,6 +99,24 @@ the unit suite:
    Trusted Types enforced, verify start, vault creation/unlock, Drive sign-in,
    and OCR; confirm disallowed policies and raw script assignments are blocked.
 
+Automated simulator/emulator validation performed for this release:
+
+- **macOS:** app flow, Apple Vision OCR (image and scanned PDF), SQLCipher fresh
+  database and legacy plaintext migration, and `native_services_test.dart`.
+- **iOS Simulator (iOS 27):** app flow (`app_test.dart`), Apple Vision OCR
+  (image and scanned PDF), SQLCipher fresh database and legacy plaintext
+  migration (`native_services_test.dart`).
+- **Android Emulator (Android 17 / API 37):** app flow (`app_test.dart`),
+  Tesseract OCR with bundled `eng`/`por` traineddata, SQLCipher fresh database
+  and legacy plaintext migration (`native_services_test.dart`); release APK
+  installed and launched with Keystore/SQLCipher startup smoke check.
+- **Web:** release build loaded in headless Chromium with CSP + Trusted Types;
+  `tool/check_web_trusted_types.mjs` verifies disallowed policies/raw script
+  assignments are blocked and allowed policies still work.
+
+Physical biometric prompt behavior (cancel, lockout, enrollment change) and a
+real Google Drive OAuth account still require manual device/account validation.
+
 ## Formal vectors
 
 `test/crypto_vectors_test.dart` checks:
@@ -111,13 +133,23 @@ fvm dart format --set-exit-if-changed lib test integration_test
 fvm flutter analyze --no-pub
 fvm flutter test --no-pub
 fvm flutter test --platform chrome test/snippet_crypto_test.dart
+fvm flutter test --no-pub integration_test/app_test.dart -d macos
+fvm flutter test --no-pub integration_test/ocr_test.dart -d macos
+fvm flutter test --no-pub integration_test/native_services_test.dart -d macos
 ```
 
 The web crypto test validates Argon2id + AES-GCM in a real Chromium runtime.
+`test/web_security_test.dart` checks the CSP/Trusted Types policy, and the
+release web build is loaded in Chromium to verify enforcement. Simulator and
+emulator runs use `integration_test/app_test.dart` and
+`integration_test/native_services_test.dart` (SQLCipher + platform OCR).
 
 ## Open items before an external audit
 
 1. Independent review of the vault, snippet, backup, and sync formats.
 2. Independent side-channel review of the pure-Dart Argon2id on the web.
-3. Real-device validation on Android/iOS for biometrics, SQLCipher, and OCR
-   (checklist above).
+3. Real-hardware validation of biometric quick unlock on Android/iOS (prompt
+   cancel, lockout, enrollment-change invalidation) plus the remaining manual
+   checklist items (real Google Drive OAuth account, Windows OCR, and spot
+   checks on physical devices); SQLCipher and OCR were verified on iOS
+   Simulator and Android Emulator, and the app flow on macOS.

@@ -29,8 +29,11 @@ jobs:
         run: flutter test --no-pub
       - name: Build macOS
         run: flutter build macos --debug
-      - name: Integration test (macOS)
-        run: flutter test integration_test/app_test.dart -d macos --no-pub
+      - name: Integration tests (macOS)
+        run: |
+          flutter test integration_test/app_test.dart -d macos --no-pub
+          flutter test integration_test/ocr_test.dart -d macos --no-pub
+          flutter test integration_test/native_services_test.dart -d macos --no-pub
 
   build-web:
     name: Build web
@@ -46,6 +49,8 @@ jobs:
       - name: Web crypto test (Chrome)
         run: flutter test --no-pub --platform chrome test/snippet_crypto_test.dart
       - run: flutter build web --release
+      - name: Verify Trusted Types in Chromium
+        run: node tool/check_web_trusted_types.mjs build/web
 
   build-android:
     name: Build Android

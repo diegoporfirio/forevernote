@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Audit hand-off package with scope, formats, file map, reproducible checks,
+  accepted risks, and reviewer questions in `docs/AUDIT_PACKAGE.md`.
+- Device integration coverage for SQLCipher (fresh database and legacy
+  plaintext migration) and platform OCR (`integration_test/native_services_test.dart`).
+- Error-path uniformity tests proving wrong credentials, tampered payloads, and
+  AAD mismatches return fixed messages without leaking secrets.
+- Reproducible browser Trusted Types verification script
+  (`tool/check_web_trusted_types.mjs`) and CI step for the release web build.
+
 ### Fixed
 
 - Restoring another vault now clears the cached biometric master key and
@@ -34,6 +45,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Reminders table schema is now version 11 (nullable `updatedAt` for sync
   ordering); backup snapshot schema is version 6.
+- macOS CI runs the app, OCR/PDF, and native SQLCipher/OCR integration tests;
+  the web CI job verifies Trusted Types enforcement in Chromium.
+- Validation performed on iOS Simulator (app flow, SQLCipher fresh/migration,
+  Apple Vision OCR image + scanned PDF), Android Emulator (app flow, SQLCipher
+  fresh/migration, Tesseract OCR), and headless Chromium (Trusted Types).
 
 ### Security
 
