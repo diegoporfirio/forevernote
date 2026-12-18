@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,9 +29,14 @@ import 'notes_actions.dart';
 import 'encrypted_text_embed.dart';
 import 'editor_toolbar.dart';
 import 'note_history_dialog.dart';
+import 'note_search_bar.dart';
 import 'reminder_dialog.dart';
 import 'notes_providers.dart';
 import 'tag_picker_dialog.dart';
+
+class _OpenNoteSearchIntent extends Intent {
+  const _OpenNoteSearchIntent();
+}
 
 class NoteEditorPanel extends ConsumerWidget {
   const NoteEditorPanel({super.key});
@@ -100,7 +105,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   final _titleFocusNode = FocusNode();
   final _focusNode = FocusNode();
   final _scrollController = ScrollController();
+  final _searchBarKey = GlobalKey<NoteSearchBarState>();
   QuillController? _quill;
+  bool _searchOpen = false;
   Timer? _saveTimer;
   int? _loadedNoteId;
   bool _initializing = false;
@@ -157,6 +164,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     _saveError = null;
     _loadedNoteId = note.id;
     _initializing = false;
+    _searchOpen = false;
     if (mounted) {
       setState(() {});
       if (note.title.trim().isEmpty && !note.isTrashed) {
@@ -167,6 +175,31 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         });
       }
     }
+  }
+
+  void _openSearch() {
+    if (_searchOpen) {
+      _searchBarKey.currentState?.focus();
+      return;
+    }
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _searchBarKey.currentState?.focus();
+      }
+    });
+  }
+
+  void _closeSearch() {
+    if (!_searchOpen) {
+      return;
+    }
+    setState(() => _searchOpen = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _focusNode.requestFocus();
+      }
+    });
   }
 
   Document _documentFromJson(String content) {
@@ -721,6 +754,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             saveError: _saveError,
             savedAt: _savedAt,
             onTogglePin: () => ref.read(databaseProvider).togglePinned(note),
+            onSearch: _openSearch,
             onMove: (notebookId) =>
                 ref.read(databaseProvider).setNoteNotebook(note.id, notebookId),
             onTags: () => showTagPickerDialog(context, ref, note.id, noteTags),
@@ -791,6 +825,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   showEncryptSnippetDialog(context, quill),
               onInsertYoutube: () => showInsertYoutubeDialog(context, quill),
             ),
+          if (_searchOpen)
+            NoteSearchBar(
+              key: _searchBarKey,
+              controller: quill,
+              onClose: _closeSearch,
+            ),
           if (_busyMedia) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: DefaultTextStyle(
@@ -829,6 +869,21 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                         mode: LaunchMode.externalApplication,
                       );
                     }
+                  },
+                  customShortcuts: const {
+                    SingleActivator(LogicalKeyboardKey.keyF, control: true):
+                        _OpenNoteSearchIntent(),
+                    SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+                        _OpenNoteSearchIntent(),
+                  },
+                  customActions: {
+                    _OpenNoteSearchIntent:
+                        CallbackAction<_OpenNoteSearchIntent>(
+                          onInvoke: (_) {
+                            _openSearch();
+                            return null;
+                          },
+                        ),
                   },
                 ),
               ),
@@ -872,6 +927,7 @@ class _EditorHeader extends StatelessWidget {
     required this.saveError,
     required this.savedAt,
     required this.onTogglePin,
+    required this.onSearch,
     required this.onMove,
     required this.onTags,
     required this.onRemoveTag,
@@ -897,6 +953,7 @@ class _EditorHeader extends StatelessWidget {
   final String? saveError;
   final DateTime? savedAt;
   final VoidCallback onTogglePin;
+  final VoidCallback onSearch;
   final ValueChanged<int?> onMove;
   final VoidCallback onTags;
   final ValueChanged<Tag> onRemoveTag;
@@ -1005,6 +1062,11 @@ class _EditorHeader extends StatelessWidget {
           const SizedBox(width: 6),
           NoteSyncBadge(note: note),
           const SizedBox(width: 4),
+          IconButton(
+            tooltip: context.tr('Pesquisar na nota'),
+            onPressed: onSearch,
+            icon: Icon(Icons.search_rounded, size: 18, color: palette.inkMuted),
+          ),
           IconButton(
             tooltip: note.isPinned
                 ? context.tr('Desafixar')

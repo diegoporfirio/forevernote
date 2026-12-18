@@ -73,7 +73,7 @@ final localeModeProvider =
 // -----------------------------------------------------------------------------
 
 class AutoLockSettings {
-  const AutoLockSettings({this.minutes = 10, this.lockOnBackground = true});
+  const AutoLockSettings({this.minutes = 10, this.lockOnBackground = false});
 
   final int minutes;
   final bool lockOnBackground;
@@ -96,8 +96,8 @@ class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
         int.tryParse(await database.getSetting('autoLockMinutes') ?? '') ??
         defaultMinutes;
     final lockOnBackground =
-        (await database.getSetting('autoLockOnBackground') ?? 'true') !=
-        'false';
+        (await database.getSetting('autoLockOnBackground') ?? 'false') ==
+        'true';
     return AutoLockSettings(
       minutes: minutes.clamp(0, 240).toInt(),
       lockOnBackground: lockOnBackground,

@@ -51,6 +51,14 @@ const Map<String, String> englishStrings = <String, String>{
   'Bloco de código': 'Code block',
   'Citação': 'Quote',
   'Inserir URL': 'Insert URL',
+  'Pesquisar na nota': 'Search in note',
+  'Pesquisar nesta nota': 'Search in this note',
+  'Limpar pesquisa': 'Clear search',
+  'Resultado anterior': 'Previous match',
+  'Próximo resultado': 'Next match',
+  'Fechar pesquisa': 'Close search',
+  'Nenhum resultado': 'No results',
+  '{current} de {total}': '{current} of {total}',
   'Texto do link': 'Link text',
   'Endereço do link': 'Link URL',
   'Informe um link válido (ex.: https://...).':
@@ -585,7 +593,8 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Bloquear ao sair do app': 'Lock when leaving the app',
 
-  'Ao minimizar ou trocar de aba.': 'When minimizing or switching tabs.',
+  'Na hora, ao minimizar ou trocar de aba.':
+      'Immediately when minimizing or switching apps.',
 
   'Alterar senha do cofre': 'Change vault password',
 

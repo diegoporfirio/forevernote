@@ -181,7 +181,9 @@ class SettingsScreen extends ConsumerWidget {
                     _SettingsTile(
                       icon: Icons.logout_outlined,
                       title: context.tr('Bloquear ao sair do app'),
-                      subtitle: context.tr('Ao minimizar ou trocar de aba.'),
+                      subtitle: context.tr(
+                        'Na hora, ao minimizar ou trocar de aba.',
+                      ),
                       trailing: Switch(
                         value: autoLock.lockOnBackground,
                         onChanged: (value) => ref
