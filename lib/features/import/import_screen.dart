@@ -20,7 +20,7 @@ class ImportScreen extends ConsumerStatefulWidget {
 }
 
 class _ImportScreenState extends ConsumerState<ImportScreen> {
-  final _notebookController = TextEditingController(text: 'Importadas');
+  late final TextEditingController _notebookController;
   bool _importingEnex = false;
   bool _importingMarkdown = false;
   bool _importingHtml = false;
@@ -30,6 +30,14 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
   EnexImportResult? _result;
   int _markdownNotebookId = -1;
   int _htmlNotebookId = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _notebookController = TextEditingController(
+      text: AppStrings.tr('Importadas'),
+    );
+  }
 
   @override
   void dispose() {
@@ -49,7 +57,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     }
     final notebookName = _notebookController.text.trim();
     if (notebookName.isEmpty) {
-      setState(() => _error = 'Informe o nome do caderno de destino.');
+      setState(
+        () => _error = AppStrings.tr('Informe o nome do caderno de destino.'),
+      );
       return;
     }
     setState(() {
@@ -147,7 +157,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       );
       if (mounted) {
         ref.read(selectedNoteIdProvider.notifier).select(id);
-        showAppSnack(context, 'Markdown importado.');
+        showAppSnack(context, context.tr('Markdown importado.'));
       }
     } catch (error) {
       if (mounted) {
@@ -191,7 +201,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       );
       if (mounted) {
         ref.read(selectedNoteIdProvider.notifier).select(id);
-        showAppSnack(context, 'HTML importado.');
+        showAppSnack(context, context.tr('HTML importado.'));
       }
     } catch (error) {
       if (mounted) {

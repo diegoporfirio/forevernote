@@ -5,6 +5,8 @@ const Map<String, String> englishStrings = <String, String>{
   // App
   'Suas notas, para sempre.': 'Your notes, forever.',
   'Todas as notas': 'All notes',
+  'Importadas': 'Imported',
+  'Escolher pasta': 'Choose folder',
   'Nova nota': 'New note',
   'Novo a partir de modelo': 'New from template',
   'Buscar nas notas...': 'Search notes...',
@@ -48,6 +50,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Numeração': 'Numbered list',
   'Marcadores': 'Bulleted list',
   'Lista de verificação': 'Checklist',
+  'Aplicar': 'Apply',
   'Inserir tabela': 'Insert table',
   'Adicionar linha': 'Add row',
   'Adicionar coluna': 'Add column',
@@ -470,6 +473,8 @@ const Map<String, String> englishStrings = <String, String>{
   'Confirmar': 'Confirm',
   'Salvar': 'Save',
   'Nota importada': 'Imported note',
+  'Informe o nome do caderno de destino.':
+      'Enter the destination notebook name.',
   'Modelos': 'Templates',
   'Novo modelo': 'New template',
   'Usar modelo': 'Use template',

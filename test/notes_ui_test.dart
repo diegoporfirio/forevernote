@@ -72,6 +72,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Todas as notas'), findsOneWidget);
+    expect(find.text('1 nota'), findsOneWidget);
     expect(find.text('Bem-vindo ao ForeverNote'), findsWidgets);
 
     await tester.tap(find.byTooltip('Nova nota'));
@@ -100,6 +101,39 @@ void main() {
     );
 
     await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(database.close);
+  });
+
+  testWidgets('shows the localized note count in English', (tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(_FakeVaultController.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            FlutterQuillLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('en', 'US')],
+          locale: const Locale('en', 'US'),
+          home: const Scaffold(body: NotesArea()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('All notes'), findsOneWidget);
+    expect(find.text('1 note'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
     await tester.runAsync(database.close);

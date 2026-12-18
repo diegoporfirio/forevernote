@@ -101,7 +101,12 @@ _PreparedMarkdown _prepareMarkdown(String markdown) {
           next++;
         }
         final token = tableToken(tables.length);
-        tables[token] = NoteTable(rows: rows, headerRow: true);
+        final blankHeader =
+            rows.length > 1 && rows.first.every((cell) => cell.trim().isEmpty);
+        tables[token] = NoteTable(
+          rows: blankHeader ? rows.skip(1).toList() : rows,
+          headerRow: !blankHeader,
+        );
         output.add(token);
         index = next;
         continue;

@@ -126,6 +126,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       }
       await settingsController.setFolder(folder);
     }
+    if (!mounted) {
+      return;
+    }
     setState(() => _exporting = true);
     try {
       final bytes = await ref

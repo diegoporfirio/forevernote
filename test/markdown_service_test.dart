@@ -95,4 +95,36 @@ Depois
     expect(imported, contains('linha 2'));
     expect(imported, contains(tableEmbedType));
   });
+
+  test('round-trips headerless tables through Markdown', () {
+    final table = NoteTable.empty(rows: 2, columns: 2, headerRow: false)
+        .withCell(0, 0, 'a')
+        .withCell(0, 1, 'b')
+        .withCell(1, 0, 'c')
+        .withCell(1, 1, 'd');
+    final exported = service.exportDelta(
+      jsonEncode([
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    final imported = service.importMarkdown(exported);
+    final decoded = jsonDecode(imported) as List;
+    final embedOp = decoded.cast<Map>().firstWhere(
+      (op) =>
+          op['insert'] is Map &&
+          (op['insert'] as Map).containsKey(tableEmbedType),
+    );
+    final restored = NoteTable.tryDecode(
+      (embedOp['insert'] as Map)[tableEmbedType],
+    );
+    expect(restored, isNotNull);
+    expect(restored!.headerRow, isFalse);
+    expect(restored.rows, [
+      ['a', 'b'],
+      ['c', 'd'],
+    ]);
+  });
 }

@@ -40,6 +40,7 @@ class TableEmbedWidget extends StatefulWidget {
 class _TableEmbedWidgetState extends State<TableEmbedWidget> {
   NoteTable? _table;
   List<List<TextEditingController>> _controllers = const [];
+  List<List<FocusNode>> _focusNodes = const [];
   String _encoded = '';
 
   @override
@@ -62,6 +63,7 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
   @override
   void dispose() {
     _disposeControllers(_controllers);
+    _disposeFocusNodes(_focusNodes);
     super.dispose();
   }
 
@@ -71,22 +73,37 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
   }
 
   void _load(NoteTable? table) {
-    final previous = _controllers;
+    final previousControllers = _controllers;
+    final previousFocusNodes = _focusNodes;
     _table = table;
     _encoded = table?.encode() ?? '';
     if (table == null) {
       _controllers = const [];
+      _focusNodes = const [];
     } else {
-      _controllers = [
-        for (final row in table.rows)
-          [for (final cell in row) TextEditingController(text: cell)],
-      ];
+      _controllers = _buildControllers(table);
+      _focusNodes = _buildFocusNodes(table);
     }
-    if (previous.isNotEmpty) {
+    if (previousControllers.isNotEmpty || previousFocusNodes.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _disposeControllers(previous);
+        _disposeControllers(previousControllers);
+        _disposeFocusNodes(previousFocusNodes);
       });
     }
+  }
+
+  List<List<TextEditingController>> _buildControllers(NoteTable table) {
+    return [
+      for (final row in table.rows)
+        [for (final cell in row) TextEditingController(text: cell)],
+    ];
+  }
+
+  List<List<FocusNode>> _buildFocusNodes(NoteTable table) {
+    return [
+      for (final row in table.rows)
+        [for (var column = 0; column < row.length; column++) FocusNode()],
+    ];
   }
 
   void _disposeControllers(List<List<TextEditingController>> controllers) {
@@ -95,6 +112,27 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
         controller.dispose();
       }
     }
+  }
+
+  void _disposeFocusNodes(List<List<FocusNode>> focusNodes) {
+    for (final row in focusNodes) {
+      for (final node in row) {
+        node.dispose();
+      }
+    }
+  }
+
+  void _focusCell(int row, int column) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          row < 0 ||
+          row >= _focusNodes.length ||
+          column < 0 ||
+          column >= _focusNodes[row].length) {
+        return;
+      }
+      _focusNodes[row][column].requestFocus();
+    });
   }
 
   void _persist(String encoded) {
@@ -126,18 +164,19 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
   }
 
   void _applyStructuralChange(NoteTable updated) {
-    final previous = _controllers;
-    final next = [
-      for (final row in updated.rows)
-        [for (final cell in row) TextEditingController(text: cell)],
-    ];
+    final previousControllers = _controllers;
+    final previousFocusNodes = _focusNodes;
+    final nextControllers = _buildControllers(updated);
+    final nextFocusNodes = _buildFocusNodes(updated);
     setState(() {
       _table = updated;
       _encoded = updated.encode();
-      _controllers = next;
+      _controllers = nextControllers;
+      _focusNodes = nextFocusNodes;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _disposeControllers(previous);
+      _disposeControllers(previousControllers);
+      _disposeFocusNodes(previousFocusNodes);
     });
     _persist(_encoded);
   }
@@ -331,42 +370,47 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var column = 0; column < table.columnCount; column++)
-            Container(
-              width: cellWidth,
-              decoration: BoxDecoration(
-                color: isHeader ? palette.surfaceMuted : palette.surface,
-                border: Border(
-                  right: BorderSide(color: palette.divider),
-                  bottom: BorderSide(color: palette.divider),
-                ),
-              ),
-              child: TextField(
-                key: ValueKey('table-cell-$rowIndex-$column'),
-                controller: _controllers[rowIndex][column],
-                readOnly: readOnly,
-                maxLines: null,
-                minLines: 1,
-                keyboardType: TextInputType.multiline,
-                style: context.texts.bodySmall?.copyWith(
-                  fontSize: 13,
-                  height: 1.35,
-                  fontWeight: isHeader ? FontWeight.w600 : FontWeight.w400,
-                  color: palette.ink,
-                ),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 9,
+            Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerUp: (_) => _focusCell(rowIndex, column),
+              child: Container(
+                width: cellWidth,
+                decoration: BoxDecoration(
+                  color: isHeader ? palette.surfaceMuted : palette.surface,
+                  border: Border(
+                    right: BorderSide(color: palette.divider),
+                    bottom: BorderSide(color: palette.divider),
                   ),
                 ),
-                onChanged: readOnly
-                    ? null
-                    : (value) => _onCellChanged(rowIndex, column, value),
+                child: TextField(
+                  key: ValueKey('table-cell-$rowIndex-$column'),
+                  controller: _controllers[rowIndex][column],
+                  focusNode: _focusNodes[rowIndex][column],
+                  readOnly: readOnly,
+                  maxLines: null,
+                  minLines: 1,
+                  keyboardType: TextInputType.multiline,
+                  style: context.texts.bodySmall?.copyWith(
+                    fontSize: 13,
+                    height: 1.35,
+                    fontWeight: isHeader ? FontWeight.w600 : FontWeight.w400,
+                    color: palette.ink,
+                  ),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                  ),
+                  onChanged: readOnly
+                      ? null
+                      : (value) => _onCellChanged(rowIndex, column, value),
+                ),
               ),
             ),
           if (actionWidth > 0)

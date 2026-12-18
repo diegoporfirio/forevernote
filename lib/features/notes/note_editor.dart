@@ -371,7 +371,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           .read(attachmentServiceProvider)
           .addFile(noteId: widget.noteId, file: file);
       if (mounted) {
-        showAppSnack(context, 'Anexo adicionado.');
+        showAppSnack(context, context.tr('Anexo adicionado.'));
       }
     } on Exception catch (error) {
       if (mounted) {

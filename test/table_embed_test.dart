@@ -205,6 +205,16 @@ void main() {
     expect(find.byKey(const ValueKey('table-cell-0-0')), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(4));
 
+    await tester.tap(find.byKey(const ValueKey('table-cell-0-0')));
+    await tester.pumpAndSettle();
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('table-cell-0-0')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.focusNode.hasFocus, isTrue);
+
     await tester.enterText(
       find.byKey(const ValueKey('table-cell-0-0')),
       'Novo',

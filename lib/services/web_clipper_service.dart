@@ -4,6 +4,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
+import '../../core/app_config.dart';
 import '../../l10n/app_strings.dart';
 import 'html_service.dart';
 
@@ -62,7 +63,9 @@ class WebClipperService {
           .get(
             uri,
             headers: const {
-              'User-Agent': 'ForeverNote/0.13 (+https://github.com/diegoporfirio/forevernote)',
+              'User-Agent':
+                  'ForeverNote/${AppConfig.appVersion} '
+                  '(+https://github.com/diegoporfirio/forevernote)',
               'Accept': 'text/html,application/xhtml+xml',
             },
           )

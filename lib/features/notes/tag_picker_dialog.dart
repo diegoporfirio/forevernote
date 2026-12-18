@@ -54,6 +54,9 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
       return;
     }
     final tag = await ref.read(databaseProvider).ensureTag(name);
+    if (!mounted) {
+      return;
+    }
     setState(() {
       _selected.add(tag.id);
       _newTagController.clear();
@@ -146,7 +149,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Aplicar'),
+              : Text(context.tr('Aplicar')),
         ),
       ],
     );

@@ -43,6 +43,7 @@ void main() {
 
     await _pumpScreen(tester, const ImportScreen(), database: database);
     expect(find.text('Import notes'), findsOneWidget);
+    expect(find.text('Imported'), findsOneWidget);
     expect(find.text('Evernote (.enex)'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('HTML (.html)'),

@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.19.0] - 2026-12-18
 
 ### Added
 
@@ -26,6 +26,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Checklist items are easier to remove: pressing backspace at the start of a
   checklist line clears the checklist formatting, and the checklist toggle stays
   visible in the compact toolbar.
+- Search fallback treats `%` and `_` as literal characters instead of SQL LIKE
+  wildcards when FTS is unavailable.
+- Markdown import detects headerless tables exported by ForeverNote instead of
+  adding an empty header row.
+- English UI now localizes the note count, the tag picker apply button, import
+  screen defaults/messages, attachment toast, and folder picker label.
+- The web clipper sends the current app version in its User-Agent instead of a
+  stale `0.13` version.
+- Tapping a table cell now focuses the cell instead of allowing the rich-text
+  editor gesture handler to take focus back.
 - Restoring another vault now clears the cached biometric master key and
   disables quick unlock, preventing a stale key from being used with the new
   vault metadata after a restart.
@@ -50,6 +60,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Version bumped to `0.19.0+23`; a consistency test now keeps
+  `pubspec.yaml`, `AppConfig`, README, and CHANGELOG versions in sync.
 - Reminders table schema is now version 11 (nullable `updatedAt` for sync
   ordering); backup snapshot schema is version 6.
 - macOS CI runs the app, OCR/PDF, and native SQLCipher/OCR integration tests;

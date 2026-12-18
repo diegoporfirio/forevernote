@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/app_config.dart';
 import 'package:forevernote/services/html_service.dart';
 import 'package:forevernote/services/web_clipper_service.dart';
 import 'package:http/http.dart' as http;
@@ -86,5 +87,22 @@ void main() {
       service(client, maxBytes: 100).clip('https://example.com/big'),
       throwsA(isA<WebClipException>()),
     );
+  });
+
+  test('identifies itself with the current app version', () async {
+    String? userAgent;
+    final client = MockClient((request) async {
+      userAgent = request.headers.entries
+          .firstWhere((entry) => entry.key.toLowerCase() == 'user-agent')
+          .value;
+      return http.Response(
+        '<html><body><p>ok</p></body></html>',
+        200,
+        headers: {'content-type': 'text/html; charset=utf-8'},
+      );
+    });
+    await service(client).clip('https://example.com/agent');
+
+    expect(userAgent, contains('ForeverNote/${AppConfig.appVersion}'));
   });
 }

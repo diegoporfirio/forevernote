@@ -164,7 +164,12 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                         Row(
                           children: [
                             Text(
-                              '${notes.length} ${notes.length == 1 ? 'nota' : 'notas'}',
+                              notes.length == 1
+                                  ? context.tr('1 nota')
+                                  : context.tr(
+                                      '{count} notas',
+                                      args: {'count': notes.length},
+                                    ),
                               style: context.texts.bodySmall?.copyWith(
                                 color: palette.inkMuted,
                               ),

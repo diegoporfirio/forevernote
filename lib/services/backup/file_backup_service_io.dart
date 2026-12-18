@@ -4,6 +4,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../../l10n/app_strings.dart';
+
 /// Saves encrypted backups to a user-chosen folder (for example, a Google
 /// Drive or OneDrive folder synced by the desktop client).
 class FileBackupService {
@@ -15,7 +17,7 @@ class FileBackupService {
       defaultTargetPlatform == TargetPlatform.linux;
 
   Future<String?> chooseFolder() {
-    return getDirectoryPath(confirmButtonText: 'Escolher pasta');
+    return getDirectoryPath(confirmButtonText: AppStrings.tr('Escolher pasta'));
   }
 
   Future<String> save({

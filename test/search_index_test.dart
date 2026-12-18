@@ -213,6 +213,32 @@ void main() {
     );
   });
 
+  test('falls back to literal LIKE matching when FTS is unavailable', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final alphaId = await database.createNote(
+      title: 'Alpha',
+      content: _delta('beta'),
+    );
+    database.ftsAvailable = false;
+
+    expect(await database.watchNotes(query: '%').first, isEmpty);
+    expect(await database.watchNotes(query: '_').first, isEmpty);
+    expect(
+      (await database.watchNotes(query: 'alpha').first).map((note) => note.id),
+      [alphaId],
+    );
+
+    final percentId = await database.createNote(
+      title: '100% certo',
+      content: _delta('ok'),
+    );
+    expect(
+      (await database.watchNotes(query: '100%').first).map((note) => note.id),
+      [percentId],
+    );
+  });
+
   test('reindexes all attachments on demand', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

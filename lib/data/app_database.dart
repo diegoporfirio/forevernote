@@ -517,6 +517,11 @@ class AppDatabase extends _$AppDatabase {
   // Notes
   // ---------------------------------------------------------------------------
 
+  String _escapeLikePattern(String value) => value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('%', '\\%')
+      .replaceAll('_', '\\_');
+
   Stream<List<Note>> watchNotes({
     int? notebookId,
     int? tagId,
@@ -552,16 +557,17 @@ class AppDatabase extends _$AppDatabase {
           );
         }
       }
+      final likePattern = '%${_escapeLikePattern(trimmed)}%';
       final matchingAttachments = selectOnly(attachmentTexts)
         ..addColumns([attachmentTexts.noteId])
-        ..where(attachmentTexts.content.like('%$trimmed%'));
+        ..where(attachmentTexts.content.like(likePattern, escapeChar: '\\'));
       final matchingImages = selectOnly(noteImageTexts)
         ..addColumns([noteImageTexts.noteId])
-        ..where(noteImageTexts.content.like('%$trimmed%'));
+        ..where(noteImageTexts.content.like(likePattern, escapeChar: '\\'));
       statement.where(
         (t) =>
-            t.title.like('%$trimmed%') |
-            t.plainText.like('%$trimmed%') |
+            t.title.like(likePattern, escapeChar: '\\') |
+            t.plainText.like(likePattern, escapeChar: '\\') |
             t.id.isInQuery(matchingAttachments) |
             t.id.isInQuery(matchingImages),
       );
