@@ -190,8 +190,9 @@ payload: nonce (12) + ciphertext + GCM tag (16)
   can already read the app's secure storage while the device is unlocked is not
   blocked by the biometric prompt. Quick unlock only has the cached key written
   when the user explicitly enables it, and the key is removed when disabled,
-  when the vault is deleted, or on lock-down flows. OS-level binding is tracked
-  as a hardening item in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+  when the vault is deleted, when another vault is restored/adopted, or on
+  lock-down flows. OS-level binding is tracked as a hardening item in
+  [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 - On unsigned macOS builds (or without the Keychain Sharing entitlement), macOS
   denies Keychain access with `-34018`. Public vault metadata (already wrapped
   keys) falls back to `SharedPreferences`; the cached MK is disabled. Release

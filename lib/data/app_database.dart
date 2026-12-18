@@ -51,7 +51,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -94,6 +94,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 10) {
         await migrator.addColumn(attachmentTexts, attachmentTexts.pageStarts);
+      }
+      if (from < 11) {
+        await migrator.addColumn(reminders, reminders.updatedAt);
       }
     },
     beforeOpen: (details) async {
@@ -368,9 +371,11 @@ class AppDatabase extends _$AppDatabase {
     final notebookRows = await allNotebooks();
     final noteRows = await allNotes();
     final tagRows = await allTags();
+    final reminderRows = await allReminders();
     await _ensureEntitySyncIds('notebook', notebookRows.map((row) => row.id));
     await _ensureEntitySyncIds('note', noteRows.map((row) => row.id));
     await _ensureEntitySyncIds('tag', tagRows.map((row) => row.id));
+    await _ensureEntitySyncIds('reminder', reminderRows.map((row) => row.id));
   }
 
   Future<void> _ensureEntitySyncIds(
@@ -1101,10 +1106,17 @@ class AppDatabase extends _$AppDatabase {
     final attachment = await (select(
       attachments,
     )..where((t) => t.id.equals(id))).getSingleOrNull();
-    await (delete(attachments)..where((t) => t.id.equals(id))).go();
-    if (attachment != null) {
-      await touchNote(attachment.noteId);
+    if (attachment == null) {
+      return;
     }
+    await transaction(() async {
+      // Tombstones let the deletion of an attachment propagate to other
+      // devices without treating a missing attachment in a partial snapshot
+      // as a deletion.
+      await recordTombstone('attachment', id);
+      await (delete(attachments)..where((t) => t.id.equals(id))).go();
+      await touchNote(attachment.noteId);
+    });
   }
 
   /// Deletes every user row while keeping the schema and migrations intact.
@@ -1273,13 +1285,16 @@ class AppDatabase extends _$AppDatabase {
     required DateTime remindAt,
     String message = '',
   }) async {
+    final now = DateTime.now();
     final id = await into(reminders).insert(
       RemindersCompanion.insert(
         noteId: noteId,
         remindAt: remindAt,
         message: Value(message),
+        updatedAt: Value(now),
       ),
     );
+    await ensureSyncId('reminder', id);
     return (select(reminders)..where((row) => row.id.equals(id))).getSingle();
   }
 
@@ -1293,18 +1308,30 @@ class AppDatabase extends _$AppDatabase {
         remindAt: Value(remindAt),
         message: Value(message),
         done: const Value(false),
+        updatedAt: Value(DateTime.now()),
       ),
     );
   }
 
   Future<void> setReminderDone(int id, bool done) {
     return (update(reminders)..where((row) => row.id.equals(id))).write(
-      RemindersCompanion(done: Value(done)),
+      RemindersCompanion(done: Value(done), updatedAt: Value(DateTime.now())),
     );
   }
 
-  Future<void> deleteReminder(int id) {
-    return (delete(reminders)..where((row) => row.id.equals(id))).go();
+  Future<void> deleteReminder(int id) async {
+    final existing = await (select(
+      reminders,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
+    if (existing == null) {
+      return;
+    }
+    final syncId = await ensureSyncId('reminder', id);
+    await transaction(() async {
+      await (delete(reminders)..where((row) => row.id.equals(id))).go();
+      await recordTombstone('reminder', syncId);
+      await deleteSyncMapping('reminder', id);
+    });
   }
 
   // ---------------------------------------------------------------------------

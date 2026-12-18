@@ -345,6 +345,10 @@ class VaultController extends Notifier<VaultState> {
     required Uint8List masterKey,
   }) async {
     await _storage.writeMetadata(metadata);
+    // A restored vault can have a different master key. Never keep a cached
+    // key or biometric flag from the previous vault on this device.
+    await _storage.clearCachedMasterKey();
+    await _storage.setBiometricsEnabled(false);
     await DatabaseKeyGate.instance.unlock(masterKey);
     state = VaultState(
       status: VaultStatus.unlocked,

@@ -3959,6 +3959,17 @@ class $RemindersTable extends Reminders
     requiredDuringInsert: false,
     defaultValue: currentDateAndTime,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3967,6 +3978,7 @@ class $RemindersTable extends Reminders
     message,
     done,
     createdAt,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4017,6 +4029,12 @@ class $RemindersTable extends Reminders
         createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
       );
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -4050,6 +4068,10 @@ class $RemindersTable extends Reminders
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
     );
   }
 
@@ -4066,6 +4088,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
   final String message;
   final bool done;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   const Reminder({
     required this.id,
     required this.noteId,
@@ -4073,6 +4096,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     required this.message,
     required this.done,
     required this.createdAt,
+    this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4083,6 +4107,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     map['message'] = Variable<String>(message);
     map['done'] = Variable<bool>(done);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
     return map;
   }
 
@@ -4094,6 +4121,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       message: Value(message),
       done: Value(done),
       createdAt: Value(createdAt),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
     );
   }
 
@@ -4109,6 +4139,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       message: serializer.fromJson<String>(json['message']),
       done: serializer.fromJson<bool>(json['done']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
     );
   }
   @override
@@ -4121,6 +4152,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       'message': serializer.toJson<String>(message),
       'done': serializer.toJson<bool>(done),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
     };
   }
 
@@ -4131,6 +4163,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     String? message,
     bool? done,
     DateTime? createdAt,
+    Value<DateTime?> updatedAt = const Value.absent(),
   }) => Reminder(
     id: id ?? this.id,
     noteId: noteId ?? this.noteId,
@@ -4138,6 +4171,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     message: message ?? this.message,
     done: done ?? this.done,
     createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
   );
   Reminder copyWithCompanion(RemindersCompanion data) {
     return Reminder(
@@ -4147,6 +4181,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       message: data.message.present ? data.message.value : this.message,
       done: data.done.present ? data.done.value : this.done,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -4158,14 +4193,15 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           ..write('remindAt: $remindAt, ')
           ..write('message: $message, ')
           ..write('done: $done, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, noteId, remindAt, message, done, createdAt);
+      Object.hash(id, noteId, remindAt, message, done, createdAt, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4175,7 +4211,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           other.remindAt == this.remindAt &&
           other.message == this.message &&
           other.done == this.done &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class RemindersCompanion extends UpdateCompanion<Reminder> {
@@ -4185,6 +4222,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
   final Value<String> message;
   final Value<bool> done;
   final Value<DateTime> createdAt;
+  final Value<DateTime?> updatedAt;
   const RemindersCompanion({
     this.id = const Value.absent(),
     this.noteId = const Value.absent(),
@@ -4192,6 +4230,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     this.message = const Value.absent(),
     this.done = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   });
   RemindersCompanion.insert({
     this.id = const Value.absent(),
@@ -4200,6 +4239,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     this.message = const Value.absent(),
     this.done = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   }) : noteId = Value(noteId),
        remindAt = Value(remindAt);
   static Insertable<Reminder> custom({
@@ -4209,6 +4249,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Expression<String>? message,
     Expression<bool>? done,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4217,6 +4258,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       if (message != null) 'message': message,
       if (done != null) 'done': done,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
 
@@ -4227,6 +4269,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Value<String>? message,
     Value<bool>? done,
     Value<DateTime>? createdAt,
+    Value<DateTime?>? updatedAt,
   }) {
     return RemindersCompanion(
       id: id ?? this.id,
@@ -4235,6 +4278,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       message: message ?? this.message,
       done: done ?? this.done,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -4259,6 +4303,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     return map;
   }
 
@@ -4270,7 +4317,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
           ..write('remindAt: $remindAt, ')
           ..write('message: $message, ')
           ..write('done: $done, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -9377,6 +9425,7 @@ typedef $$RemindersTableCreateCompanionBuilder = RemindersCompanion Function({
   Value<String> message,
   Value<bool> done,
   Value<DateTime> createdAt,
+  Value<DateTime?> updatedAt,
 });
 typedef $$RemindersTableUpdateCompanionBuilder = RemindersCompanion Function({
   Value<int> id,
@@ -9385,6 +9434,7 @@ typedef $$RemindersTableUpdateCompanionBuilder = RemindersCompanion Function({
   Value<String> message,
   Value<bool> done,
   Value<DateTime> createdAt,
+  Value<DateTime?> updatedAt,
 });
 
 final class $$RemindersTableReferences
@@ -9440,6 +9490,11 @@ class $$RemindersTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9501,6 +9556,11 @@ class $$RemindersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$NotesTableOrderingComposer get noteId {
     final $$NotesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -9548,6 +9608,9 @@ class $$RemindersTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   $$NotesTableAnnotationComposer get noteId {
     final $$NotesTableAnnotationComposer composer = $composerBuilder(
@@ -9607,6 +9670,7 @@ class $$RemindersTableTableManager
                 Value<String> message = const Value.absent(),
                 Value<bool> done = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
               }) => RemindersCompanion(
                 id: id,
                 noteId: noteId,
@@ -9614,6 +9678,7 @@ class $$RemindersTableTableManager
                 message: message,
                 done: done,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           createCompanionCallback:
               ({
@@ -9623,6 +9688,7 @@ class $$RemindersTableTableManager
                 Value<String> message = const Value.absent(),
                 Value<bool> done = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
               }) => RemindersCompanion.insert(
                 id: id,
                 noteId: noteId,
@@ -9630,6 +9696,7 @@ class $$RemindersTableTableManager
                 message: message,
                 done: done,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(

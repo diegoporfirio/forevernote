@@ -69,6 +69,9 @@ class _FakeDriveServer {
   /// Emulates the `drive.file` limitation where the app cannot query the
   /// Drive root with `'root' in parents`.
   final bool blockRootParentQueries;
+
+  /// When set, list responses are split into pages with this maximum size.
+  int? maxPageSize;
   final List<_FakeFile> files = [];
   int _nextId = 1;
   int createCalls = 0;
@@ -81,7 +84,24 @@ class _FakeDriveServer {
     final method = request.method;
 
     if (method == 'GET' && url.path == '/drive/v3/files') {
-      return _json({'files': _list(query).map(_fileJson).toList()});
+      final matched = _list(query);
+      final limit = maxPageSize;
+      if (limit == null) {
+        return _json({'files': matched.map(_fileJson).toList()});
+      }
+      final start = int.tryParse(url.queryParameters['pageToken'] ?? '') ?? 0;
+      final pageSize =
+          int.tryParse(url.queryParameters['pageSize'] ?? '') ?? 100;
+      final take = pageSize < limit ? pageSize : limit;
+      final page = matched.skip(start).take(take).toList();
+      final next = start + page.length < matched.length
+          ? '${start + page.length}'
+          : null;
+      final payload = <String, dynamic>{'files': page.map(_fileJson).toList()};
+      if (next != null) {
+        payload['nextPageToken'] = next;
+      }
+      return _json(payload);
     }
     if (method == 'POST' && url.path == '/drive/v3/files') {
       final metadata = _metadata(request);
@@ -310,6 +330,31 @@ void main() {
       expect(await service.listDeltas(), isEmpty);
     },
   );
+
+  test('paginates through all snapshots and deltas', () async {
+    final server = _FakeDriveServer()..maxPageSize = 2;
+    final service = GoogleDriveService(_FakeAuth(server.client));
+    final sealed = await _sealedBackup();
+
+    for (var index = 0; index < 5; index++) {
+      await service.uploadSnapshot(
+        fileName: 'backup-$index.fnec',
+        bytes: sealed,
+      );
+    }
+    for (var index = 0; index < 5; index++) {
+      await service.uploadDelta(fileName: 'delta-$index.fnec', bytes: sealed);
+    }
+
+    final snapshots = await service.listSnapshots();
+    expect(snapshots.map((file) => file.name).toSet(), {
+      for (var index = 0; index < 5; index++) 'backup-$index.fnec',
+    });
+    final deltas = await service.listDeltas();
+    expect(deltas.map((file) => file.name).toSet(), {
+      for (var index = 0; index < 5; index++) 'delta-$index.fnec',
+    });
+  });
 
   test('rejects uploading plaintext content', () async {
     final server = _FakeDriveServer();

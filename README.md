@@ -18,17 +18,17 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
 - Encrypted local `.fnec` backups, backups to a chosen folder (for example, a Google Drive desktop folder), and **Google Drive** backups; every byte is sealed before leaving the device.
 - Restore on a new device using the password or the recovery key.
-- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, and attachments. A full encrypted snapshot is kept for new-device bootstrap. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
+- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, reminders, and attachments. A full encrypted snapshot is kept for new-device bootstrap. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
 - **Conflict review:** when two devices edit the same note, both versions are kept. A banner in the note opens a colored side-by-side comparison with restore actions.
 - **In-app media:** open PDFs, images, and text attachments without leaving the app, and embed YouTube videos that play inside the note.
-- **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot.
+- **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot (an explicit attachment deletion propagates as a tombstone).
 - **Note version history** with restore.
 - **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. While encrypted, snippets are never indexed or shown without the password; decrypting inserts the original text back into the note.
 - **Note templates** (meeting, journal, idea, checklist), create from a template, and save any note as a template.
 - **Share notes** through the system sheet as text, HTML, or PDF.
 - **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.
 - **Web clipper:** paste a URL and turn the readable page into a note.
-- **Reminders** with local notifications, including while the app is closed.
+- **Reminders** with local notifications, including while the app is closed, synchronized across devices.
 - **Delete all data** with an uppercase `DELETE` confirmation; removes local data and, when connected, the entire Drive folder.
 - **Rollback detection** through an authenticated sync manifest.
 - Configurable retention for full snapshots and sync deltas.

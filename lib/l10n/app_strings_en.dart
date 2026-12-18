@@ -1111,6 +1111,12 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Selecione um texto para criptografar.': 'Select text to encrypt.',
 
+  'O trecho é grande demais para ser criptografado (limite de 1 MB).':
+      'The selection is too large to encrypt (1 MB limit).',
+
+  'A dica é longa demais (limite de 120 caracteres).':
+      'The hint is too long (120 character limit).',
+
   'Selecione apenas texto, sem imagens ou anexos.':
       'Select text only, without images or attachments.',
 

@@ -110,12 +110,12 @@ void main() {
     addTearDown(source.close);
     addTearDown(target.close);
 
-    final noteId = await source.createNote(
+    final sourceNoteId = await source.createNote(
       title: 'Com lembrete',
       content: '[{"insert":"texto\\n"}]',
     );
-    await source.createReminder(
-      noteId: noteId,
+    final reminder = await source.createReminder(
+      noteId: sourceNoteId,
       remindAt: DateTime.utc(2027, 1, 1),
       message: 'Revisar',
     );
@@ -126,6 +126,15 @@ void main() {
 
     final restored = await target.allReminders();
     expect(restored, hasLength(1));
+    expect(restored.single.id, reminder.id);
     expect(restored.single.message, 'Revisar');
+    expect(restored.single.updatedAt, isNotNull);
+    final sourceSyncId = (await source.allSyncIds()).firstWhere(
+      (row) => row.entity == 'reminder' && row.localId == reminder.id,
+    );
+    final restoredSyncId = (await target.allSyncIds()).firstWhere(
+      (row) => row.entity == 'reminder' && row.localId == restored.single.id,
+    );
+    expect(restoredSyncId.syncId, sourceSyncId.syncId);
   });
 }

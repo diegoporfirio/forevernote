@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/search/attachment_text_extractor.dart';
 import 'package:forevernote/services/search/page_start.dart';
 import 'package:forevernote/services/search/search_fts_query.dart';
@@ -13,7 +14,7 @@ import 'package:forevernote/services/search/search_index_service.dart';
 class _FakeExtractor implements AttachmentExtractor {
   _FakeExtractor(this.text);
 
-  final String text;
+  String text;
   int calls = 0;
 
   @override
@@ -244,6 +245,120 @@ void main() {
     expect(
       (await database.getAttachmentText('pdf-reindex'))?.content,
       'novo texto',
+    );
+  });
+
+  test(
+    'restore clears stale image matches and rebuilds derived index',
+    () async {
+      final target = AppDatabase(NativeDatabase.memory());
+      final source = AppDatabase(NativeDatabase.memory());
+      addTearDown(target.close);
+      addTearDown(source.close);
+
+      final imageContent = jsonEncode([
+        {'insert': 'imagem '},
+        {
+          'insert': {'image': 'data:image/png;base64,AQID'},
+        },
+        {'insert': '\n'},
+      ]);
+      final oldNoteId = await target.createNote(
+        title: 'Antiga',
+        content: imageContent,
+      );
+      await target.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'old-attachment',
+          noteId: oldNoteId,
+          name: 'old.pdf',
+          mimeType: 'application/pdf',
+          size: 3,
+          sha256: 'old',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+      final extractor = _FakeExtractor('texto antigo');
+      final service = SearchIndexService(
+        database: target,
+        extractor: extractor,
+      );
+      await service.initialize();
+      await service.processPending();
+      expect(
+        (await target.watchNotes(query: 'antigo').first).map((note) => note.id),
+        contains(oldNoteId),
+      );
+
+      final sourceNoteId = await source.createNote(
+        title: 'Restaurada',
+        content: imageContent,
+      );
+      await source.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'restored-attachment',
+          noteId: sourceNoteId,
+          name: 'restored.pdf',
+          mimeType: 'application/pdf',
+          size: 3,
+          sha256: 'restored',
+          bytes: Uint8List.fromList([4, 5, 6]),
+        ),
+      );
+      final snapshot = await SnapshotDocument.capture(source);
+      await snapshot.restoreInto(target);
+
+      // The stale image OCR entry must be gone before anything is reindexed.
+      expect(await target.watchNotes(query: 'antigo').first, isEmpty);
+      expect(
+        (await target.getAttachmentText('restored-attachment'))?.status,
+        'pending',
+      );
+      expect(await target.pendingNoteImageTexts(), isNotEmpty);
+
+      extractor.text = 'texto novo';
+      await service.rebuildAfterRestore();
+
+      final found = await target.watchNotes(query: 'novo').first;
+      expect(found.map((note) => note.title), contains('Restaurada'));
+      expect(
+        (await target.getAttachmentText('restored-attachment'))?.content,
+        contains('novo'),
+      );
+      expect(await target.watchNotes(query: 'antigo').first, isEmpty);
+    },
+  );
+
+  test('reindexAll creates missing inline image rows', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final extractor = _FakeExtractor('');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+    final noteId = await database.createNote(
+      title: 'Nova com imagem',
+      content: jsonEncode([
+        {'insert': 'antes '},
+        {
+          'insert': {'image': 'data:image/png;base64,AQID'},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    expect(await database.pendingNoteImageTexts(), isEmpty);
+
+    extractor.text = 'texto reconhecido';
+    await service.reindexAll();
+
+    expect(
+      (await database.watchNotes(query: 'reconhecido').first).map(
+        (note) => note.id,
+      ),
+      contains(noteId),
     );
   });
 

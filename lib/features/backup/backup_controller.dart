@@ -19,6 +19,7 @@ import '../../services/backup/snapshot_file.dart';
 import '../../services/sync/snapshot_merge_service.dart';
 import '../../services/sync/sync_integrity_policy.dart';
 import '../../services/sync/sync_manifest.dart';
+import '../../services/service_providers.dart';
 
 // -----------------------------------------------------------------------------
 // Google Drive
@@ -199,23 +200,28 @@ class BackupController extends Notifier<BackupState> {
 
   Future<bool> createBackup(VaultSession session) async {
     return _run(() async {
+      final now = DateTime.now();
+      // An explicit backup repairs a missing or corrupt manifest, but it must
+      // never overwrite a valid manifest belonging to another vault.
+      SyncManifest? remoteManifest;
+      try {
+        remoteManifest = await _readSyncManifest(session);
+      } on FormatException {
+        // A structurally corrupt manifest can be repaired by a new backup.
+        remoteManifest = null;
+      }
       final document = await SnapshotDocument.capture(_db);
       final bytes = await _sealSnapshot(document, session);
       await _drive.uploadVaultMetadata(session.metadata);
       final file = await _drive.uploadSnapshot(
-        fileName: SnapshotFile.fileNameFor(DateTime.now()),
+        fileName: SnapshotFile.fileNameFor(now),
         bytes: bytes,
       );
-      final now = DateTime.now();
-      await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
+      final nowIso = now.toUtc().toIso8601String();
+      await _db.setSetting('lastBackupAt', nowIso);
+      await _db.setSetting('lastCloudSnapshotAt', nowIso);
       final backups = await _pruneBackups();
       final deviceId = await _db.getOrCreateDeviceId();
-      SyncManifest? remoteManifest;
-      try {
-        remoteManifest = await _readSyncManifest(session);
-      } catch (_) {
-        // A backup can repair a missing or corrupt manifest.
-      }
       await _writeSyncManifest(
         session: session,
         deviceId: deviceId,
@@ -293,6 +299,17 @@ class BackupController extends Notifier<BackupState> {
         applied: applied,
         mergeResult: mergeResult,
       );
+
+      if (mergeResult.remindersAdded +
+              mergeResult.remindersUpdated +
+              mergeResult.remindersDeleted >
+          0) {
+        try {
+          await ref.read(reminderServiceProvider).rescheduleAll();
+        } catch (_) {
+          // Reminders remain stored; notification scheduling is best effort.
+        }
+      }
 
       // Keeps vault.json (public vault metadata) up to date.
       await _drive.uploadVaultMetadata(session.metadata);
@@ -471,12 +488,14 @@ class BackupController extends Notifier<BackupState> {
     required DateTime now,
     required List<DriveBackupFile> backups,
   }) async {
-    final lastBackupAt = DateTime.tryParse(
-      await _db.getSetting('lastBackupAt') ?? '',
+    // Use the last cloud snapshot timestamp, not the last local backup
+    // timestamp: a local `.fnec` export must not delay the cloud snapshot.
+    final lastCloudSnapshotAt = DateTime.tryParse(
+      await _db.getSetting('lastCloudSnapshotAt') ?? '',
     );
     if (backups.isNotEmpty &&
-        lastBackupAt != null &&
-        now.difference(lastBackupAt) <= const Duration(hours: 24)) {
+        lastCloudSnapshotAt != null &&
+        now.difference(lastCloudSnapshotAt) <= const Duration(hours: 24)) {
       return null;
     }
     final full = await SnapshotDocument.capture(_db);
@@ -486,7 +505,9 @@ class BackupController extends Notifier<BackupState> {
       fileName: SnapshotFile.fileNameFor(now),
       bytes: bytes,
     );
-    await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
+    final nowIso = now.toUtc().toIso8601String();
+    await _db.setSetting('lastBackupAt', nowIso);
+    await _db.setSetting('lastCloudSnapshotAt', nowIso);
     return uploadedBackup;
   }
 
@@ -642,6 +663,17 @@ class BackupController extends Notifier<BackupState> {
       }
       await RecoveryPointService(_db).capture('Antes de restaurar backup');
       await document.restoreInto(_db);
+      try {
+        await ref.read(searchIndexServiceProvider).rebuildAfterRestore();
+      } catch (_) {
+        // The restore itself succeeded; the search index is recreated on the
+        // next initialization or manual reindex.
+      }
+      try {
+        await ref.read(reminderServiceProvider).rescheduleAll();
+      } catch (_) {
+        // Reminders are restored; notification scheduling is best effort.
+      }
       await _publishManifestAfterRestore(
         masterKey: masterKey,
         vaultId: file.metadata.vaultId,

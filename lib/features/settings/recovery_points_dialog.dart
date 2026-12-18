@@ -7,6 +7,7 @@ import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../services/backup/recovery_point_service.dart';
+import '../../services/service_providers.dart';
 import '../../widgets/dialogs.dart';
 
 Future<void> showRecoveryPointsDialog(
@@ -109,6 +110,16 @@ class _RecoveryPointsDialog extends ConsumerWidget {
     }
     try {
       await RecoveryPointService(ref.read(databaseProvider)).restore(point);
+      try {
+        await ref.read(searchIndexServiceProvider).rebuildAfterRestore();
+      } catch (_) {
+        // The recovery point was restored; search can be rebuilt later.
+      }
+      try {
+        await ref.read(reminderServiceProvider).rescheduleAll();
+      } catch (_) {
+        // Reminders are restored; notification scheduling is best effort.
+      }
       navigator.pop();
       messenger?.showSnackBar(
         SnackBar(

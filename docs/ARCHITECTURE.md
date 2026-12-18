@@ -67,7 +67,10 @@ lib/
   Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows,
   and Tesseract.js on the web.
 - Extracted text is derived data: it stays inside the encrypted database and is
-  recreated after restore. It is not part of the sync snapshot.
+  recreated after restore. It is not part of the sync snapshot. Restoring a
+  snapshot clears the FTS tables and recreates pending extraction rows;
+  `SearchIndexService.rebuildAfterRestore()` repopulates the index and re-runs
+  PDF/OCR extraction for restored attachments and inline images.
 
 ### Sync status and conflicts
 

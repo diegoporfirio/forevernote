@@ -130,6 +130,7 @@ class Reminders extends Table {
   TextColumn get message => text().withDefault(const Constant(''))();
   BoolColumn get done => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
 }
 
 /// Extracted text from an attachment (PDF text layer or OCR), used by search.

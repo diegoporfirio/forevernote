@@ -13,6 +13,9 @@ import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
+import 'package:forevernote/services/reminders/reminder_scheduler.dart';
+import 'package:forevernote/services/reminders/reminder_service.dart';
+import 'package:forevernote/services/service_providers.dart';
 import 'package:forevernote/services/sync/sync_manifest.dart';
 import 'package:http/http.dart' as http;
 
@@ -39,6 +42,31 @@ class _FakeAuth implements GoogleAuthService {
 
   @override
   Future<void> signOut() async {}
+}
+
+class _FakeReminderScheduler implements ReminderScheduler {
+  int cancelAllCalls = 0;
+  final List<int> scheduled = [];
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<void> requestPermissions() async {}
+
+  @override
+  Future<void> schedule(Reminder reminder, String noteTitle) async {
+    scheduled.add(reminder.id);
+  }
+
+  @override
+  Future<void> cancel(int reminderId) async {}
+
+  @override
+  Future<void> cancelAll() async {
+    cancelAllCalls++;
+    scheduled.clear();
+  }
 }
 
 class _FakeDrive extends GoogleDriveService {
@@ -333,6 +361,175 @@ void main() {
     final points = await database.allRecoveryPoints();
     expect(points, isNotEmpty);
     expect(points.first.reason, 'Antes de restaurar backup');
+  });
+
+  test('a local backup does not delay the cloud snapshot after 24h', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-local');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    expect(await controller.createBackup(session), isTrue);
+
+    final oldName = drive.snapshots.keys.single;
+    final oldBytes = drive.snapshots.remove(oldName)!;
+    drive.snapshotDates.remove(oldName);
+    drive.snapshots['old.fnec'] = oldBytes;
+    drive.snapshotDates['old.fnec'] = DateTime.now().subtract(
+      const Duration(hours: 30),
+    );
+    await database.setSetting(
+      'lastCloudSnapshotAt',
+      DateTime.now()
+          .subtract(const Duration(hours: 30))
+          .toUtc()
+          .toIso8601String(),
+    );
+    await database.setSetting(
+      'lastSyncAt',
+      DateTime.now().toUtc().toIso8601String(),
+    );
+    await controller.markLocalBackup(128);
+    expect(await controller.syncNow(session), isTrue);
+    expect(drive.snapshots, hasLength(2));
+  });
+
+  test('createBackup does not overwrite another vault manifest', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-a');
+    final other = await crypto.createVault(password: 'senha-b');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final foreignManifest = await SyncManifestFile.seal(
+      manifest: SyncManifest(
+        vaultId: other.metadata.vaultId,
+        sequence: 5,
+        updatedAt: DateTime.now(),
+        deviceId: 'outro',
+        snapshotCount: 0,
+        deltaCount: 0,
+      ),
+      masterKey: other.masterKey,
+    );
+    drive.manifestBytes = foreignManifest;
+    await _waitUntilReady(container);
+
+    final ok = await container
+        .read(backupControllerProvider.notifier)
+        .createBackup(session);
+    expect(ok, isFalse);
+    expect(container.read(backupControllerProvider).error, isNotNull);
+    expect(drive.snapshots, isEmpty);
+    expect(drive.uploadedMetadata, isNull);
+    expect(drive.manifestBytes, same(foreignManifest));
+  });
+
+  test('createBackup repairs a corrupt manifest', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive()..manifestBytes = Uint8List.fromList([1, 2, 3]);
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-corrompido');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await _waitUntilReady(container);
+
+    expect(
+      await container
+          .read(backupControllerProvider.notifier)
+          .createBackup(session),
+      isTrue,
+    );
+    expect(drive.snapshots, hasLength(1));
+    final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+        .open(creation.masterKey);
+    expect(manifest.vaultId, creation.metadata.vaultId);
+  });
+
+  test('reschedules reminders merged from a remote sync', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    final scheduler = _FakeReminderScheduler();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+        reminderServiceProvider.overrideWithValue(
+          ReminderService(database: database, scheduler: scheduler),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-lembrete');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final remoteNote = await remote.createNote(
+      title: 'Lembrete remoto',
+      content: '[{"insert":"texto\\n"}]',
+    );
+    await remote.createReminder(
+      noteId: remoteNote,
+      remindAt: DateTime.utc(2027, 5, 1),
+      message: 'Revisar',
+    );
+    drive.snapshots['remoto.fnec'] = await SnapshotFile.seal(
+      document: await SnapshotDocument.capture(remote),
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isTrue,
+    );
+    expect(scheduler.cancelAllCalls, greaterThan(0));
+    expect(scheduler.scheduled, hasLength(1));
+    expect((await database.allReminders()).single.message, 'Revisar');
   });
 
   test('downloads the snapshot when it is newer than the last sync', () async {

@@ -392,17 +392,40 @@ class GoogleDriveService {
     });
   }
 
+  Future<List<drive.File>> _listAllFiles(
+    drive.DriveApi api, {
+    required String query,
+    String? orderBy,
+  }) async {
+    final files = <drive.File>[];
+    String? pageToken;
+    do {
+      final list = await api.files.list(
+        q: query,
+        spaces: 'drive',
+        orderBy: orderBy,
+        pageSize: 1000,
+        pageToken: pageToken,
+        $fields: 'nextPageToken, files(id,name,size,createdTime)',
+      );
+      final page = list.files;
+      if (page != null) {
+        files.addAll(page);
+      }
+      pageToken = list.nextPageToken;
+    } while (pageToken != null && pageToken.isNotEmpty);
+    return files;
+  }
+
   Future<List<DriveBackupFile>> listDeltas() async {
     return _withClient((api) async {
       await _ensureFolders(api);
-      final list = await api.files.list(
-        q: "'$_deltasFolderId' in parents and trashed = false",
-        spaces: 'drive',
+      final files = await _listAllFiles(
+        api,
+        query: "'$_deltasFolderId' in parents and trashed = false",
         orderBy: 'createdTime desc',
-        pageSize: 1000,
-        $fields: 'files(id,name,size,createdTime)',
       );
-      return (list.files ?? const [])
+      return files
           .where((file) => file.id != null)
           .map(
             (file) => DriveBackupFile(
@@ -427,14 +450,12 @@ class GoogleDriveService {
   Future<List<DriveBackupFile>> listSnapshots() async {
     return _withClient((api) async {
       await _ensureFolders(api);
-      final list = await api.files.list(
-        q: "'$_snapshotsFolderId' in parents and trashed = false",
-        spaces: 'drive',
+      final files = await _listAllFiles(
+        api,
+        query: "'$_snapshotsFolderId' in parents and trashed = false",
         orderBy: 'createdTime desc',
-        pageSize: 100,
-        $fields: 'files(id,name,size,createdTime)',
       );
-      return (list.files ?? const [])
+      return files
           .where((file) => file.id != null)
           .map(
             (file) => DriveBackupFile(

@@ -26,6 +26,9 @@ class SnapshotMergeResult {
   int notebooksAdded = 0;
   int notebooksUpdated = 0;
   int tagsAdded = 0;
+  int remindersAdded = 0;
+  int remindersUpdated = 0;
+  int remindersDeleted = 0;
 
   int get totalChanges =>
       notesAdded +
@@ -34,7 +37,10 @@ class SnapshotMergeResult {
       conflicts +
       notebooksAdded +
       notebooksUpdated +
-      tagsAdded;
+      tagsAdded +
+      remindersAdded +
+      remindersUpdated +
+      remindersDeleted;
 
   bool get changedSomething => totalChanges > 0;
 
@@ -46,6 +52,9 @@ class SnapshotMergeResult {
     notebooksAdded += other.notebooksAdded;
     notebooksUpdated += other.notebooksUpdated;
     tagsAdded += other.tagsAdded;
+    remindersAdded += other.remindersAdded;
+    remindersUpdated += other.remindersUpdated;
+    remindersDeleted += other.remindersDeleted;
   }
 }
 
@@ -210,6 +219,7 @@ class SnapshotMergeService {
             titleSuffix: '',
             updatedAt: remoteNote.updatedAt,
             attachments: remoteNote.attachments,
+            local: local,
           );
           local.noteIdBySyncId[remoteNote.syncId] = newId;
           result.notesAdded++;
@@ -253,6 +263,7 @@ class SnapshotMergeService {
             notebookId: notebookId,
             tagIds: tagIds,
             attachments: remoteNote.attachments,
+            local: local,
           );
           result.notesUpdated++;
         } else if (localNote.updatedAt.isAfter(remoteNote.updatedAt)) {
@@ -265,6 +276,7 @@ class SnapshotMergeService {
               titleSuffix: ' (conflito remoto ${_conflictSuffix(moment)})',
               updatedAt: moment,
               attachments: remoteNote.attachments,
+              local: local,
             );
             await _db.recordNoteConflict(
               noteId: localId,
@@ -287,6 +299,7 @@ class SnapshotMergeService {
             titleSuffix: ' (conflito ${_conflictSuffix(moment)})',
             updatedAt: moment,
             attachments: remoteNote.attachments,
+            local: local,
           );
           await _db.recordNoteConflict(
             noteId: localId,
@@ -299,6 +312,69 @@ class SnapshotMergeService {
           await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
               .write(NotesCompanion(updatedAt: Value(moment)));
           result.conflicts++;
+        }
+      }
+
+      // 6. Merge reminders (last write wins by updatedAt).
+      for (final remoteReminder in remoteData.reminders) {
+        final tombstoneAt = local.tombstoneAt(
+          'reminder',
+          remoteReminder.syncId,
+        );
+        if (tombstoneAt != null &&
+            !remoteReminder.updatedAt.isAfter(tombstoneAt)) {
+          continue;
+        }
+        final noteSyncId = remoteReminder.noteSyncId;
+        final localNoteId = noteSyncId == null
+            ? null
+            : local.noteIdBySyncId[noteSyncId];
+        if (localNoteId == null) {
+          continue;
+        }
+        final localId = local.reminderIdBySyncId[remoteReminder.syncId];
+        final localReminder = localId == null ? null : local.reminders[localId];
+        if (localReminder == null) {
+          final newId = await _db
+              .into(_db.reminders)
+              .insert(
+                RemindersCompanion.insert(
+                  noteId: localNoteId,
+                  remindAt: remoteReminder.remindAt,
+                  message: Value(remoteReminder.message),
+                  done: Value(remoteReminder.done),
+                  createdAt: Value(remoteReminder.createdAt),
+                  updatedAt: Value(remoteReminder.updatedAt),
+                ),
+              );
+          await _writeMapping('reminder', newId, remoteReminder.syncId);
+          local.reminderIdBySyncId[remoteReminder.syncId] = newId;
+          local.reminders[newId] = (await (_db.select(
+            _db.reminders,
+          )..where((row) => row.id.equals(newId))).getSingle());
+          result.remindersAdded++;
+          continue;
+        }
+        final localUpdatedAt =
+            localReminder.updatedAt ?? localReminder.createdAt;
+        if (remoteReminder.updatedAt.isAfter(localUpdatedAt)) {
+          final existingId = localId!;
+          await (_db.update(
+            _db.reminders,
+          )..where((row) => row.id.equals(existingId))).write(
+            RemindersCompanion(
+              noteId: Value(localNoteId),
+              remindAt: Value(remoteReminder.remindAt),
+              message: Value(remoteReminder.message),
+              done: Value(remoteReminder.done),
+              createdAt: Value(remoteReminder.createdAt),
+              updatedAt: Value(remoteReminder.updatedAt),
+            ),
+          );
+          local.reminders[existingId] = (await (_db.select(
+            _db.reminders,
+          )..where((row) => row.id.equals(existingId))).getSingle());
+          result.remindersUpdated++;
         }
       }
     });
@@ -417,6 +493,45 @@ class SnapshotMergeService {
         );
         local.tagIdBySyncId.remove(tombstone.syncId);
         break;
+      case 'attachment':
+        await (_db.delete(
+          _db.attachments,
+        )..where((row) => row.id.equals(tombstone.syncId))).go();
+        await _db.recordTombstone(
+          'attachment',
+          tombstone.syncId,
+          deletedAt: tombstone.deletedAt,
+        );
+        local.tombstones['attachment:${tombstone.syncId}'] =
+            tombstone.deletedAt;
+        break;
+      case 'reminder':
+        final localId = local.reminderIdBySyncId[tombstone.syncId];
+        if (localId != null) {
+          final reminder = local.reminders[localId];
+          if (reminder != null) {
+            final updatedAt = reminder.updatedAt ?? reminder.createdAt;
+            if (updatedAt.isAfter(
+              tombstone.deletedAt.add(const Duration(seconds: 2)),
+            )) {
+              return;
+            }
+          }
+          await (_db.delete(
+            _db.reminders,
+          )..where((row) => row.id.equals(localId))).go();
+          await _db.deleteSyncMapping('reminder', localId);
+          local.reminders.remove(localId);
+          local.reminderIdBySyncId.remove(tombstone.syncId);
+          result.remindersDeleted++;
+        }
+        await _db.recordTombstone(
+          'reminder',
+          tombstone.syncId,
+          deletedAt: tombstone.deletedAt,
+        );
+        local.tombstones['reminder:${tombstone.syncId}'] = tombstone.deletedAt;
+        break;
     }
   }
 
@@ -428,6 +543,7 @@ class SnapshotMergeService {
     required String titleSuffix,
     required DateTime updatedAt,
     required List<Map<String, dynamic>> attachments,
+    required _LocalState local,
   }) async {
     final content = remoteNote.content;
     final title =
@@ -452,7 +568,7 @@ class SnapshotMergeService {
           ),
         );
     await _writeMapping('note', noteId, syncId);
-    await _replaceAttachments(noteId, attachments);
+    await _replaceAttachments(noteId, attachments, local);
     await _db.setNoteTags(noteId, tagIds);
     return noteId;
   }
@@ -463,6 +579,7 @@ class SnapshotMergeService {
     required int? notebookId,
     required Set<int> tagIds,
     required List<Map<String, dynamic>> attachments,
+    required _LocalState local,
   }) async {
     await (_db.update(_db.notes)..where((row) => row.id.equals(localId))).write(
       NotesCompanion(
@@ -480,25 +597,43 @@ class SnapshotMergeService {
         revision: Value(remoteNote.revision),
       ),
     );
-    await _replaceAttachments(localId, attachments);
+    await _replaceAttachments(localId, attachments, local);
     await _db.setNoteTags(localId, tagIds);
   }
 
   Future<void> _replaceAttachments(
     int noteId,
     List<Map<String, dynamic>> attachments,
+    _LocalState local,
   ) async {
-    // Attachments are merged, never deleted: an incomplete remote snapshot
-    // (or one from an old version) must not destroy local files.
+    // Attachments are never removed just because a partial snapshot omits
+    // them. An explicit attachment tombstone (recorded when the user deletes
+    // an attachment) is the only thing that propagates a deletion.
     final existing = await (_db.select(
       _db.attachments,
     )..where((row) => row.noteId.equals(noteId))).get();
+    final kept = <Attachment>[];
+    for (final row in existing) {
+      if (local.tombstoneAt('attachment', row.id) != null) {
+        await (_db.delete(
+          _db.attachments,
+        )..where((item) => item.id.equals(row.id))).go();
+      } else {
+        kept.add(row);
+      }
+    }
     final known = {
-      for (final row in existing) '${row.sha256}|${row.name}|${row.size}',
+      for (final row in kept) '${row.sha256}|${row.name}|${row.size}',
     };
     for (final row in attachments) {
       final encoded = row['bytes'] as String?;
       if (encoded == null) {
+        continue;
+      }
+      final remoteId = row['id'];
+      if (remoteId is String &&
+          remoteId.isNotEmpty &&
+          local.tombstoneAt('attachment', remoteId) != null) {
         continue;
       }
       final bytes = base64Decode(encoded);
@@ -509,11 +644,24 @@ class SnapshotMergeService {
       if (known.contains(key)) {
         continue;
       }
+      var id = remoteId is String && remoteId.isNotEmpty
+          ? remoteId
+          : const Uuid().v4();
+      final collision = await (_db.select(
+        _db.attachments,
+      )..where((item) => item.id.equals(id))).getSingleOrNull();
+      if (collision != null) {
+        if (collision.noteId == noteId) {
+          known.add(key);
+          continue;
+        }
+        id = const Uuid().v4();
+      }
       await _db
           .into(_db.attachments)
           .insert(
             AttachmentsCompanion.insert(
-              id: const Uuid().v4(),
+              id: id,
               noteId: noteId,
               name: name,
               mimeType:
@@ -609,24 +757,29 @@ class _LocalState {
     required this.notebooks,
     required this.notes,
     required this.tags,
+    required this.reminders,
     required this.notebookIdBySyncId,
     required this.noteIdBySyncId,
     required this.tagIdBySyncId,
+    required this.reminderIdBySyncId,
     required this.tombstones,
   });
 
   final Map<int, Notebook> notebooks;
   final Map<int, Note> notes;
   final Map<int, Tag> tags;
+  final Map<int, Reminder> reminders;
   final Map<String, int> notebookIdBySyncId;
   final Map<String, int> noteIdBySyncId;
   final Map<String, int> tagIdBySyncId;
+  final Map<String, int> reminderIdBySyncId;
   final Map<String, DateTime> tombstones;
 
   static Future<_LocalState> load(AppDatabase db) async {
     final notebooks = {for (final row in await db.allNotebooks()) row.id: row};
     final notes = {for (final row in await db.allNotes()) row.id: row};
     final tags = {for (final row in await db.allTags()) row.id: row};
+    final reminders = {for (final row in await db.allReminders()) row.id: row};
     final mappings = await db.allSyncIds();
     final tombstones = <String, DateTime>{};
     for (final row in await db.allTombstones()) {
@@ -640,6 +793,7 @@ class _LocalState {
     final notebookIdBySyncId = <String, int>{};
     final noteIdBySyncId = <String, int>{};
     final tagIdBySyncId = <String, int>{};
+    final reminderIdBySyncId = <String, int>{};
     for (final row in mappings) {
       switch (row.entity) {
         case 'notebook':
@@ -654,6 +808,10 @@ class _LocalState {
           if (tags.containsKey(row.localId)) {
             tagIdBySyncId[row.syncId] = row.localId;
           }
+        case 'reminder':
+          if (reminders.containsKey(row.localId)) {
+            reminderIdBySyncId[row.syncId] = row.localId;
+          }
       }
     }
 
@@ -661,9 +819,11 @@ class _LocalState {
       notebooks: notebooks,
       notes: notes,
       tags: tags,
+      reminders: reminders,
       notebookIdBySyncId: notebookIdBySyncId,
       noteIdBySyncId: noteIdBySyncId,
       tagIdBySyncId: tagIdBySyncId,
+      reminderIdBySyncId: reminderIdBySyncId,
       tombstones: tombstones,
     );
   }
@@ -679,12 +839,14 @@ class _RemoteSnapshotData {
     required this.tags,
     required this.notes,
     required this.tombstones,
+    required this.reminders,
   });
 
   final List<_RemoteNotebook> notebooks;
   final List<_RemoteTag> tags;
   final List<_RemoteNote> notes;
   final List<_RemoteTombstone> tombstones;
+  final List<_RemoteReminder> reminders;
 
   DateTime? tombstoneAt(String entity, String syncId) {
     for (final row in tombstones) {
@@ -800,6 +962,34 @@ class _RemoteSnapshotData {
       );
     }
 
+    final reminders = <_RemoteReminder>[];
+    for (final row in remote.reminders) {
+      final localId = row['id'] as int?;
+      final syncId = localId == null ? null : mappings['reminder']?[localId];
+      if (syncId == null) {
+        continue;
+      }
+      final noteLocalId = row['noteId'] as int?;
+      final noteSyncId = noteLocalId == null
+          ? null
+          : mappings['note']?[noteLocalId];
+      final remindAt = SnapshotMergeService._date(row['remindAt']);
+      final createdAt = SnapshotMergeService._date(row['createdAt']);
+      reminders.add(
+        _RemoteReminder(
+          syncId: syncId,
+          noteSyncId: noteSyncId,
+          remindAt: remindAt,
+          message: row['message'] as String? ?? '',
+          done: row['done'] as bool? ?? false,
+          createdAt: createdAt,
+          updatedAt: row['updatedAt'] is String
+              ? SnapshotMergeService._date(row['updatedAt'])
+              : createdAt,
+        ),
+      );
+    }
+
     final tombstones = <_RemoteTombstone>[];
     for (final row in remote.tombstones) {
       final entity = row['entity'] as String?;
@@ -821,6 +1011,7 @@ class _RemoteSnapshotData {
       tags: tags,
       notes: notes,
       tombstones: tombstones,
+      reminders: reminders,
     );
   }
 }
@@ -895,4 +1086,24 @@ class _RemoteTombstone {
   final String entity;
   final String syncId;
   final DateTime deletedAt;
+}
+
+class _RemoteReminder {
+  const _RemoteReminder({
+    required this.syncId,
+    required this.noteSyncId,
+    required this.remindAt,
+    required this.message,
+    required this.done,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String syncId;
+  final String? noteSyncId;
+  final DateTime remindAt;
+  final String message;
+  final bool done;
+  final DateTime createdAt;
+  final DateTime updatedAt;
 }

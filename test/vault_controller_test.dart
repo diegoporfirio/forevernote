@@ -340,6 +340,49 @@ void main() {
     expect(storage.cachedKey, isNull);
   });
 
+  test('adopting another vault clears the biometric cache', () async {
+    final storage = _FakeVaultStorage();
+    final biometrics = _FakeBiometricAuth()
+      ..supported = true
+      ..types = const [BiometricType.fingerprint];
+    final container = _container(storage, biometrics: biometrics);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final first = await controller.createVault(password: 'senha-cofre-1');
+    await controller.adoptVault(
+      metadata: first.metadata,
+      masterKey: first.masterKey,
+    );
+    await controller.setBiometricsEnabled(true);
+    expect(storage.cachedKey, first.masterKey);
+    expect(storage.biometrics, isTrue);
+
+    final second = await controller.createVault(password: 'senha-cofre-2');
+    await controller.adoptVault(
+      metadata: second.metadata,
+      masterKey: second.masterKey,
+    );
+
+    expect(storage.metadata?.vaultId, second.metadata.vaultId);
+    expect(storage.cachedKey, isNull);
+    expect(storage.biometrics, isFalse);
+    final state = container.read(vaultControllerProvider);
+    expect(state.isUnlocked, isTrue);
+    expect(state.biometricsEnabled, isFalse);
+    expect(state.hasCachedKey, isFalse);
+    expect(state.canQuickUnlock, isFalse);
+
+    final restarted = _container(storage, biometrics: biometrics);
+    addTearDown(restarted.dispose);
+    await _waitFor(restarted, (state) => state.status == VaultStatus.locked);
+    final afterRestart = restarted.read(vaultControllerProvider);
+    expect(afterRestart.biometricsEnabled, isFalse);
+    expect(afterRestart.hasCachedKey, isFalse);
+    expect(afterRestart.canQuickUnlock, isFalse);
+  });
+
   test('loads an existing vault and disables the biometric cache', () async {
     final storage = _FakeVaultStorage();
     final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);

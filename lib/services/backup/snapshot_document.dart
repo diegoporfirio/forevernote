@@ -28,7 +28,7 @@ class SnapshotDocument {
     this.reminders = const [],
   });
 
-  static const int currentSchemaVersion = 5;
+  static const int currentSchemaVersion = 6;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -198,6 +198,7 @@ class SnapshotDocument {
               'deviceId',
               'lastSyncAt',
               'lastBackupAt',
+              'lastCloudSnapshotAt',
               'appliedDeltaFiles',
               'autoSyncOnOpen',
               'backupRetentionCount',
@@ -256,6 +257,9 @@ class SnapshotDocument {
               'message': row.message,
               'done': row.done,
               'createdAt': row.createdAt.toUtc().toIso8601String(),
+              'updatedAt': (row.updatedAt ?? row.createdAt)
+                  .toUtc()
+                  .toIso8601String(),
             },
           )
           .toList(),
@@ -301,11 +305,19 @@ class SnapshotDocument {
       final deletedAt = dateOf(row['deletedAt']);
       return deletedAt != null && deletedAt.isAfter(since);
     }).toList();
+    final changedReminders = full.reminders.where((row) {
+      if (since == null) {
+        return true;
+      }
+      final updatedAt = dateOf(row['updatedAt']);
+      return updatedAt != null && updatedAt.isAfter(since);
+    }).toList();
 
     final hasChanges =
         changedNotes.isNotEmpty ||
         changedTombstones.isNotEmpty ||
-        changedNotebooks.isNotEmpty;
+        changedNotebooks.isNotEmpty ||
+        changedReminders.isNotEmpty;
     if (!hasChanges) {
       return null;
     }
@@ -328,6 +340,7 @@ class SnapshotDocument {
       syncIds: full.syncIds,
       tombstones: changedTombstones,
       templates: full.templates,
+      reminders: changedReminders,
     );
   }
 
@@ -341,6 +354,19 @@ class SnapshotDocument {
     }
 
     await database.transaction(() async {
+      // Derived search data is rebuilt after the rows are restored. Clear the
+      // FTS tables so stale matches from the previous vault cannot survive.
+      for (final table in const [
+        'note_search',
+        'attachment_search',
+        'image_search',
+      ]) {
+        try {
+          await database.customStatement('DELETE FROM $table');
+        } catch (_) {
+          // The FTS table may not exist if FTS5 was unavailable.
+        }
+      }
       await database.delete(database.syncTombstones).go();
       await database.delete(database.syncIds).go();
       await database.delete(database.noteTemplates).go();
@@ -381,6 +407,7 @@ class SnapshotDocument {
       }
 
       for (final row in notes) {
+        final id = row['id'] as int;
         final content = row['content'] as String? ?? emptyDeltaJson;
         final safeContent = isValidDeltaJson(content)
             ? content
@@ -389,7 +416,7 @@ class SnapshotDocument {
             .into(database.notes)
             .insert(
               NotesCompanion(
-                id: Value(row['id'] as int),
+                id: Value(id),
                 notebookId: Value(row['notebookId'] as int?),
                 title: Value(row['title'] as String? ?? ''),
                 content: Value(safeContent),
@@ -404,6 +431,14 @@ class SnapshotDocument {
                 revision: Value(row['revision'] as int? ?? 1),
               ),
             );
+        for (final hash in inlineImageHashes(safeContent)) {
+          await database
+              .into(database.noteImageTexts)
+              .insert(
+                NoteImageTextsCompanion.insert(noteId: id, imageHash: hash),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
       }
 
       for (final row in noteTags) {
@@ -441,6 +476,20 @@ class SnapshotDocument {
             );
       }
 
+      // Recreate pending extraction rows for restored attachments. The
+      // search index service fills the text and FTS entries afterwards.
+      for (final attachment in await database.allAttachments()) {
+        await database
+            .into(database.attachmentTexts)
+            .insert(
+              AttachmentTextsCompanion.insert(
+                attachmentId: attachment.id,
+                noteId: attachment.noteId,
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      }
+
       for (final row in settings) {
         final key = row['key'] as String?;
         if (key == null) {
@@ -450,6 +499,7 @@ class SnapshotDocument {
           'deviceId',
           'lastSyncAt',
           'lastBackupAt',
+          'lastCloudSnapshotAt',
           'appliedDeltaFiles',
           'autoSyncOnOpen',
           'backupRetentionCount',
@@ -544,15 +594,50 @@ class SnapshotDocument {
         if (noteId == null || remindAt == null) {
           continue;
         }
+        final createdAt = _date(row['createdAt']);
+        final updatedAt = row['updatedAt'] is String
+            ? _date(row['updatedAt'])
+            : createdAt;
         await database
             .into(database.reminders)
             .insert(
               RemindersCompanion.insert(
+                id: row['id'] is int
+                    ? Value(row['id'] as int)
+                    : const Value.absent(),
                 noteId: noteId,
                 remindAt: _date(remindAt),
                 message: Value(row['message'] as String? ?? ''),
                 done: Value(row['done'] as bool? ?? false),
-                createdAt: Value(_date(row['createdAt'])),
+                createdAt: Value(createdAt),
+                updatedAt: Value(updatedAt),
+              ),
+            );
+      }
+
+      // Sync identities for reminders are restored after the reminder rows so
+      // the local ID mapping is validated against the restored ones.
+      final reminderIds = (await database.allReminders())
+          .map((row) => row.id)
+          .toSet();
+      for (final row in syncIds) {
+        if (row['entity'] != 'reminder') {
+          continue;
+        }
+        final localId = row['localId'] as int?;
+        final syncId = row['syncId'] as String?;
+        if (localId == null ||
+            syncId == null ||
+            !reminderIds.contains(localId)) {
+          continue;
+        }
+        await database
+            .into(database.syncIds)
+            .insertOnConflictUpdate(
+              SyncIdsCompanion.insert(
+                entity: 'reminder',
+                localId: localId,
+                syncId: syncId,
               ),
             );
       }

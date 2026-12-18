@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import '../l10n/app_strings.dart';
 
 const String emptyDeltaJson = '[{"insert":"\\n"}]';
@@ -39,6 +41,57 @@ bool isValidDeltaJson(String content) {
   } catch (_) {
     return false;
   }
+}
+
+String inlineImageHash(String dataUri) =>
+    sha256.convert(utf8.encode(dataUri)).toString();
+
+/// Returns the hashes of inline images embedded in a Quill Delta.
+Set<String> inlineImageHashes(String content) {
+  final hashes = <String>{};
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return hashes;
+    }
+    for (final operation in decoded) {
+      if (operation is! Map) {
+        continue;
+      }
+      final insert = operation['insert'];
+      if (insert is Map && insert['image'] is String) {
+        hashes.add(inlineImageHash(insert['image'] as String));
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return hashes;
+}
+
+/// Finds the data URI of an inline image matching [imageHash].
+String? inlineImageDataUri(String content, String imageHash) {
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return null;
+    }
+    for (final operation in decoded) {
+      if (operation is! Map) {
+        continue;
+      }
+      final insert = operation['insert'];
+      if (insert is Map && insert['image'] is String) {
+        final uri = insert['image'] as String;
+        if (inlineImageHash(uri) == imageHash) {
+          return uri;
+        }
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return null;
 }
 
 /// Replaces encrypted embeds with a readable placeholder for export/share.

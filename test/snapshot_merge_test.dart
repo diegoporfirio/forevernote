@@ -239,6 +239,111 @@ void main() {
     },
   );
 
+  test('propagates attachment deletion and does not resurrect it', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final noteId = await a.createNote(
+      title: 'Com anexo removível',
+      content: _delta('original'),
+    );
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-removivel',
+        noteId: noteId,
+        name: 'arquivo.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256: 'sha-att',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    expect((await b.allAttachments()).single.id, 'att-removivel');
+
+    final since = DateTime.now().subtract(const Duration(seconds: 2));
+    await a.deleteAttachment('att-removivel');
+    final delta = await SnapshotDocument.captureDelta(a, since: since);
+    expect(delta, isNotNull);
+    expect(
+      delta!.tombstones.any(
+        (row) =>
+            row['entity'] == 'attachment' && row['syncId'] == 'att-removivel',
+      ),
+      isTrue,
+    );
+
+    await SnapshotMergeService(b).merge(delta);
+    expect(await b.allAttachments(), isEmpty);
+    expect(
+      (await b.allTombstones()).any(
+        (row) => row.entity == 'attachment' && row.syncId == 'att-removivel',
+      ),
+      isTrue,
+    );
+
+    await SnapshotMergeService(a).merge(await SnapshotDocument.capture(b));
+    expect(await a.allAttachments(), isEmpty);
+  });
+
+  test('merges reminders with edits, completion, and deletion', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final noteA = await a.createNote(
+      title: 'Nota com lembrete',
+      content: _delta('texto'),
+    );
+    final reminder = await a.createReminder(
+      noteId: noteA,
+      remindAt: DateTime.utc(2027, 1, 2, 10),
+      message: 'Revisar',
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+
+    final noteB = await _noteByTitle(b, 'Nota com lembrete');
+    final reminderB = (await b.allReminders()).single;
+    expect(reminderB.noteId, noteB.id);
+    expect(reminderB.message, 'Revisar');
+    expect(reminderB.done, isFalse);
+
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final since = DateTime.now().subtract(const Duration(seconds: 1));
+    await a.updateReminder(
+      id: reminder.id,
+      remindAt: DateTime.utc(2027, 1, 3, 11),
+      message: 'Revisar depois',
+    );
+    final delta = await SnapshotDocument.captureDelta(a, since: since);
+    expect(delta, isNotNull);
+    expect(delta!.reminders.single['message'], 'Revisar depois');
+    await SnapshotMergeService(b).merge(delta);
+    final updatedB = (await b.allReminders()).single;
+    expect(updatedB.message, 'Revisar depois');
+    expect(updatedB.remindAt.toUtc(), DateTime.utc(2027, 1, 3, 11));
+
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await b.setReminderDone(updatedB.id, true);
+    await SnapshotMergeService(a).merge(await SnapshotDocument.capture(b));
+    expect((await a.allReminders()).single.done, isTrue);
+
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await a.deleteReminder(reminder.id);
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    expect(await b.allReminders(), isEmpty);
+    expect(
+      (await b.allTombstones()).any((row) => row.entity == 'reminder'),
+      isTrue,
+    );
+
+    await SnapshotMergeService(a).merge(await SnapshotDocument.capture(b));
+    expect(await a.allReminders(), isEmpty);
+  });
+
   test('propagates permanent deletion through a tombstone', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());

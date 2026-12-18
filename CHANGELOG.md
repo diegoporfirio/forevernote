@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Restoring another vault now clears the cached biometric master key and
+  disables quick unlock, preventing a stale key from being used with the new
+  vault metadata after a restart.
+- Encrypted snippet creation rejects text over 1 MB and hints over 120
+  characters before encrypting, instead of producing an embed that cannot be
+  decrypted or parsed later.
+- Restoring a backup or recovery point now clears stale FTS matches and rebuilds
+  the search index, including pending PDF/OCR extraction rows for restored
+  attachments and inline images.
+- A local `.fnec` export or manual backup no longer postpones the 24-hour cloud
+  snapshot (tracked separately as `lastCloudSnapshotAt`).
+- An explicit backup no longer overwrites a valid manifest sealed for another
+  vault; a structurally corrupt manifest can still be repaired.
+- Google Drive snapshot and delta listing now follows pagination tokens instead
+  of truncating after the first page.
+- Reminder changes (create, edit, completion, deletion) are included in sync
+  deltas and merged across devices; notification scheduling is refreshed after
+  sync and restore.
+- Deleting an attachment now propagates to other devices through an attachment
+  tombstone, while an attachment omitted from a partial snapshot is still
+  preserved. Attachment IDs are preserved during merges.
+
+### Changed
+
+- Reminders table schema is now version 11 (nullable `updatedAt` for sync
+  ordering); backup snapshot schema is version 6.
+
 ## [0.18.1] - 2026-12-17
 
 ### Fixed
