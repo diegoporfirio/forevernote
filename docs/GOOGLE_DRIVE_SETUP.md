@@ -73,10 +73,14 @@ credentials → OAuth client ID**.
 - Put the ID in `GOOGLE_MACOS_CLIENT_ID`.
 - Add the reversed scheme under **URL Types** in `Info.plist`.
 - Network and user-selected file entitlements are already configured. For
-  Keychain to work in distribution builds, sign the app with your development
-  team and re-enable the **Keychain Sharing** entitlement
-  (`keychain-access-groups`) in `macos/Runner/*.entitlements`. Without signing,
-  ForeverNote falls back for public metadata and disables quick unlock.
+  Keychain to work, sign the app with your development team; the Keychain
+  Sharing entitlement (`keychain-access-groups`) in
+  `macos/Runner/*.entitlements` must include both
+  `$(AppIdentifierPrefix)com.forevernote` and
+  `$(AppIdentifierPrefix)com.google.GIDSignIn` (the Google Sign-In SDK stores
+  its auth session in the Keychain). Without signing, ForeverNote falls back for
+  public metadata and disables quick unlock, and Google sign-in fails with a
+  keychain error.
 
 ### Windows (desktop)
 

@@ -2,36 +2,127 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
-import 'l10n/app_strings.dart';
+import 'data/app_database.dart';
 import 'data/database_bootstrap.dart';
+import 'l10n/app_strings.dart';
 import 'providers.dart';
+
+typedef DatabaseOpener = Future<AppDatabase> Function();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    final database = await openAppDatabase();
-    runApp(
-      ProviderScope(
-        overrides: [
-          databaseProvider.overrideWith((ref) {
-            ref.onDispose(database.close);
-            return database;
-          }),
-        ],
-        child: const ForeverNoteApp(),
-      ),
+  runApp(const ForeverNoteBootstrap());
+}
+
+/// Opens the encrypted local database before showing the app.
+///
+/// If opening fails, the error screen offers a retry action instead of leaving
+/// the user stuck.
+class ForeverNoteBootstrap extends StatefulWidget {
+  const ForeverNoteBootstrap({super.key, this.openDatabase = openAppDatabase});
+
+  final DatabaseOpener openDatabase;
+
+  @override
+  State<ForeverNoteBootstrap> createState() => _ForeverNoteBootstrapState();
+}
+
+class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
+  AppDatabase? _database;
+  Object? _error;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      final database = await widget.openDatabase();
+      if (!mounted) {
+        await database.close();
+        return;
+      }
+      setState(() {
+        _database = database;
+        _error = null;
+        _loading = false;
+      });
+    } catch (error, stack) {
+      debugPrint('Failed to open the local database: $error');
+      debugPrint('$stack');
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    _open();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const _DatabaseLoadingApp();
+    }
+    final error = _error;
+    if (error != null) {
+      return DatabaseErrorApp(error: error, onRetry: _retry);
+    }
+    final database = _database!;
+    return ProviderScope(
+      key: ObjectKey(database),
+      overrides: [
+        databaseProvider.overrideWith((ref) {
+          ref.onDispose(database.close);
+          return database;
+        }),
+      ],
+      child: const ForeverNoteApp(),
     );
-  } catch (error, stack) {
-    debugPrint('Failed to open the local database: $error');
-    debugPrint('$stack');
-    runApp(_DatabaseErrorApp(error: error));
   }
 }
 
-class _DatabaseErrorApp extends StatelessWidget {
-  const _DatabaseErrorApp({required this.error});
+class _DatabaseLoadingApp extends StatelessWidget {
+  const _DatabaseLoadingApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class DatabaseErrorApp extends StatelessWidget {
+  const DatabaseErrorApp({
+    super.key,
+    required this.error,
+    required this.onRetry,
+  });
 
   final Object error;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +140,10 @@ class _DatabaseErrorApp extends StatelessWidget {
                 Text(
                   AppStrings.tr('Não foi possível abrir o cofre local.'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SelectableText(error.toString(), textAlign: TextAlign.center),
@@ -59,6 +153,12 @@ class _DatabaseErrorApp extends StatelessWidget {
                     'Restabeleça um backup criptografado ou verifique o armazenamento seguro do aparelho.',
                   ),
                   textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(AppStrings.tr('Tentar novamente')),
                 ),
               ],
             ),

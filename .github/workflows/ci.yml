@@ -29,6 +29,8 @@ jobs:
         run: flutter test --no-pub
       - name: Build macOS
         run: flutter build macos --debug
+      - name: Integration test (macOS)
+        run: flutter test integration_test/app_test.dart -d macos --no-pub
 
   build-web:
     name: Build web
@@ -41,6 +43,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Web crypto test (Chrome)
+        run: flutter test --no-pub --platform chrome test/snippet_crypto_test.dart
       - run: flutter build web --release
 
   build-android:
@@ -58,7 +62,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --debug
+      - run: flutter build apk --release
 
   build-windows:
     name: Build Windows

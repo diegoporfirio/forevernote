@@ -29,6 +29,10 @@ lib/
 - Riverpod providers are the view models. They expose immutable state and
   methods; widgets do not call the database or network directly unless the
   action is a one-off (for example opening a file picker).
+- Global data/operation providers live in `core/app_providers.dart`, settings
+  providers in `features/settings/settings_providers.dart`, and the backup/sync
+  controller in `features/backup/backup_controller.dart`. `lib/providers.dart`
+  is a barrel that re-exports them for existing imports.
 - Navigation uses `go_router`. The `VaultGate` decides between onboarding,
   unlock, and the app content.
 

@@ -7,6 +7,7 @@ import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
+import 'package:forevernote/services/sync/sync_manifest.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -63,8 +64,14 @@ class _FakeAuth implements GoogleAuthService {
 }
 
 class _FakeDriveServer {
+  _FakeDriveServer({this.blockRootParentQueries = false});
+
+  /// Emulates the `drive.file` limitation where the app cannot query the
+  /// Drive root with `'root' in parents`.
+  final bool blockRootParentQueries;
   final List<_FakeFile> files = [];
   int _nextId = 1;
+  int createCalls = 0;
 
   http.Client get client => MockClient(_handle);
 
@@ -147,6 +154,9 @@ class _FakeDriveServer {
     final mimeType = RegExp(r"mimeType = '([^']+)'")
         .firstMatch(query)
         ?.group(1);
+    if (blockRootParentQueries && parent == 'root') {
+      return [];
+    }
     return files
         .where(
           (file) =>
@@ -158,12 +168,15 @@ class _FakeDriveServer {
   }
 
   _FakeFile _create(Map<String, dynamic> metadata, Uint8List? bytes) {
+    createCalls++;
+    final parents = (metadata['parents'] as List<dynamic>? ?? const [])
+        .cast<String>()
+        .toList();
     final file = _FakeFile(
       id: 'file-${_nextId++}',
       name: metadata['name'] as String? ?? 'arquivo',
       mimeType: metadata['mimeType'] as String? ?? 'application/octet-stream',
-      parents: (metadata['parents'] as List<dynamic>? ?? const [])
-          .cast<String>(),
+      parents: parents.isEmpty ? const ['root'] : parents,
       bytes: bytes ?? Uint8List(0),
       createdAt: DateTime.now(),
     );
@@ -385,6 +398,124 @@ void main() {
     await service.listSnapshots();
     expect(auth.interactiveCalls, [true, false]);
   });
+
+  test('creates the ForeverNote folder at My Drive root and keeps every file inside it', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(_FakeAuth(server.client));
+    final sealed = await _sealedBackup();
+    final creation = await VaultCrypto(
+      memoryKib: 1024,
+      iterations: 1,
+      parallelism: 1,
+    ).createVault(password: 'senha-pastas');
+
+    await service.listSnapshots();
+
+    final root = server.files.singleWhere((file) => file.name == 'ForeverNote');
+    expect(root.mimeType, 'application/vnd.google-apps.folder');
+    expect(root.parents, ['root']);
+    final snapshotsFolder = server.files.singleWhere(
+      (file) => file.name == 'snapshots',
+    );
+    expect(snapshotsFolder.parents, [root.id]);
+    final deltasFolder = server.files.singleWhere(
+      (file) => file.name == 'deltas',
+    );
+    expect(deltasFolder.parents, [root.id]);
+
+    await service.uploadVaultMetadata(creation.metadata);
+    final manifest = await SyncManifestFile.seal(
+      manifest: SyncManifest(
+        vaultId: creation.metadata.vaultId,
+        sequence: 1,
+        updatedAt: DateTime.now(),
+        deviceId: 'device-test',
+        snapshotCount: 1,
+        deltaCount: 1,
+      ),
+      masterKey: creation.masterKey,
+    );
+    await service.uploadSyncManifest(manifest);
+    await service.uploadSnapshot(fileName: 'backup.fnec', bytes: sealed);
+    await service.uploadDelta(fileName: 'device_1.fnec', bytes: sealed);
+
+    expect(
+      server.files.singleWhere((file) => file.name == 'vault.json').parents,
+      [root.id],
+    );
+    expect(
+      server.files
+          .singleWhere((file) => file.name == 'sync-manifest.fnmn')
+          .parents,
+      [root.id],
+    );
+    expect(
+      server.files.singleWhere((file) => file.name == 'backup.fnec').parents,
+      [snapshotsFolder.id],
+    );
+    expect(
+      server.files.singleWhere((file) => file.name == 'device_1.fnec').parents,
+      [deltasFolder.id],
+    );
+    final fileIdsInsideRoot = {
+      root.id,
+      snapshotsFolder.id,
+      deltasFolder.id,
+      ...server.files
+          .where((file) => file.parents.contains(root.id))
+          .map((file) => file.id),
+      ...server.files
+          .where((file) => file.parents.contains(snapshotsFolder.id))
+          .map((file) => file.id),
+      ...server.files
+          .where((file) => file.parents.contains(deltasFolder.id))
+          .map((file) => file.id),
+    };
+    expect(server.files.map((file) => file.id).toSet(), fileIdsInsideRoot);
+  });
+
+  test(
+    'reuses the ForeverNote folder without querying the Drive root',
+    () async {
+      final server = _FakeDriveServer(blockRootParentQueries: true);
+      final sealed = await _sealedBackup();
+      final first = GoogleDriveService(_FakeAuth(server.client));
+
+      await first.listSnapshots();
+      await first.uploadSnapshot(fileName: 'backup.fnec', bytes: sealed);
+      final root = server.files.singleWhere(
+        (file) => file.name == 'ForeverNote',
+      );
+      expect(root.parents, ['root']);
+
+      // A new service instance simulates the next app launch.
+      final second = GoogleDriveService(_FakeAuth(server.client));
+      final backups = await second.listSnapshots();
+
+      expect(
+        server.files.where((file) => file.name == 'ForeverNote'),
+        hasLength(1),
+      );
+      expect(
+        server.files.where((file) => file.name == 'snapshots').single.parents,
+        [root.id],
+      );
+      expect(backups.single.name, 'backup.fnec');
+    },
+  );
+
+  test(
+    'deleting all data does not create folders when they are absent',
+    () async {
+      final server = _FakeDriveServer();
+      final service = GoogleDriveService(_FakeAuth(server.client));
+
+      await service.deleteAllData();
+
+      expect(server.createCalls, 0);
+      expect(server.files, isEmpty);
+    },
+  );
 }
 
 Future<Uint8List> _sealedBackup() async {

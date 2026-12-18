@@ -4,11 +4,30 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.18.1] - 2026-12-17
 
 ### Fixed
 
 - Google Drive no longer opens the Google sign-in or consent screen automatically on startup when an account has no Drive authorization. Silent restore and sync only reuse existing authorization; sign-in and consent are requested only from the explicit “Connect Google Drive” action. If authorization expires while connected, the backup screen returns to the disconnected state with an in-app error.
+- The first sync creates `ForeverNote` at the root of the user's My Drive, with every backup and sync file kept inside its `ForeverNote/snapshots` and `ForeverNote/deltas` subfolders. Delete-all-data no longer creates the folder when it is absent.
+- Google Drive folder lookup no longer filters by `'root' in parents`, which returns nothing under the `drive.file` scope and caused a new empty folder to be created on each launch (breaking sync between Android and macOS). Existing folders are reused and new ones are explicitly created at the Drive root.
+- Android biometric quick unlock now declares `USE_BIOMETRIC`, uses AppCompat themes required by the biometric prompt, only offers the option when biometrics are enrolled, prompts for biometrics only (no device PIN fallback), surfaces plugin errors instead of failing silently, and keeps the biometric type after unlocking.
+- Quick unlock is no longer offered after a password unlock when the cached key could not be written to secure storage.
+- English UI now translates “Desafixar”, the search-source labels (note, PDF, image, attachment), and the recovery-key acknowledgement. A test now fails if a literal `tr(...)` key is missing from the English map.
+- The database-open error screen offers a “Try again” action instead of leaving the app stuck.
+- macOS Keychain Sharing now includes `$(AppIdentifierPrefix)com.google.GIDSignIn`, fixing Google Sign-In keychain errors on macOS.
+
+### Changed
+
+- Android release builds read signing settings from `android/key.properties` (gitignored) and fall back to the debug key only when the file is absent; AppCompat was updated to 1.7.1.
+- The web build now ships a Content Security Policy and pins the Tesseract.js CDN script with a Subresource Integrity hash.
+- Compatible transitive dependencies were updated, and Drift's multiple-database warning is disabled in tests.
+- Providers were split into `core/app_providers.dart`, `features/settings/settings_providers.dart`, and `features/backup/backup_controller.dart` (exported through `providers.dart`), and sync steps were extracted into focused helpers.
+
+### Documentation
+
+- Documented the post-quantum posture: the vault uses only symmetric primitives (AES-256-GCM, Argon2id, HKDF-SHA256), with no RSA/ECC key exchange, and future sharing envelopes are planned as hybrid X25519 + ML-KEM-768.
+- Added nonce/salt uniqueness argument, key rotation and compromise procedures, and the biometric cache residual risk to `docs/SECURITY.md` and `docs/SECURITY_AUDIT.md`; CI now runs the web crypto test and the macOS integration test.
 
 ## [0.18.0] - 2026-12-13
 

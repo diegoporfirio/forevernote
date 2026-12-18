@@ -241,6 +241,12 @@ class TesseractOcrWeb {
       'script'.toJS,
     );
     script.setProperty('src'.toJS, tesseractJsCdnUrl.toJS);
+    // Pin the exact CDN bytes so a compromised CDN cannot inject script.
+    script.setProperty(
+      'integrity'.toJS,
+      'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED'.toJS,
+    );
+    script.setProperty('crossOrigin'.toJS, 'anonymous'.toJS);
     script.setProperty('async'.toJS, true.toJS);
     script.setProperty(
       'onload'.toJS,

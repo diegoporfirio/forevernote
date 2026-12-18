@@ -30,6 +30,7 @@ independent audit has **not** been performed yet.
 | Key derivation | Memory/iterations/parallelism bounded on import | Done |
 | AEAD | AES-256-GCM with a random 96-bit nonce | Done |
 | AEAD | Header/hint bound through AAD | Done |
+| Post-quantum | Symmetric-only hierarchy (AES-256-GCM, Argon2id, HKDF-SHA256); no RSA/ECC key exchange to migrate | Documented |
 | Snippet payload | Version, base64 lengths, MAC length, hint length validated | Done |
 | Snippet payload | Wrong password/tampering fails without changing the note | Done |
 | Snippet payload | Decryption inserts the plaintext into the note by design; read-only notes preview it | Done |
@@ -45,11 +46,45 @@ independent audit has **not** been performed yet.
 | Dependencies | Latest compatible versions; analyzer clean; no deprecations | Done |
 | Primitive vectors | Argon2id reference vector and NIST AES-256-GCM vectors | Done |
 | Primitive vectors | AAD tampering rejected | Done |
+| Nonce/salt | Formal uniqueness argument documented in `docs/SECURITY.md` | Done |
+| Web XSS | CSP allowlist and pinned Tesseract.js SRI hash in the web build | Done |
+| Web XSS | Trusted Types (`require-trusted-types-for`) | **Pending** (Flutter DOM sinks) |
+| Biometric cache | MK in platform secure storage; app-level biometric prompt | Accepted risk (OS-level auth binding pending) |
 | External audit | Independent review of the design and implementation | **Pending** |
-| Side channels | Argon2/AES timing and memory review | **Pending** |
-| Web XSS | Mitigations beyond the current browser model | **Pending** |
+| Side channels | Argon2/AES timing and memory review | Documented; external review pending |
+| Real devices | Android/iOS biometrics, SQLCipher, and OCR validation | Manual checklist (below) |
 | Metadata | File names/sizes/timestamps visible to Drive | Accepted risk |
-| Key rotation | Vault-wide key rotation after a password change | Password rewrap only |
+| Key rotation | Vault-wide key rotation after a password change | Password rewrap only (documented in `docs/SECURITY.md`) |
+
+## Side-channel notes
+
+- All secret-dependent work is delegated to the `cryptography` package (AES-GCM,
+  Argon2id, HKDF) or the platform secure storage. No custom comparison of MACs,
+  tags, or keys is implemented in Dart; GCM verification happens inside the
+  primitive.
+- Pure-Dart Argon2id on the web runs in JavaScript/WASM; its timing and memory
+  behavior has not been independently reviewed. Passwords remain the primary
+  defense against offline guessing; use long unique passwords.
+- Error paths (wrong password, wrong recovery key, invalid snippet password,
+  tampered AAD) return fixed messages and do not expose partial key material.
+
+## Manual device validation checklist
+
+These flows need real hardware/accounts before a release and cannot be covered by
+the unit suite:
+
+1. **Android:** enable quick unlock with an enrolled fingerprint, cancel the
+   prompt, hit lockout after repeated attempts, verify the prompt is
+   biometric-only (no PIN fallback), restart the app, and unlock with biometrics.
+2. **iOS/macOS:** same quick-unlock flow with Face ID/Touch ID, including a
+   signed distribution build with the Keychain Sharing entitlement.
+3. **SQLCipher:** fresh install, legacy plaintext migration, and restore from a
+   `.fnec` backup on Android/iOS.
+4. **OCR:** Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr
+   on Windows, and Tesseract.js on the web with the CSP enabled.
+5. **Google Drive:** first connect (interactive), silent restore on startup,
+   expired authorization fallback, two-device delta sync, and delete-all-data
+   folder removal.
 
 ## Formal vectors
 
@@ -74,8 +109,10 @@ The web crypto test validates Argon2id + AES-GCM in a real Chromium runtime.
 ## Open items before an external audit
 
 1. Independent review of the vault, snippet, backup, and sync formats.
-2. Formal nonce/salt uniqueness argument across all writers.
-3. Web XSS/key-exfiltration mitigations (CSP, SRI, trusted types).
-4. Side-channel review of the pure-Dart Argon2id on the web.
-5. Real-device validation on Android/iOS for biometrics, SQLCipher, and OCR.
-6. Document key rotation and recovery-key compromise procedures.
+2. Trusted Types / XSS hardening beyond the current CSP + SRI policy.
+3. Independent side-channel review of the pure-Dart Argon2id on the web.
+4. Real-device validation on Android/iOS for biometrics, SQLCipher, and OCR
+   (checklist above).
+5. OS-level biometric binding for the cached master key (Keychain access
+   control / Android Keystore user-auth requirement) instead of the current
+   app-level `local_auth` prompt.

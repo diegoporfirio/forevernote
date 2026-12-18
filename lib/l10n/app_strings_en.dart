@@ -24,7 +24,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Mais ações': 'More actions',
   'Ações da nota': 'Note actions',
   'Fixar': 'Pin',
-  'Desfixar': 'Unpin',
+  'Desafixar': 'Unpin',
   'Mover para caderno': 'Move to notebook',
   'Mover para lixeira': 'Move to trash',
   'Restaurar da lixeira': 'Restore from trash',
@@ -135,6 +135,8 @@ const Map<String, String> englishStrings = <String, String>{
   'Chave de recuperação': 'Recovery key',
   'Guarde sua chave de recuperação': 'Save your recovery key',
   'Guardei a chave em um lugar seguro.': 'I stored the key in a safe place.',
+  'Entendo que preciso guardar a chave de recuperação.':
+      'I understand I must save the recovery key.',
   'Continuar': 'Continue',
   'Copiar': 'Copy',
   'Salvar .txt': 'Save .txt',
@@ -407,6 +409,10 @@ const Map<String, String> englishStrings = <String, String>{
   '{count} dias': '{count} days',
 
   'Buscar em notas, PDFs e imagens…': 'Search notes, PDFs, and images…',
+  'Na nota': 'In note',
+  'No PDF': 'In PDF',
+  'Na imagem': 'In image',
+  'No anexo': 'In attachment',
 
   // Notes
   'Escreva algo...': 'Write something...',
@@ -709,6 +715,7 @@ const Map<String, String> englishStrings = <String, String>{
       '{count} note(s) imported from "{notebook}".',
 
   'Não foi possível abrir o cofre local': 'Could not open the local vault',
+  'Tentar novamente': 'Try again',
 
   'Nenhum dado foi apagado. Verifique a senha do cofre ou restaure um backup criptografado.': 'No data was deleted. Check the vault password or restore an encrypted backup.',
 
@@ -865,6 +872,20 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Não foi possível ativar o desbloqueio rápido.':
       'Could not enable quick unlock.',
+
+  'Não foi possível desativar o desbloqueio rápido.':
+      'Could not disable quick unlock.',
+
+  'Nenhuma biometria cadastrada neste aparelho. Cadastre uma digital nas configurações do sistema.': 'No biometrics enrolled on this device. Register a fingerprint in the system settings.',
+
+  'Leitor biométrico indisponível no momento. Tente novamente.':
+      'Biometric reader unavailable right now. Try again.',
+
+  'Muitas tentativas biométricas. Tente novamente em instantes.':
+      'Too many biometric attempts. Try again shortly.',
+
+  'Biometria bloqueada. Desbloqueie o aparelho com a senha e tente novamente.':
+      'Biometrics locked. Unlock the device with the password and try again.',
 
   'O armazenamento seguro deste aparelho não está disponível. Assine o app ou use a senha.': 'Secure storage is not available on this device. Sign the app or use the password.',
 

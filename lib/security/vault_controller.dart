@@ -1,11 +1,11 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../core/platform_support.dart';
 import '../l10n/app_strings.dart';
 import '../data/database_key_gate.dart';
+import 'biometric_auth.dart';
 import 'vault_crypto.dart';
 import 'vault_models.dart';
 import 'vault_storage.dart';
@@ -60,10 +60,34 @@ VaultUnlockException _unlockError(String message) =>
     VaultUnlockException(AppStrings.tr(message));
 
 class VaultController extends Notifier<VaultState> {
-  final LocalAuthentication _localAuth = LocalAuthentication();
-
+  BiometricAuth get _biometrics => ref.read(biometricAuthProvider);
   VaultStorage get _storage => ref.read(vaultStorageProvider);
   VaultCrypto get _crypto => ref.read(vaultCryptoProvider);
+
+  Future<bool> _authenticate(String reason) async {
+    try {
+      return await _biometrics.authenticate(reason);
+    } on LocalAuthException catch (error) {
+      throw _unlockError(_biometricErrorMessage(error));
+    } on PlatformException {
+      throw _unlockError('Não foi possível confirmar sua identidade.');
+    }
+  }
+
+  String _biometricErrorMessage(LocalAuthException error) {
+    return switch (error.code) {
+      LocalAuthExceptionCode.noBiometricsEnrolled => 'Nenhuma biometria cadastrada neste aparelho. Cadastre uma digital nas configurações do sistema.',
+      LocalAuthExceptionCode.noBiometricHardware ||
+      LocalAuthExceptionCode.noCredentialsSet =>
+        'Biometria indisponível neste aparelho.',
+      LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable =>
+        'Leitor biométrico indisponível no momento. Tente novamente.',
+      LocalAuthExceptionCode.temporaryLockout =>
+        'Muitas tentativas biométricas. Tente novamente em instantes.',
+      LocalAuthExceptionCode.biometricLockout => 'Biometria bloqueada. Desbloqueie o aparelho com a senha e tente novamente.',
+      _ => 'Não foi possível confirmar sua identidade.',
+    };
+  }
 
   @override
   VaultState build() {
@@ -81,17 +105,18 @@ class VaultController extends Notifier<VaultState> {
       BiometricType? biometricType;
       if (supportsLocalBiometrics) {
         try {
-          available = await _localAuth.isDeviceSupported();
+          final supported = await _biometrics.isSupported();
+          final types = supported
+              ? await _biometrics.getAvailableBiometrics()
+              : const <BiometricType>[];
+          available = supported && types.isNotEmpty;
           if (available) {
-            final types = await _localAuth.getAvailableBiometrics();
             biometricType = types.contains(BiometricType.face)
                 ? BiometricType.face
                 : types.contains(BiometricType.fingerprint)
                 ? BiometricType.fingerprint
                 : types.contains(BiometricType.iris)
                 ? BiometricType.iris
-                : types.isEmpty
-                ? null
                 : types.first;
           }
         } catch (_) {
@@ -153,8 +178,9 @@ class VaultController extends Notifier<VaultState> {
   }
 
   Future<void> _afterUnlock(VaultMetadata metadata, Uint8List masterKey) async {
+    var hasCachedKey = false;
     if (state.biometricsEnabled) {
-      await _storage.writeCachedMasterKey(masterKey);
+      hasCachedKey = await _storage.writeCachedMasterKey(masterKey);
     }
     await DatabaseKeyGate.instance.unlock(masterKey);
     state = VaultState(
@@ -163,7 +189,7 @@ class VaultController extends Notifier<VaultState> {
       masterKey: masterKey,
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: state.biometricsEnabled,
-      hasCachedKey: state.biometricsEnabled,
+      hasCachedKey: hasCachedKey,
       biometricType: state.biometricType,
     );
   }
@@ -177,10 +203,7 @@ class VaultController extends Notifier<VaultState> {
     if (cached == null) {
       throw _unlockError('Desbloqueio rápido indisponível. Entre com a senha.');
     }
-    final authenticated = await _localAuth.authenticate(
-      localizedReason: 'Desbloquear o ForeverNote',
-      biometricOnly: false,
-    );
+    final authenticated = await _authenticate('Desbloquear o ForeverNote');
     if (!authenticated) {
       throw _unlockError('Não foi possível confirmar sua identidade.');
     }
@@ -192,6 +215,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: state.biometricsEnabled,
       hasCachedKey: true,
+      biometricType: state.biometricType,
     );
   }
 
@@ -201,16 +225,15 @@ class VaultController extends Notifier<VaultState> {
       if (session == null) {
         throw _unlockError('Desbloqueie o cofre primeiro.');
       }
-      final authenticated = await _localAuth.authenticate(
-        localizedReason: 'Ativar o desbloqueio rápido',
-        biometricOnly: false,
-      );
+      final authenticated = await _authenticate('Ativar o desbloqueio rápido');
       if (!authenticated) {
         throw _unlockError('Não foi possível ativar o desbloqueio rápido.');
       }
       final cached = await _storage.writeCachedMasterKey(session.masterKey);
       final saved = await _storage.setBiometricsEnabled(true);
       if (!cached || !saved) {
+        await _storage.clearCachedMasterKey();
+        await _storage.setBiometricsEnabled(false);
         throw _unlockError(
           'O armazenamento seguro deste aparelho não está disponível. '
           'Assine o app ou use a senha.',

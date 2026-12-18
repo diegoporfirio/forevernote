@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.17.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.18.1` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -57,7 +57,7 @@ lib/
   security/      vault, Argon2id, AES-GCM, recovery key
   services/      attachments, import/export, backup, Google Drive, sync, search, OCR
   widgets/       shared widgets
-  l10n/          generated localizations and ARB files
+  l10n/          Portuguese source strings and the English translation map
 ```
 
 More details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -118,6 +118,10 @@ The Android application ID and the iOS/macOS bundle ID are `com.forevernote`.
 fvm flutter build apk --release
 ```
 
+Local release builds fall back to the debug signing key. For distribution,
+create `android/key.properties` (gitignored) with `storeFile`, `storePassword`,
+`keyAlias`, and `keyPassword` so the release build uses your own keystore.
+
 ### Windows
 
 Flutter cannot build Windows on macOS. The repository includes a GitHub Actions workflow (`windows-latest`). On Windows, Drive sign-in uses the **Desktop** OAuth client and the loopback flow in the browser. Enable Windows **Developer Mode** before building: `pdfrx` uses Dart native assets that create symbolic links.
@@ -129,9 +133,10 @@ fvm dart format --set-exit-if-changed lib test integration_test
 fvm flutter analyze --no-pub
 fvm flutter test --no-pub
 fvm flutter test integration_test/app_test.dart -d macos
+fvm flutter test --platform chrome test/snippet_crypto_test.dart
 ```
 
-CI also builds web, Android, and Windows.
+CI also runs the web crypto test, the macOS integration test, and builds web, Android, and Windows.
 
 ### macOS signing
 
@@ -153,7 +158,7 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Renaming a tag locally is not propagated to other devices yet.
 - On the **web**, restoring a different vault in a browser that already has an old local database requires clearing site data; the database is encrypted with the previous vault's key. A clean browser restores normally.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
-- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
+- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build ships a Content Security Policy and pins the Tesseract.js CDN script with SRI; Trusted Types are not enabled yet.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
 - OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
 - Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.

@@ -54,6 +54,50 @@ MK (256 bits, random, memory only)
   (`forevernote:web-database-key:v1`). It is never persisted; it exists only in
   memory after unlock.
 
+## Post-quantum posture
+
+ForeverNote currently uses **only symmetric primitives**. There is no RSA,
+ECDH, ECDSA, X25519, or Ed25519 key exchange or signature in the vault, backup,
+sync, or snippet formats, so Shor's algorithm has no asymmetric key to break.
+
+- **AES-256-GCM:** NIST recommends AES-256 for post-quantum use; Grover's
+  quadratic speedup still leaves roughly 128 bits of security for a 256-bit
+  key. Each message uses a random 96-bit nonce and a 128-bit tag.
+- **Argon2id:** the password KDF is memory-hard and has no known practical
+  quantum shortcut. Its security against offline guessing still depends mostly
+  on password entropy; use a long, unique password. Cost parameters are stored
+  per vault and bounded on import.
+- **HKDF-SHA256 / SHA-256:** used to derive the recovery wrapping key, the web
+  database key, and to bind public headers into AAD. No secret keys are derived
+  from cryptographic hashes of low-entropy inputs without Argon2id.
+- **Master key:** 32 random bytes from `Random.secure`, wrapped separately with
+  AES-256-GCM for the password and for the 256-bit random recovery key.
+- **Why not ML-KEM now:** ML-KEM (FIPS 203) is a key-encapsulation mechanism,
+  not a bulk cipher. The app has no remote public keys or device-to-device key
+  exchange yet. Adding a PQ keypair whose private key is stored under the same
+  password-derived KEK would add complexity without changing the trust anchor.
+- **Future sharing:** when per-recipient key envelopes are implemented, they
+  should use a hybrid KEM (X25519 + ML-KEM-768) so an attacker would need to
+  break both classical and post-quantum assumptions; payloads remain sealed
+  with AES-256-GCM.
+
+## Nonce and salt uniqueness
+
+- Every AEAD operation (master-key wrapping, `.fnec` snapshot/delta sealing,
+  sync manifest sealing, snippet encryption) generates a fresh 12-byte nonce
+  from `Random.secure`; nonces are never derived from counters or reused.
+- Every Argon2id setup (vault creation, password change, each encrypted snippet)
+  generates a fresh 16-byte salt from `Random.secure`.
+- Keys are scoped: the master key seals snapshots, deltas, and manifests; the
+  password-derived KEK only wraps the MK; each snippet uses its own
+  password-derived key. With a 96-bit random nonce, the birthday-bound
+  collision probability across `q` messages under one key is about
+  `q² / 2^97`; the per-key message volume in this app is many orders of
+  magnitude below the `2^32` range where that bound becomes relevant.
+- Data is authenticated with AES-256-GCM (128-bit tag) and AAD that binds the
+  vault/header/hint where applicable, so modified or swapped ciphertext fails
+  before use.
+
 ## `.fnec` backup format
 
 ```
@@ -93,8 +137,10 @@ payload: nonce (12) + ciphertext + GCM tag (16)
   embedded in notes and from attached files. It lives in the encrypted database
   and is not included in snapshots.
 - OCR runs on the device: Apple Vision on iOS/macOS, Tesseract on Android,
-  Windows.Media.Ocr on Windows, and Tesseract.js in the browser. On the web, the Tesseract.js runtime is loaded
-  from a CDN, but the image bytes are processed locally and never uploaded.
+  Windows.Media.Ocr on Windows, and Tesseract.js in the browser. On the web, the
+  Tesseract.js runtime is loaded from a pinned jsDelivr URL with a Subresource
+  Integrity (SRI) hash and the page ships a Content Security Policy; the image
+  bytes are processed locally and never uploaded.
 - Encrypted snippets are represented by a placeholder in the search index; their
   ciphertext and plaintext are never indexed.
 - Windows uses the native Windows.Media.Ocr engine for image text.
@@ -135,6 +181,17 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 - Vault metadata and the cached MK (when quick unlock is enabled) live in
   `flutter_secure_storage`: Keychain on iOS/macOS, Keystore/EncryptedSharedPreferences
   on Android, DPAPI on Windows, and WebCrypto in the browser.
+- **Biometric quick unlock residual risk:** the cached MK is stored in the
+  platform secure storage, and `local_auth` gates reading it behind a
+  biometric-only prompt in the app process. The Keychain/Keystore item itself
+  is not yet bound to OS-level biometric access control (for example,
+  `AccessControlFlag.biometryCurrentSet` on Apple platforms or
+  `AndroidOptions.biometric` with per-operation authentication), so code that
+  can already read the app's secure storage while the device is unlocked is not
+  blocked by the biometric prompt. Quick unlock only has the cached key written
+  when the user explicitly enables it, and the key is removed when disabled,
+  when the vault is deleted, or on lock-down flows. OS-level binding is tracked
+  as a hardening item in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 - On unsigned macOS builds (or without the Keychain Sharing entitlement), macOS
   denies Keychain access with `-34018`. Public vault metadata (already wrapped
   keys) falls back to `SharedPreferences`; the cached MK is disabled. Release
@@ -195,16 +252,32 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 
 ## Rotation and lifecycle
 
-- **Compromised password:** change it in the app and create a new backup. Old
-  backups still open with the old password or the current recovery key (the MK
-  does not change); delete old backups if that is a risk.
-- **Compromised recovery key:** generate a new one immediately and create a new
-  backup.
+- **Compromised password:** change it in the app (Settings → Change vault
+  password), then create a new full backup so `vault.json` and the newest
+  snapshot carry the new wrapped key. Because the MK does not change, older
+  `.fnec` files remain readable with the old password (or the current recovery
+  key); delete old backups/deltas on Drive if the old password may be exposed.
+- **Compromised recovery key:** generate a new recovery key immediately
+  (Settings → Generate new recovery key), store the new one offline, and create
+  a new backup. The old recovery key stops working for the current `vault.json`,
+  but older backups that embed the old metadata still open with the old key;
+  delete those backups if needed.
+- **Compromised device with quick unlock enabled:** disable quick unlock on the
+  device (or delete all data), change the vault password, rotate the recovery
+  key, and create new backups. The cached MK is only on the device's secure
+  storage; deleting it/local data removes that copy.
 - **Lost device:** the MK exists only on the device and in secure storage.
-  Without the password or recovery key, no `.fnec` backup opens.
+  Without the password or recovery key, no `.fnec` backup opens. Revoke the
+  Google account's access to the app and rotate the vault password/recovery key
+  from a trusted device if the unlocked device may have been used.
 - **Lost local database key (Keychain/Keystore):** the local database does not
   open, even with the vault password. Restore a `.fnec` backup with the password
   or recovery key.
+- **Vault-wide key rotation:** changing the password or recovery key only
+  rewraps the existing MK, so a fully compromised MK would require a full
+  rotation (new MK, re-encrypt snapshots/deltas and re-upload). Until that flow
+  is implemented, treat any MK exposure as requiring a new vault and migration
+  of notes through export/import.
 
 ## Synchronization
 
@@ -229,4 +302,5 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 - External security audit. Formal primitive vectors and the internal checklist
   are in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
 - Optional hidden notification previews.
-- Sharing with per-recipient key envelopes.
+- Sharing with per-recipient key envelopes using a hybrid X25519 + ML-KEM-768
+  key exchange and AES-256-GCM payloads.

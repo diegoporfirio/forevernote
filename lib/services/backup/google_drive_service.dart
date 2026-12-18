@@ -109,6 +109,26 @@ class GoogleDriveService {
     };
   }
 
+  Future<String?> _findRootFolder(drive.DriveApi api) async {
+    // Do not filter by `'root' in parents`: with the drive.file scope the app
+    // cannot query the Drive root, so that filter returns nothing and a new
+    // ForeverNote folder is created on every launch. Under drive.file the
+    // name/mimeType search only returns folders created by this app.
+    final rootList = await api.files.list(
+      q:
+          "name = '${AppConfig.driveFolderName}' and "
+          "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+      spaces: 'drive',
+      orderBy: 'createdTime',
+      pageSize: 10,
+      $fields: 'files(id,name)',
+    );
+    if (rootList.files == null || rootList.files!.isEmpty) {
+      return null;
+    }
+    return rootList.files!.first.id;
+  }
+
   Future<void> _ensureFolders(drive.DriveApi api) async {
     if (_rootFolderId != null &&
         _snapshotsFolderId != null &&
@@ -116,23 +136,13 @@ class GoogleDriveService {
       return;
     }
 
-    final rootQuery =
-        "name = '${AppConfig.driveFolderName}' and "
-        "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
-    final rootList = await api.files.list(
-      q: rootQuery,
-      spaces: 'drive',
-      pageSize: 10,
-      $fields: 'files(id,name)',
-    );
-    var rootId = (rootList.files != null && rootList.files!.isNotEmpty)
-        ? rootList.files!.first.id
-        : null;
+    var rootId = await _findRootFolder(api);
     if (rootId == null) {
       final created = await api.files.create(
         drive.File(
           name: AppConfig.driveFolderName,
           mimeType: 'application/vnd.google-apps.folder',
+          parents: const ['root'],
         ),
         $fields: 'id',
       );
@@ -486,8 +496,7 @@ class GoogleDriveService {
   /// A missing folder is treated as already deleted.
   Future<void> deleteAllData() async {
     await _withClient((api) async {
-      await _ensureFolders(api);
-      final rootId = _rootFolderId;
+      final rootId = _rootFolderId ?? await _findRootFolder(api);
       if (rootId != null) {
         try {
           await api.files.delete(rootId);

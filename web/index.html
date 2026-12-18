@@ -16,6 +16,27 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <!--
+    Content Security Policy for the web build. It restricts scripts, network
+    calls, frames, and workers to the app itself plus the Google Identity,
+    Google Drive, and pinned Tesseract.js CDN endpoints. Trusted Types are not
+    enabled yet because Flutter and plugins still use DOM sinks incompatible
+    with require-trusted-types-for.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://accounts.google.com https://apis.google.com https://cdn.jsdelivr.net https://www.gstatic.com;
+    style-src 'self' 'unsafe-inline';
+    img-src 'self' data: blob: https://*.googleusercontent.com;
+    font-src 'self' data:;
+    connect-src 'self' https://*.googleapis.com https://accounts.google.com https://apis.google.com https://cdn.jsdelivr.net https://*.gstatic.com https://storage.googleapis.com;
+    worker-src 'self' blob:;
+    frame-src https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com https://content.googleapis.com;
+    manifest-src 'self';
+    base-uri 'self';
+    form-action 'self';
+    object-src 'none';
+  ">
   <meta name="description" content="ForeverNote — suas notas, criptografadas e para sempre. Backup no Google Drive com criptografia de ponta a ponta.">
 
   <!-- iOS meta tags & icons -->

@@ -41,6 +41,16 @@ class SettingsScreen extends ConsumerWidget {
       if (context.mounted) {
         showAppSnack(context, AppStrings.tr(error.message), error: true);
       }
+    } catch (_) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          value
+              ? context.tr('Não foi possível ativar o desbloqueio rápido.')
+              : context.tr('Não foi possível desativar o desbloqueio rápido.'),
+          error: true,
+        );
+      }
     }
   }
 
