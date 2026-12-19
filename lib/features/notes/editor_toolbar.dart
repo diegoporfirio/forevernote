@@ -21,6 +21,7 @@ class EditorToolbar extends StatefulWidget {
     required this.onAttach,
     required this.onEncryptSelection,
     required this.onInsertYoutube,
+    this.dense = false,
   });
 
   final QuillController controller;
@@ -28,6 +29,7 @@ class EditorToolbar extends StatefulWidget {
   final VoidCallback onAttach;
   final VoidCallback onEncryptSelection;
   final VoidCallback onInsertYoutube;
+  final bool dense;
 
   @override
   State<EditorToolbar> createState() => _EditorToolbarState();
@@ -90,8 +92,9 @@ class _EditorToolbarState extends State<EditorToolbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
-        final buttonSize = compact ? 40.0 : 34.0;
-        final iconSize = compact ? 20.0 : 18.0;
+        final dense = compact && widget.dense;
+        final buttonSize = compact ? (dense ? 34.0 : 36.0) : 34.0;
+        final iconSize = compact ? (dense ? 17.0 : 18.0) : 18.0;
 
         Widget toggleButton({
           required Key key,
@@ -327,11 +330,11 @@ class _EditorToolbarState extends State<EditorToolbar> {
                       ),
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(
+                        padding: EdgeInsets.only(
                           left: 4,
                           right: 18,
-                          top: 5,
-                          bottom: 5,
+                          top: dense ? 2 : 3,
+                          bottom: dense ? 2 : 3,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -408,10 +411,10 @@ class _EditorToolbarState extends State<EditorToolbar> {
             constraints: const BoxConstraints(maxWidth: 824),
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                compact ? 12 : 24,
-                4,
-                compact ? 12 : 24,
-                6,
+                12,
+                compact ? (dense ? 1 : 2) : 4,
+                12,
+                compact ? (dense ? 2 : 4) : 6,
               ),
               child: DecoratedBox(
                 decoration: BoxDecoration(

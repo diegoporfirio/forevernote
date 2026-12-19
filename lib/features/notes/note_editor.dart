@@ -60,18 +60,28 @@ class NoteEditorPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final compact = media.size.width < 600;
+    final keyboardVisible = media.viewInsets.bottom > 0;
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: compact ? 44 : kToolbarHeight,
+        titleSpacing: compact ? 0 : null,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: Icon(Icons.arrow_back, size: compact ? 20 : 24),
           onPressed: () => context.pop(),
         ),
         title: Text(
           context.tr('Nota'),
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontSize: compact ? 15 : null),
         ),
       ),
-      body: NoteEditor(noteId: noteId, isPage: true),
+      body: NoteEditor(
+        noteId: noteId,
+        isPage: true,
+        keyboardVisible: keyboardVisible,
+      ),
     );
   }
 }
@@ -92,10 +102,16 @@ class EmptyEditor extends StatelessWidget {
 }
 
 class NoteEditor extends ConsumerStatefulWidget {
-  const NoteEditor({super.key, required this.noteId, this.isPage = false});
+  const NoteEditor({
+    super.key,
+    required this.noteId,
+    this.isPage = false,
+    this.keyboardVisible = false,
+  });
 
   final int noteId;
   final bool isPage;
+  final bool keyboardVisible;
 
   @override
   ConsumerState<NoteEditor> createState() => _NoteEditorState();
@@ -750,37 +766,45 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         .where((n) => n.id == note.notebookId)
         .firstOrNull;
 
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final keyboardVisible = widget.keyboardVisible;
+    final compactKeyboard = compact && keyboardVisible;
+
     return Container(
       color: palette.paper,
       child: Column(
         children: [
-          _EditorHeader(
-            note: note,
-            notebook: notebook,
-            notebooks: notebooks,
-            tags: noteTags,
-            saving: _saving,
-            saveError: _saveError,
-            savedAt: _savedAt,
-            onTogglePin: () => ref.read(databaseProvider).togglePinned(note),
-            onSearch: _openSearch,
-            onMove: (notebookId) =>
-                ref.read(databaseProvider).setNoteNotebook(note.id, notebookId),
-            onTags: () => showTagPickerDialog(context, ref, note.id, noteTags),
-            onRemoveTag: (tag) => _removeTag(note, tag),
-            onExport: _exportMarkdown,
-            onExportHtml: _exportHtml,
-            onExportPdf: _exportPdf,
-            onSaveTemplate: _saveAsTemplate,
-            onHistory: () => _showHistory(note),
-            onReminder: () => showReminderDialog(context, ref, note),
-            onShare: _shareNote,
-            onShareHtml: _shareHtml,
-            onSharePdf: _sharePdf,
-            onTrash: () => _toggleTrash(note),
-            onDelete: () => _deleteNote(note),
-            onRestore: () => _restore(note),
-          ),
+          if (!compactKeyboard)
+            _EditorHeader(
+              note: note,
+              notebook: notebook,
+              notebooks: notebooks,
+              tags: noteTags,
+              saving: _saving,
+              saveError: _saveError,
+              savedAt: _savedAt,
+              compact: compact,
+              onTogglePin: () => ref.read(databaseProvider).togglePinned(note),
+              onSearch: _openSearch,
+              onMove: (notebookId) => ref
+                  .read(databaseProvider)
+                  .setNoteNotebook(note.id, notebookId),
+              onTags: () =>
+                  showTagPickerDialog(context, ref, note.id, noteTags),
+              onRemoveTag: (tag) => _removeTag(note, tag),
+              onExport: _exportMarkdown,
+              onExportHtml: _exportHtml,
+              onExportPdf: _exportPdf,
+              onSaveTemplate: _saveAsTemplate,
+              onHistory: () => _showHistory(note),
+              onReminder: () => showReminderDialog(context, ref, note),
+              onShare: _shareNote,
+              onShareHtml: _shareHtml,
+              onSharePdf: _sharePdf,
+              onTrash: () => _toggleTrash(note),
+              onDelete: () => _deleteNote(note),
+              onRestore: () => _restore(note),
+            ),
           if (note.isTrashed)
             Container(
               width: double.infinity,
@@ -816,6 +840,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             controller: _titleController,
             focusNode: _titleFocusNode,
             readOnly: note.isTrashed,
+            compact: compact,
+            collapsed: compactKeyboard,
           ),
           if (!note.isTrashed && reminders.any((reminder) => !reminder.done))
             _ReminderBanner(
@@ -828,6 +854,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           if (!note.isTrashed)
             EditorToolbar(
               controller: quill,
+              dense: compactKeyboard,
               onInsertImage: _insertImage,
               onAttach: _attachFile,
               onEncryptSelection: () =>
@@ -855,7 +882,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                 scrollController: _scrollController,
                 config: QuillEditorConfig(
                   placeholder: 'Comece a escrever…',
-                  padding: const EdgeInsets.fromLTRB(32, 6, 32, 48),
+                  padding: compact
+                      ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
+                      : const EdgeInsets.fromLTRB(32, 6, 32, 48),
                   maxContentWidth: 760,
                   expands: true,
                   embedBuilders: [
@@ -953,6 +982,7 @@ class _EditorHeader extends StatelessWidget {
     required this.saving,
     required this.saveError,
     required this.savedAt,
+    required this.compact,
     required this.onTogglePin,
     required this.onSearch,
     required this.onMove,
@@ -979,6 +1009,7 @@ class _EditorHeader extends StatelessWidget {
   final bool saving;
   final String? saveError;
   final DateTime? savedAt;
+  final bool compact;
   final VoidCallback onTogglePin;
   final VoidCallback onSearch;
   final ValueChanged<int?> onMove;
@@ -997,210 +1028,354 @@ class _EditorHeader extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onRestore;
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _notebookMenu(BuildContext context) {
+    final palette = context.palette;
+    return PopupMenuButton<int>(
+      tooltip: context.tr('Mover para caderno'),
+      padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+      onSelected: (value) => onMove(value == -1 ? null : value),
+      itemBuilder: (context) => [
+        PopupMenuItem(value: -1, child: Text(context.tr('Sem caderno'))),
+        for (final item in notebooks)
+          PopupMenuItem(value: item.id, child: Text(item.name)),
+      ],
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 10,
+          vertical: compact ? 4 : 5,
+        ),
+        decoration: BoxDecoration(
+          color: palette.surfaceMuted,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: palette.divider),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primary,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              notebook?.name ?? context.tr('Sem caderno'),
+              style: context.texts.bodySmall?.copyWith(
+                fontSize: compact ? 11 : 11.5,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.arrow_drop_down,
+              size: compact ? 14 : 15,
+              color: palette.inkMuted,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tagChip(BuildContext context, Tag tag) {
     final palette = context.palette;
     return Container(
+      padding: EdgeInsets.fromLTRB(
+        compact ? 7 : 9,
+        compact ? 3 : 4,
+        4,
+        compact ? 3 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: palette.divider),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '# ${tag.name}',
+            style: context.texts.bodySmall?.copyWith(
+              fontSize: compact ? 10.5 : 11,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Tooltip(
+            message: context.tr('Remover tag'),
+            child: GestureDetector(
+              onTap: () => onRemoveTag(tag),
+              child: Icon(Icons.close, size: 12, color: palette.inkMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _addTagButton(BuildContext context) {
+    final palette = context.palette;
+    return InkWell(
+      borderRadius: BorderRadius.circular(99),
+      onTap: onTags,
+      child: Container(
+        padding: EdgeInsets.all(compact ? 3 : 4),
+        decoration: BoxDecoration(
+          color: palette.surfaceMuted,
+          shape: BoxShape.circle,
+          border: Border.all(color: palette.divider),
+        ),
+        child: Icon(
+          Icons.add,
+          size: compact ? 12 : 13,
+          color: palette.inkMuted,
+        ),
+      ),
+    );
+  }
+
+  Widget _searchButton(BuildContext context) {
+    final palette = context.palette;
+    if (compact) {
+      return _compactIconButton(
+        context,
+        tooltip: context.tr('Pesquisar na nota'),
+        icon: Icons.search_rounded,
+        color: palette.inkMuted,
+        onPressed: onSearch,
+      );
+    }
+    return IconButton(
+      tooltip: context.tr('Pesquisar na nota'),
+      onPressed: onSearch,
+      icon: Icon(Icons.search_rounded, size: 18, color: palette.inkMuted),
+    );
+  }
+
+  Widget _pinButton(BuildContext context) {
+    final palette = context.palette;
+    final tooltip = note.isPinned
+        ? context.tr('Desafixar')
+        : context.tr('Fixar');
+    final color = note.isPinned
+        ? Theme.of(context).colorScheme.primary
+        : palette.inkMuted;
+    if (compact) {
+      return _compactIconButton(
+        context,
+        tooltip: tooltip,
+        icon: note.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+        color: color,
+        onPressed: onTogglePin,
+      );
+    }
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTogglePin,
+      icon: Icon(
+        note.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+        size: 18,
+        color: color,
+      ),
+    );
+  }
+
+  Widget _compactIconButton(
+    BuildContext context, {
+    required String tooltip,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(36, 36),
+        maximumSize: const Size(36, 36),
+        padding: EdgeInsets.zero,
+      ),
+      icon: Icon(icon, size: 20, color: color),
+    );
+  }
+
+  void _handleMoreSelected(String value) {
+    switch (value) {
+      case 'export':
+        onExport();
+      case 'export-html':
+        onExportHtml();
+      case 'export-pdf':
+        onExportPdf();
+      case 'save-template':
+        onSaveTemplate();
+      case 'history':
+        onHistory();
+      case 'reminder':
+        onReminder();
+      case 'share':
+        onShare();
+      case 'share-html':
+        onShareHtml();
+      case 'share-pdf':
+        onSharePdf();
+      case 'trash':
+        onTrash();
+      case 'restore':
+        onRestore();
+      case 'delete':
+        onDelete();
+    }
+  }
+
+  List<PopupMenuEntry<String>> _moreItems(BuildContext context) {
+    return [
+      PopupMenuItem(
+        value: 'share',
+        child: Text(context.tr('Compartilhar nota')),
+      ),
+      PopupMenuItem(
+        value: 'share-html',
+        child: Text(context.tr('Compartilhar como HTML')),
+      ),
+      PopupMenuItem(
+        value: 'share-pdf',
+        child: Text(context.tr('Compartilhar como PDF')),
+      ),
+      PopupMenuItem(
+        value: 'export',
+        child: Text(context.tr('Exportar como Markdown')),
+      ),
+      PopupMenuItem(
+        value: 'export-html',
+        child: Text(context.tr('Exportar como HTML')),
+      ),
+      PopupMenuItem(
+        value: 'export-pdf',
+        child: Text(context.tr('Exportar como PDF')),
+      ),
+      if (!note.isTrashed)
+        PopupMenuItem(
+          value: 'save-template',
+          child: Text(context.tr('Salvar como modelo')),
+        ),
+      if (!note.isTrashed)
+        PopupMenuItem(
+          value: 'history',
+          child: Text(context.tr('Histórico de versões')),
+        ),
+      if (!note.isTrashed)
+        PopupMenuItem(
+          value: 'reminder',
+          child: Text(context.tr('Adicionar lembrete')),
+        ),
+      if (note.isTrashed) ...[
+        PopupMenuItem(
+          value: 'restore',
+          child: Text(context.tr('Restaurar da lixeira')),
+        ),
+        PopupMenuItem(
+          value: 'delete',
+          child: Text(context.tr('Excluir para sempre')),
+        ),
+      ] else
+        PopupMenuItem(
+          value: 'trash',
+          child: Text(context.tr('Mover para lixeira')),
+        ),
+    ];
+  }
+
+  Widget _moreButton(BuildContext context) {
+    if (compact) {
+      return PopupMenuButton<String>(
+        tooltip: context.tr('Mais ações'),
+        padding: EdgeInsets.zero,
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: const Size(36, 36),
+          maximumSize: const Size(36, 36),
+          padding: EdgeInsets.zero,
+        ),
+        icon: Icon(Icons.more_vert, size: 20, color: context.palette.inkMuted),
+        onSelected: _handleMoreSelected,
+        itemBuilder: _moreItems,
+      );
+    }
+    return PopupMenuButton<String>(
+      tooltip: context.tr('Mais ações'),
+      iconSize: 18,
+      onSelected: _handleMoreSelected,
+      itemBuilder: _moreItems,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (compact) {
+      return Container(
+        key: const ValueKey('note-editor-header'),
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _notebookMenu(context),
+                    for (final tag in tags) ...[
+                      const SizedBox(width: 4),
+                      _tagChip(context, tag),
+                    ],
+                    const SizedBox(width: 4),
+                    _addTagButton(context),
+                    const SizedBox(width: 4),
+                    _SaveIndicator(
+                      saving: saving,
+                      error: saveError,
+                      savedAt: savedAt,
+                      compact: true,
+                    ),
+                    const SizedBox(width: 6),
+                    NoteSyncBadge(note: note),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            _searchButton(context),
+            _pinButton(context),
+            _moreButton(context),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('note-editor-header'),
       padding: const EdgeInsets.fromLTRB(28, 14, 16, 6),
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 8,
         runSpacing: 6,
         children: [
-          PopupMenuButton<int>(
-            tooltip: context.tr('Mover para caderno'),
-            onSelected: (value) => onMove(value == -1 ? null : value),
-            itemBuilder: (context) => [
-              PopupMenuItem(value: -1, child: Text(context.tr('Sem caderno'))),
-              for (final item in notebooks)
-                PopupMenuItem(value: item.id, child: Text(item.name)),
-            ],
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: palette.surfaceMuted,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: palette.divider),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    notebook?.name ?? context.tr('Sem caderno'),
-                    style: context.texts.bodySmall?.copyWith(fontSize: 11.5),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.arrow_drop_down,
-                    size: 15,
-                    color: palette.inkMuted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          for (final tag in tags)
-            Container(
-              padding: const EdgeInsets.fromLTRB(9, 4, 4, 4),
-              decoration: BoxDecoration(
-                color: palette.surfaceMuted,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: palette.divider),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '# ${tag.name}',
-                    style: context.texts.bodySmall?.copyWith(fontSize: 11),
-                  ),
-                  const SizedBox(width: 2),
-                  Tooltip(
-                    message: context.tr('Remover tag'),
-                    child: GestureDetector(
-                      onTap: () => onRemoveTag(tag),
-                      child: Icon(
-                        Icons.close,
-                        size: 12,
-                        color: palette.inkMuted,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          InkWell(
-            borderRadius: BorderRadius.circular(99),
-            onTap: onTags,
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: palette.surfaceMuted,
-                shape: BoxShape.circle,
-                border: Border.all(color: palette.divider),
-              ),
-              child: Icon(Icons.add, size: 13, color: palette.inkMuted),
-            ),
-          ),
+          _notebookMenu(context),
+          for (final tag in tags) _tagChip(context, tag),
+          _addTagButton(context),
           const SizedBox(width: 4),
           _SaveIndicator(saving: saving, error: saveError, savedAt: savedAt),
           const SizedBox(width: 6),
           NoteSyncBadge(note: note),
           const SizedBox(width: 4),
-          IconButton(
-            tooltip: context.tr('Pesquisar na nota'),
-            onPressed: onSearch,
-            icon: Icon(Icons.search_rounded, size: 18, color: palette.inkMuted),
-          ),
-          IconButton(
-            tooltip: note.isPinned
-                ? context.tr('Desafixar')
-                : context.tr('Fixar'),
-            onPressed: onTogglePin,
-            icon: Icon(
-              note.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
-              size: 18,
-              color: note.isPinned
-                  ? Theme.of(context).colorScheme.primary
-                  : palette.inkMuted,
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: context.tr('Mais ações'),
-            iconSize: 18,
-            onSelected: (value) {
-              switch (value) {
-                case 'export':
-                  onExport();
-                case 'export-html':
-                  onExportHtml();
-                case 'export-pdf':
-                  onExportPdf();
-                case 'save-template':
-                  onSaveTemplate();
-                case 'history':
-                  onHistory();
-                case 'reminder':
-                  onReminder();
-                case 'share':
-                  onShare();
-                case 'share-html':
-                  onShareHtml();
-                case 'share-pdf':
-                  onSharePdf();
-                case 'trash':
-                  onTrash();
-                case 'restore':
-                  onRestore();
-                case 'delete':
-                  onDelete();
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'share',
-                child: Text(context.tr('Compartilhar nota')),
-              ),
-              PopupMenuItem(
-                value: 'share-html',
-                child: Text(context.tr('Compartilhar como HTML')),
-              ),
-              PopupMenuItem(
-                value: 'share-pdf',
-                child: Text(context.tr('Compartilhar como PDF')),
-              ),
-              PopupMenuItem(
-                value: 'export',
-                child: Text(context.tr('Exportar como Markdown')),
-              ),
-              PopupMenuItem(
-                value: 'export-html',
-                child: Text(context.tr('Exportar como HTML')),
-              ),
-              PopupMenuItem(
-                value: 'export-pdf',
-                child: Text(context.tr('Exportar como PDF')),
-              ),
-              if (!note.isTrashed)
-                PopupMenuItem(
-                  value: 'save-template',
-                  child: Text(context.tr('Salvar como modelo')),
-                ),
-              if (!note.isTrashed)
-                PopupMenuItem(
-                  value: 'history',
-                  child: Text(context.tr('Histórico de versões')),
-                ),
-              if (!note.isTrashed)
-                PopupMenuItem(
-                  value: 'reminder',
-                  child: Text(context.tr('Adicionar lembrete')),
-                ),
-              if (note.isTrashed) ...[
-                PopupMenuItem(
-                  value: 'restore',
-                  child: Text(context.tr('Restaurar da lixeira')),
-                ),
-                PopupMenuItem(
-                  value: 'delete',
-                  child: Text(context.tr('Excluir para sempre')),
-                ),
-              ] else
-                PopupMenuItem(
-                  value: 'trash',
-                  child: Text(context.tr('Mover para lixeira')),
-                ),
-            ],
-          ),
+          _searchButton(context),
+          _pinButton(context),
+          _moreButton(context),
         ],
       ),
     );
@@ -1212,15 +1387,50 @@ class _SaveIndicator extends StatelessWidget {
     required this.saving,
     required this.error,
     required this.savedAt,
+    this.compact = false,
   });
 
   final bool saving;
   final String? error;
   final DateTime? savedAt;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    if (compact) {
+      if (error != null) {
+        return Tooltip(
+          message: error!,
+          child: Icon(
+            Icons.error_outline,
+            size: 15,
+            color: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+      if (saving) {
+        return Tooltip(
+          message: context.tr('Salvando'),
+          child: const SizedBox(
+            width: 13,
+            height: 13,
+            child: CircularProgressIndicator(strokeWidth: 1.6),
+          ),
+        );
+      }
+      if (savedAt == null) {
+        return const SizedBox.shrink();
+      }
+      return Tooltip(
+        message: context.tr('Salvo'),
+        child: Icon(
+          Icons.cloud_done_outlined,
+          size: 15,
+          color: palette.inkMuted,
+        ),
+      );
+    }
     if (error != null) {
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -1286,19 +1496,29 @@ class _EditorTitle extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.readOnly,
+    this.compact = false,
+    this.collapsed = false,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool readOnly;
+  final bool compact;
+  final bool collapsed;
 
   @override
   Widget build(BuildContext context) {
+    final fontSize = collapsed ? 19.0 : (compact ? 22.0 : 32.0);
+    final padding = collapsed
+        ? const EdgeInsets.fromLTRB(16, 2, 16, 2)
+        : compact
+        ? const EdgeInsets.fromLTRB(16, 2, 16, 2)
+        : const EdgeInsets.fromLTRB(32, 14, 32, 4);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 824),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(32, 14, 32, 4),
+          padding: padding,
           child: TextField(
             key: const Key('note-title-field'),
             controller: controller,
@@ -1308,22 +1528,23 @@ class _EditorTitle extends StatelessWidget {
             style: context.texts.displaySmall?.copyWith(
               fontFamily: 'Lora',
               fontWeight: FontWeight.w600,
-              fontSize: 32,
-              height: 1.25,
-              letterSpacing: -0.6,
+              fontSize: fontSize,
+              height: collapsed ? 1.15 : 1.25,
+              letterSpacing: collapsed ? -0.3 : -0.6,
             ),
-            maxLines: null,
+            maxLines: collapsed ? 1 : (compact ? 2 : null),
             decoration: InputDecoration(
               hintText: context.tr('Sem título'),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               filled: false,
+              isCollapsed: true,
               contentPadding: EdgeInsets.zero,
               hintStyle: context.texts.displaySmall?.copyWith(
                 fontFamily: 'Lora',
                 fontWeight: FontWeight.w500,
-                fontSize: 32,
+                fontSize: fontSize,
                 color: context.palette.inkMuted.withValues(alpha: 0.45),
               ),
             ),
