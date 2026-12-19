@@ -134,6 +134,14 @@ void main() {
       final database = AppDatabase(NativeDatabase.memory());
       addTearDown(database.close);
       await database.setSetting(NoteSyncBaselines.settingKey, '{"id":"hash"}');
+      await database.setSetting(
+        NoteSyncBaselines.updatedAtSettingKey,
+        '{"id":"2026-01-01T10:00:00.000Z"}',
+      );
+      await database.setSetting(
+        NoteSyncBaselines.revisionSettingKey,
+        '{"id":"2"}',
+      );
       await database.setSetting('lastOwnSnapshotId', 'own-snapshot');
 
       final snapshot = await SnapshotDocument.capture(database);
@@ -143,6 +151,8 @@ void main() {
           .toSet();
 
       expect(keys, isNot(contains(NoteSyncBaselines.settingKey)));
+      expect(keys, isNot(contains(NoteSyncBaselines.updatedAtSettingKey)));
+      expect(keys, isNot(contains(NoteSyncBaselines.revisionSettingKey)));
       expect(keys, isNot(contains('lastOwnSnapshotId')));
     },
   );

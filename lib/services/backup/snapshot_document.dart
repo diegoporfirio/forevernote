@@ -204,6 +204,8 @@ class SnapshotDocument {
               'autoSyncOnOpen',
               'backupRetentionCount',
               'noteSyncBaselines',
+              'noteSyncBaselinesUpdatedAt',
+              'noteSyncBaselinesRevision',
             }.contains(row.key),
           )
           .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
@@ -275,6 +277,7 @@ class SnapshotDocument {
   static Future<SnapshotDocument?> captureDelta(
     AppDatabase database, {
     DateTime? since,
+    Set<int> extraNoteIds = const <int>{},
   }) async {
     final full = await capture(database);
     DateTime? dateOf(Object? value) {
@@ -285,6 +288,9 @@ class SnapshotDocument {
     }
 
     final changedNotes = full.notes.where((row) {
+      if (extraNoteIds.contains(row['id'])) {
+        return true;
+      }
       if (since == null) {
         return true;
       }
@@ -507,6 +513,8 @@ class SnapshotDocument {
           'autoSyncOnOpen',
           'backupRetentionCount',
           'noteSyncBaselines',
+          'noteSyncBaselinesUpdatedAt',
+          'noteSyncBaselinesRevision',
         }.contains(key)) {
           continue;
         }

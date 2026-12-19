@@ -92,12 +92,17 @@ class SnapshotMergeService {
     await _db.transaction(() async {
       await _db.ensureAllSyncIds();
       final local = await _LocalState.load(_db);
-      final baselines = await NoteSyncBaselines(_db).load();
+      final baselines = await NoteSyncBaselines(_db).loadBaselines();
 
       // 1. Apply remote tombstones that still beat the local state.
       for (final tombstone in remoteData.tombstones) {
-        await _applyRemoteTombstone(tombstone, local, baselines, result);
-        if (tombstone.entity == 'note') {
+        final applied = await _applyRemoteTombstone(
+          tombstone,
+          local,
+          baselines,
+          result,
+        );
+        if (tombstone.entity == 'note' && applied) {
           baselines.remove(tombstone.syncId);
         }
       }
@@ -231,7 +236,13 @@ class SnapshotMergeService {
             local: local,
           );
           local.noteIdBySyncId[remoteNote.syncId] = newId;
-          baselines[remoteNote.syncId] = remoteHash;
+          NoteSyncBaselines.record(
+            baselines,
+            remoteNote.syncId,
+            remoteHash,
+            remoteNote.updatedAt,
+            revision: remoteNote.revision,
+          );
           result.notesAdded++;
           continue;
         }
@@ -240,7 +251,8 @@ class SnapshotMergeService {
           localNote.title,
           localNote.content,
         );
-        final baselineHash = baselines[remoteNote.syncId];
+        final baseline = baselines[remoteNote.syncId];
+        final baselineHash = baseline?.hash;
         final differs =
             localNote.title != remoteNote.title ||
             localNote.content != remoteNote.content;
@@ -258,10 +270,23 @@ class SnapshotMergeService {
             ? remoteHash != baselineHash
             : (syncFloor == null || remoteNote.updatedAt.isAfter(syncFloor));
 
+        // An older remote version replayed after a newer one must never roll
+        // the note back. Revisions are independent of wall-clock skew, which
+        // is why a legitimate edit with an older timestamp is still applied.
+        final baselineRevision = baseline?.revision;
+        final staleRemote =
+            baselineHash != null &&
+            remoteChanged &&
+            baselineRevision != null &&
+            remoteNote.revision > 1 &&
+            remoteNote.revision < baselineRevision;
+        if (staleRemote) {
+          continue;
+        }
+
         if (baselineHash != null && localChanged && !remoteChanged) {
           // Local has unsynced edits and the remote still carries the
           // baseline version. Keep local content; no conflict.
-          baselines[remoteNote.syncId] = remoteHash;
           continue;
         }
 
@@ -299,7 +324,13 @@ class SnapshotMergeService {
             attachments: remoteNote.attachments,
             local: local,
           );
-          baselines[remoteNote.syncId] = remoteHash;
+          NoteSyncBaselines.record(
+            baselines,
+            remoteNote.syncId,
+            remoteHash,
+            remoteNote.updatedAt,
+            revision: remoteNote.revision,
+          );
           result.notesUpdated++;
         } else if (localNote.updatedAt.isAfter(remoteNote.updatedAt)) {
           if (bothChangedDifferently) {
@@ -314,7 +345,6 @@ class SnapshotMergeService {
               attachments: remoteNote.attachments,
               local: local,
             );
-            baselines[copySyncId] = remoteHash;
             await _db.recordNoteConflict(
               noteId: localId,
               otherNoteId: copyId,
@@ -325,7 +355,13 @@ class SnapshotMergeService {
             );
             result.conflicts++;
           }
-          baselines[remoteNote.syncId] = remoteHash;
+          NoteSyncBaselines.record(
+            baselines,
+            remoteNote.syncId,
+            remoteHash,
+            remoteNote.updatedAt,
+            revision: remoteNote.revision,
+          );
         } else if (differs) {
           // Equal timestamps with different contents: preserve the remote
           // as a copy and mark the local one as changed so it wins next time.
@@ -340,7 +376,6 @@ class SnapshotMergeService {
             attachments: remoteNote.attachments,
             local: local,
           );
-          baselines[copySyncId] = remoteHash;
           await _db.recordNoteConflict(
             noteId: localId,
             otherNoteId: copyId,
@@ -351,10 +386,22 @@ class SnapshotMergeService {
           );
           await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
               .write(NotesCompanion(updatedAt: Value(moment)));
-          baselines[remoteNote.syncId] = remoteHash;
+          NoteSyncBaselines.record(
+            baselines,
+            remoteNote.syncId,
+            remoteHash,
+            remoteNote.updatedAt,
+            revision: remoteNote.revision,
+          );
           result.conflicts++;
         } else {
-          baselines[remoteNote.syncId] = remoteHash;
+          NoteSyncBaselines.record(
+            baselines,
+            remoteNote.syncId,
+            remoteHash,
+            remoteNote.updatedAt,
+            revision: remoteNote.revision,
+          );
         }
       }
 
@@ -421,36 +468,37 @@ class SnapshotMergeService {
         }
       }
 
-      await NoteSyncBaselines(_db).save(baselines);
+      await NoteSyncBaselines(_db).saveBaselines(baselines);
     });
 
     return result;
   }
 
-  Future<void> _applyRemoteTombstone(
+  Future<bool> _applyRemoteTombstone(
     _RemoteTombstone tombstone,
     _LocalState local,
-    Map<String, String> baselines,
+    Map<String, NoteSyncBaseline> baselines,
     SnapshotMergeResult result,
   ) async {
     switch (tombstone.entity) {
       case 'note':
         final localId = local.noteIdBySyncId[tombstone.syncId];
         if (localId == null) {
-          return;
+          return false;
         }
         final note = local.notes[localId];
         if (note == null) {
-          return;
+          return false;
         }
         final deletedAt = tombstone.deletedAt;
         if (note.updatedAt.isAfter(deletedAt.add(const Duration(seconds: 2)))) {
-          return;
+          return false;
         }
         // Deletion and edit in the same second: preserve the local edit as
         // a copy before moving the original to the trash. With a sync
         // baseline, only a real local content change is preserved.
-        final baselineHash = baselines[tombstone.syncId];
+        final baseline = baselines[tombstone.syncId];
+        final baselineHash = baseline?.hash;
         final localChanged = baselineHash == null
             ? null
             : NoteSyncBaselines.hashNote(note.title, note.content) !=
@@ -493,16 +541,16 @@ class SnapshotMergeService {
           revision: note.revision,
         );
         result.notesDeleted++;
-        break;
+        return true;
       case 'notebook':
         final localId = local.notebookIdBySyncId[tombstone.syncId];
         if (localId == null) {
-          return;
+          return false;
         }
         final notebook = local.notebooks[localId];
         if (notebook != null &&
             notebook.updatedAt.isAfter(tombstone.deletedAt)) {
-          return;
+          return false;
         }
         await (_db.delete(
           _db.notebooks,
@@ -531,11 +579,11 @@ class SnapshotMergeService {
             );
           }
         }
-        break;
+        return true;
       case 'tag':
         final localId = local.tagIdBySyncId[tombstone.syncId];
         if (localId == null) {
-          return;
+          return false;
         }
         await (_db.delete(
           _db.tags,
@@ -547,7 +595,7 @@ class SnapshotMergeService {
           deletedAt: tombstone.deletedAt,
         );
         local.tagIdBySyncId.remove(tombstone.syncId);
-        break;
+        return true;
       case 'attachment':
         await (_db.delete(
           _db.attachments,
@@ -559,7 +607,7 @@ class SnapshotMergeService {
         );
         local.tombstones['attachment:${tombstone.syncId}'] =
             tombstone.deletedAt;
-        break;
+        return true;
       case 'reminder':
         final localId = local.reminderIdBySyncId[tombstone.syncId];
         if (localId != null) {
@@ -569,7 +617,7 @@ class SnapshotMergeService {
             if (updatedAt.isAfter(
               tombstone.deletedAt.add(const Duration(seconds: 2)),
             )) {
-              return;
+              return false;
             }
           }
           await (_db.delete(
@@ -586,8 +634,9 @@ class SnapshotMergeService {
           deletedAt: tombstone.deletedAt,
         );
         local.tombstones['reminder:${tombstone.syncId}'] = tombstone.deletedAt;
-        break;
+        return true;
     }
+    return false;
   }
 
   Future<int> _insertRemoteNote(

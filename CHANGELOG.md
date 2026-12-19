@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.4] - 2026-12-19
+
+### Added
+
+- Sync button in the note editor header that saves the current edit first,
+  shows progress, reloads content merged from the cloud, and reports the
+  result or error.
+
+### Fixed
+
+- Remote deltas are applied oldest-first instead of newest-first, preventing
+  an older delta from rolling back a note that was edited and synced more than
+  once before another device synced (such as a table created on Android
+  disappearing after syncing on Mac).
+- Per-note revisions are stored with sync baselines so out-of-order remote
+  versions are ignored without a false conflict, while legitimate edits with
+  skewed timestamps are still applied.
+- Local edits whose timestamp is older than the last sync are also uploaded by
+  comparing their content hash with the sync baseline.
+- The note editor refreshes when a sync changes the open note without
+  discarding unsaved typing, and the conflict banner adapts to narrow phone
+  screens instead of overflowing.
+
+### Changed
+
+- Version bumped to `0.22.4+30`.
+
 ## [0.22.3] - 2026-12-19
 
 ### Added

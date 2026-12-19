@@ -23,6 +23,7 @@ import '../../widgets/dialogs.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
+import '../../security/vault_controller.dart';
 import '../../services/share_service.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
@@ -135,8 +136,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   bool _saving = false;
   bool _saveInFlight = false;
   bool _pendingSave = false;
+  Future<void>? _activeSave;
   String? _saveError;
   bool _busyMedia = false;
+  bool _syncingFromNote = false;
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -147,6 +151,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
 
   @override
   void dispose() {
+    _disposed = true;
     _saveTimer?.cancel();
     _flushSave();
     _titleController.removeListener(_scheduleSave);
@@ -248,58 +253,67 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   void _flushSave() {
-    final controller = _quill;
-    if (controller == null) {
+    if (_quill == null) {
       return;
     }
+    unawaited(_save());
+  }
+
+  bool _editorDiffersFromSaved(QuillController controller) {
     final content = jsonEncode(controller.document.toDelta().toJson());
-    final title = _titleController.text;
-    if (content == _lastSavedContent && title == _lastSavedTitle) {
-      return;
-    }
-    unawaited(_persist(content, title));
+    return content != _lastSavedContent ||
+        _titleController.text != _lastSavedTitle;
   }
 
   Future<void> _save() async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _pendingSave = true;
+    if (_saveInFlight) {
+      await _activeSave;
+      final current = _quill;
+      if (!_disposed && current != null && _editorDiffersFromSaved(current)) {
+        await _save();
+      }
+      return;
+    }
     final controller = _quill;
     if (controller == null) {
       return;
     }
-    final content = jsonEncode(controller.document.toDelta().toJson());
-    final title = _titleController.text;
-    if (content == _lastSavedContent && title == _lastSavedTitle) {
-      if (mounted && _saving) {
+    _saveInFlight = true;
+    final done = Completer<void>();
+    _activeSave = done.future;
+    try {
+      while (_pendingSave || _editorDiffersFromSaved(controller)) {
+        _pendingSave = false;
+        final content = jsonEncode(controller.document.toDelta().toJson());
+        final title = _titleController.text;
+        if (content == _lastSavedContent && title == _lastSavedTitle) {
+          break;
+        }
+        if (mounted && !_disposed) {
+          setState(() {
+            _saving = true;
+            _saveError = null;
+          });
+        }
+        await _persist(content, title);
+        if (mounted && !_disposed) {
+          unawaited(
+            ref
+                .read(searchIndexServiceProvider)
+                .indexInlineImagesForNote(widget.noteId),
+          );
+        }
+      }
+    } finally {
+      _saveInFlight = false;
+      _activeSave = null;
+      if (mounted && !_disposed) {
         setState(() => _saving = false);
       }
-      return;
-    }
-    if (_saveInFlight) {
-      _pendingSave = true;
-      return;
-    }
-    _saveInFlight = true;
-    if (mounted) {
-      setState(() {
-        _saving = true;
-        _saveError = null;
-      });
-    }
-    await _persist(content, title);
-    if (mounted) {
-      unawaited(
-        ref
-            .read(searchIndexServiceProvider)
-            .indexInlineImagesForNote(widget.noteId),
-      );
-    }
-    _saveInFlight = false;
-    if (_pendingSave) {
-      _pendingSave = false;
-      await _save();
-      return;
-    }
-    if (mounted) {
-      setState(() => _saving = false);
+      done.complete();
     }
   }
 
@@ -310,19 +324,107 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
-  Future<void> _persist(String content, String title) async {
+  Future<void> _reloadIfEditorClean() async {
+    final controller = _quill;
+    if (controller == null) {
+      return;
+    }
+    if (_editorDiffersFromSaved(controller)) {
+      return;
+    }
+    await _reloadNote();
+  }
+
+  Future<void> _syncFromNote() async {
+    if (_syncingFromNote) {
+      return;
+    }
+    final session = ref.read(vaultControllerProvider).session;
+    if (session == null) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Desbloqueie o cofre primeiro.'),
+          error: true,
+        );
+      }
+      return;
+    }
+    final backup = ref.read(backupControllerProvider);
+    if (!backup.configured || !backup.connected) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Conecte o Google Drive em Configurações → Backup para sincronizar.',
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
+    setState(() => _syncingFromNote = true);
     try {
-      if (title != _lastSavedTitle || content != _lastSavedContent) {
+      // Persist the note being edited before merging the cloud so this sync
+      // uploads the current content and the editor can safely reload after.
+      await _save();
+      if (!mounted) {
+        return;
+      }
+      final ok = await ref
+          .read(backupControllerProvider.notifier)
+          .syncNow(session);
+      if (!mounted) {
+        return;
+      }
+      await _reloadIfEditorClean();
+      if (!mounted) {
+        return;
+      }
+      if (ok) {
+        final message =
+            ref.read(backupControllerProvider).message ??
+            context.tr('Sincronização concluída.');
+        showAppSnack(context, message);
+      } else {
+        final error = ref.read(backupControllerProvider).error;
+        if (error != null) {
+          showAppSnack(context, error, error: true);
+        } else if (!ref.read(backupControllerProvider).busy) {
+          showAppSnack(
+            context,
+            context.tr('Não foi possível sincronizar.'),
+            error: true,
+          );
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _syncingFromNote = false);
+      }
+    }
+  }
+
+  Future<void> _persist(String content, String title) async {
+    final previousContent = _lastSavedContent;
+    final previousTitle = _lastSavedTitle;
+    // Update the saved snapshot before awaiting the database write so the
+    // stream listener does not mistake our own save for an external sync.
+    _lastSavedContent = content;
+    _lastSavedTitle = title;
+    try {
+      if (content != previousContent || title != previousTitle) {
         await _database.updateNoteFields(
           widget.noteId,
           title: title,
           content: content,
         );
       }
-      _lastSavedContent = content;
-      _lastSavedTitle = title;
       _savedAt = DateTime.now();
+      _saveError = null;
     } catch (error) {
+      _lastSavedContent = previousContent;
+      _lastSavedTitle = previousTitle;
       _saveError = AppStrings.tr('Não foi possível salvar.');
     }
   }
@@ -718,6 +820,23 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           }
         });
       }
+      // Show content merged from the cloud when the note was not being edited.
+      // Unsaved local text is never discarded by a background sync.
+      if (value != null &&
+          _loadedNoteId == value.id &&
+          (value.content != _lastSavedContent ||
+              value.title != _lastSavedTitle)) {
+        final controller = _quill;
+        if (controller != null &&
+            !_saveInFlight &&
+            !_editorDiffersFromSaved(controller)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_disposed) {
+              _initialize(value, force: true);
+            }
+          });
+        }
+      }
       if (next.hasValue && next.value == null && _loadedNoteId != null) {
         if (widget.isPage && mounted && context.canPop()) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -769,6 +888,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     final compact = MediaQuery.sizeOf(context).width < 600;
     final keyboardVisible = widget.keyboardVisible;
     final compactKeyboard = compact && keyboardVisible;
+    final syncBusy = ref.watch(
+      backupControllerProvider.select((state) => state.busy),
+    );
 
     return Container(
       color: palette.paper,
@@ -784,6 +906,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               saveError: _saveError,
               savedAt: _savedAt,
               compact: compact,
+              syncing: _syncingFromNote || syncBusy,
+              onSync: _syncFromNote,
               onTogglePin: () => ref.read(databaseProvider).togglePinned(note),
               onSearch: _openSearch,
               onMove: (notebookId) => ref
@@ -983,6 +1107,8 @@ class _EditorHeader extends StatelessWidget {
     required this.saveError,
     required this.savedAt,
     required this.compact,
+    required this.syncing,
+    required this.onSync,
     required this.onTogglePin,
     required this.onSearch,
     required this.onMove,
@@ -1010,6 +1136,8 @@ class _EditorHeader extends StatelessWidget {
   final String? saveError;
   final DateTime? savedAt;
   final bool compact;
+  final bool syncing;
+  final VoidCallback onSync;
   final VoidCallback onTogglePin;
   final VoidCallback onSearch;
   final ValueChanged<int?> onMove;
@@ -1133,6 +1261,55 @@ class _EditorHeader extends StatelessWidget {
           color: palette.inkMuted,
         ),
       ),
+    );
+  }
+
+  Widget _syncButton(BuildContext context) {
+    final palette = context.palette;
+    if (syncing) {
+      final size = compact ? 36.0 : 40.0;
+      return SizedBox(
+        key: const ValueKey('note-sync-progress'),
+        width: size,
+        height: size,
+        child: Tooltip(
+          message: context.tr('Sincronizando…'),
+          child: const Center(
+            child: SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ),
+      );
+    }
+    final tooltip = context.tr('Sincronizar agora');
+    if (compact) {
+      return IconButton(
+        key: const ValueKey('note-sync-button'),
+        tooltip: tooltip,
+        onPressed: onSync,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: const Size(36, 36),
+          maximumSize: const Size(36, 36),
+          padding: EdgeInsets.zero,
+        ),
+        icon: Icon(
+          Icons.cloud_sync_outlined,
+          size: 20,
+          color: palette.inkMuted,
+        ),
+      );
+    }
+    return IconButton(
+      key: const ValueKey('note-sync-button'),
+      tooltip: tooltip,
+      onPressed: onSync,
+      icon: Icon(Icons.cloud_sync_outlined, size: 18, color: palette.inkMuted),
     );
   }
 
@@ -1349,6 +1526,7 @@ class _EditorHeader extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 2),
+            _syncButton(context),
             _searchButton(context),
             _pinButton(context),
             _moreButton(context),
@@ -1373,6 +1551,7 @@ class _EditorHeader extends StatelessWidget {
           const SizedBox(width: 6),
           NoteSyncBadge(note: note),
           const SizedBox(width: 4),
+          _syncButton(context),
           _searchButton(context),
           _pinButton(context),
           _moreButton(context),

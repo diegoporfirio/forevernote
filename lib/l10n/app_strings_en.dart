@@ -298,6 +298,8 @@ const Map<String, String> englishStrings = <String, String>{
   'Google Drive': 'Google Drive',
   'Backup em arquivo': 'File backup',
   'Sincronizar agora': 'Sync now',
+  'Conecte o Google Drive em Configurações → Backup para sincronizar.':
+      'Connect Google Drive in Settings → Backup to sync.',
   'Sincronizar ao abrir': 'Sync on open',
   'Manter backups': 'Keep backups',
   'Pontos de recuperação': 'Recovery points',

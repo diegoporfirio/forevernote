@@ -105,6 +105,50 @@ void main() {
     expect(notes.any((note) => note.title.contains('conflito')), isTrue);
   });
 
+  test('ignores an older remote version replayed after a newer one', () async {
+    final remote = AppDatabase(NativeDatabase.memory());
+    final local = AppDatabase(NativeDatabase.memory());
+    addTearDown(remote.close);
+    addTearDown(local.close);
+
+    final base = DateTime.utc(2026, 1, 1, 10);
+    final remoteNoteId = await remote.createNote(
+      title: 'Planejamento',
+      content: _delta('versão inicial'),
+      createdAt: base,
+      updatedAt: base,
+    );
+    await SnapshotMergeService(local)
+        .merge(await SnapshotDocument.capture(remote));
+
+    await remote.updateNoteContent(
+      remoteNoteId,
+      _delta('versão intermediária'),
+      updatedAt: base.add(const Duration(minutes: 1)),
+    );
+    final olderSnapshot = await SnapshotDocument.capture(remote);
+    await remote.updateNoteContent(
+      remoteNoteId,
+      _delta('versão com tabela'),
+      updatedAt: base.add(const Duration(minutes: 2)),
+    );
+    final newerSnapshot = await SnapshotDocument.capture(remote);
+
+    final newerResult = await SnapshotMergeService(local).merge(newerSnapshot);
+    final staleResult = await SnapshotMergeService(local).merge(olderSnapshot);
+
+    expect(newerResult.conflicts, 0);
+    expect(staleResult.conflicts, 0);
+    expect(await local.unresolvedConflictCount(), 0);
+    final note = await _noteByTitle(local, 'Planejamento');
+    expect(note.content, contains('versão com tabela'));
+    expect(note.content, isNot(contains('versão intermediária')));
+    expect(
+      (await local.allNotes()).where((row) => row.title.contains('conflito')),
+      isEmpty,
+    );
+  });
+
   test('a partial remote snapshot does not delete local notes', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());

@@ -5,6 +5,20 @@ import 'package:crypto/crypto.dart';
 import '../../data/app_database.dart';
 import '../backup/snapshot_document.dart';
 
+/// Content hash of a note as last exchanged with the cloud, together with the
+/// note metadata that produced it.
+///
+/// The revision lets the merge reject an older remote copy that arrives after
+/// a newer one (for example when deltas are replayed out of order) without
+/// relying on wall-clock timestamps, which can be skewed between devices.
+class NoteSyncBaseline {
+  const NoteSyncBaseline({required this.hash, this.updatedAt, this.revision});
+
+  final String hash;
+  final DateTime? updatedAt;
+  final int? revision;
+}
+
 /// Tracks the title/content hash of each note as last exchanged with the
 /// cloud.
 ///
@@ -16,6 +30,8 @@ class NoteSyncBaselines {
   const NoteSyncBaselines(this._db);
 
   static const String settingKey = 'noteSyncBaselines';
+  static const String updatedAtSettingKey = 'noteSyncBaselinesUpdatedAt';
+  static const String revisionSettingKey = 'noteSyncBaselinesRevision';
 
   final AppDatabase _db;
 
@@ -23,8 +39,34 @@ class NoteSyncBaselines {
     return sha256.convert(utf8.encode('$title\u0000$content')).toString();
   }
 
+  /// Returns only the content hashes keyed by note sync id.
+  ///
+  /// Kept for callers and data written by older versions that only stored
+  /// hashes. New code should prefer [loadBaselines].
   Future<Map<String, String>> load() async {
-    final raw = await _db.getSetting(settingKey);
+    final baselines = await loadBaselines();
+    return {for (final entry in baselines.entries) entry.key: entry.value.hash};
+  }
+
+  Future<Map<String, NoteSyncBaseline>> loadBaselines() async {
+    final hashes = await _loadStringMap(settingKey);
+    if (hashes.isEmpty) {
+      return <String, NoteSyncBaseline>{};
+    }
+    final timestamps = await _loadStringMap(updatedAtSettingKey);
+    final revisions = await _loadStringMap(revisionSettingKey);
+    return {
+      for (final entry in hashes.entries)
+        entry.key: NoteSyncBaseline(
+          hash: entry.value,
+          updatedAt: DateTime.tryParse(timestamps[entry.key] ?? ''),
+          revision: int.tryParse(revisions[entry.key] ?? ''),
+        ),
+    };
+  }
+
+  Future<Map<String, String>> _loadStringMap(String key) async {
+    final raw = await _db.getSetting(key);
     if (raw == null || raw.isEmpty) {
       return <String, String>{};
     }
@@ -43,8 +85,75 @@ class NoteSyncBaselines {
     return <String, String>{};
   }
 
+  /// Saves only hashes, dropping timestamp metadata. Prefer [saveBaselines].
   Future<void> save(Map<String, String> baselines) {
-    return _db.setSetting(settingKey, jsonEncode(baselines));
+    return saveBaselines({
+      for (final entry in baselines.entries)
+        entry.key: NoteSyncBaseline(hash: entry.value),
+    });
+  }
+
+  Future<void> saveBaselines(Map<String, NoteSyncBaseline> baselines) async {
+    await _db.setSetting(
+      settingKey,
+      jsonEncode({
+        for (final entry in baselines.entries) entry.key: entry.value.hash,
+      }),
+    );
+    await _db.setSetting(
+      updatedAtSettingKey,
+      jsonEncode({
+        for (final entry in baselines.entries)
+          if (entry.value.updatedAt != null)
+            entry.key: entry.value.updatedAt!.toUtc().toIso8601String(),
+      }),
+    );
+    await _db.setSetting(
+      revisionSettingKey,
+      jsonEncode({
+        for (final entry in baselines.entries)
+          if (entry.value.revision != null)
+            entry.key: '${entry.value.revision}',
+      }),
+    );
+  }
+
+  static DateTime? _laterDate(DateTime? a, DateTime? b) {
+    if (a == null) {
+      return b;
+    }
+    if (b == null) {
+      return a;
+    }
+    return a.isAfter(b) ? a : b;
+  }
+
+  /// Records [state] for [syncId], keeping the newest metadata when both refer
+  /// to the same content.
+  static void record(
+    Map<String, NoteSyncBaseline> baselines,
+    String syncId,
+    String hash,
+    DateTime? updatedAt, {
+    int? revision,
+  }) {
+    final current = baselines[syncId];
+    if (current != null && current.hash == hash) {
+      final keepCurrentRevision =
+          current.revision != null &&
+          (revision == null || current.revision! >= revision);
+      baselines[syncId] = NoteSyncBaseline(
+        hash: hash,
+        updatedAt: _laterDate(current.updatedAt, updatedAt),
+        revision: keepCurrentRevision ? current.revision : revision,
+      );
+      return;
+    }
+    baselines[syncId] = NoteSyncBaseline(
+      hash: hash,
+      updatedAt: updatedAt ?? current?.updatedAt,
+      revision: revision ?? current?.revision,
+    );
   }
 
   /// Records the content of notes contained in an uploaded snapshot/delta.
@@ -52,24 +161,44 @@ class NoteSyncBaselines {
   /// Only the notes present in [document] are updated, so a local edit made
   /// while the upload was in flight remains detected as a local change.
   Future<void> rememberDocument(SnapshotDocument document) async {
-    final baselines = await load();
-    rememberDocumentInto(baselines, document);
-    await save(baselines);
+    final baselines = await loadBaselines();
+    rememberDocumentBaselines(baselines, document);
+    await saveBaselines(baselines);
   }
 
+  static void rememberDocumentBaselines(
+    Map<String, NoteSyncBaseline> baselines,
+    SnapshotDocument document,
+  ) {
+    final noteSyncIds = _noteSyncIds(document);
+    for (final row in document.notes) {
+      final localId = row['id'];
+      if (localId is! int) {
+        continue;
+      }
+      final syncId = noteSyncIds[localId];
+      if (syncId == null) {
+        continue;
+      }
+      record(
+        baselines,
+        syncId,
+        hashNote(
+          row['title'] as String? ?? '',
+          row['content'] as String? ?? '',
+        ),
+        _date(row['updatedAt']),
+        revision: row['revision'] is int ? row['revision'] as int : null,
+      );
+    }
+  }
+
+  /// Legacy helper that updates only the hash map.
   static void rememberDocumentInto(
     Map<String, String> baselines,
     SnapshotDocument document,
   ) {
-    final noteSyncIds = <int, String>{};
-    for (final row in document.syncIds) {
-      final entity = row['entity'];
-      final localId = row['localId'];
-      final syncId = row['syncId'];
-      if (entity == 'note' && localId is int && syncId is String) {
-        noteSyncIds[localId] = syncId;
-      }
-    }
+    final noteSyncIds = _noteSyncIds(document);
     for (final row in document.notes) {
       final localId = row['id'];
       if (localId is! int) {
@@ -86,11 +215,63 @@ class NoteSyncBaselines {
     }
   }
 
+  static Map<int, String> _noteSyncIds(SnapshotDocument document) {
+    final noteSyncIds = <int, String>{};
+    for (final row in document.syncIds) {
+      final entity = row['entity'];
+      final localId = row['localId'];
+      final syncId = row['syncId'];
+      if (entity == 'note' && localId is int && syncId is String) {
+        noteSyncIds[localId] = syncId;
+      }
+    }
+    return noteSyncIds;
+  }
+
+  static DateTime? _date(Object? value) {
+    if (value is String) {
+      final parsed = DateTime.tryParse(value);
+      if (parsed != null) {
+        return parsed;
+      }
+    }
+    return null;
+  }
+
+  /// Local notes whose current content differs from the last synced baseline.
+  ///
+  /// Used as an extra safety net so an edit is uploaded even when its local
+  /// timestamp is older than `lastSyncAt` (clock skew or a sync race).
+  Future<Set<int>> locallyChangedNoteIds() async {
+    final baselines = await loadBaselines();
+    if (baselines.isEmpty) {
+      return <int>{};
+    }
+    final mappings = await _db.allSyncIds();
+    final syncIdByLocalId = <int, String>{
+      for (final row in mappings)
+        if (row.entity == 'note') row.localId: row.syncId,
+    };
+    final changed = <int>{};
+    for (final note in await _db.allNotes()) {
+      final syncId = syncIdByLocalId[note.id];
+      if (syncId == null) {
+        continue;
+      }
+      final baseline = baselines[syncId];
+      if (baseline != null &&
+          hashNote(note.title, note.content) != baseline.hash) {
+        changed.add(note.id);
+      }
+    }
+    return changed;
+  }
+
   /// Initializes missing baselines for notes that were not edited during the
   /// current sync. Notes edited after [stableBefore] are left for the uploaded
   /// delta/snapshot to record.
   Future<void> fillMissing({required DateTime stableBefore}) async {
-    final baselines = await load();
+    final baselines = await loadBaselines();
     final mappings = await _db.allSyncIds();
     final noteSyncIds = <int, String>{
       for (final row in mappings)
@@ -108,11 +289,15 @@ class NoteSyncBaselines {
       if (note.updatedAt.isAfter(stableBefore)) {
         continue;
       }
-      baselines[syncId] = hashNote(note.title, note.content);
+      baselines[syncId] = NoteSyncBaseline(
+        hash: hashNote(note.title, note.content),
+        updatedAt: note.updatedAt,
+        revision: note.revision,
+      );
       changed = true;
     }
     if (changed) {
-      await save(baselines);
+      await saveBaselines(baselines);
     }
   }
 }

@@ -793,6 +793,7 @@ class AppDatabase extends _$AppDatabase {
         content: Value(newContent),
         plainText: Value(plainTextFromDeltaJson(newContent)),
         updatedAt: Value(updatedAt ?? DateTime.now()),
+        revision: Value(current.revision + 1),
       ),
     );
   }

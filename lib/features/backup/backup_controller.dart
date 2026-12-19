@@ -263,13 +263,15 @@ class BackupController extends Notifier<BackupState> {
         remoteSequence: remoteSequence,
         localSequence: localSequence,
       );
-      final pendingDeltas = deltas
-          .where(
-            (delta) =>
-                !applied.contains(delta.name) &&
-                !delta.name.startsWith('${deviceId}_'),
-          )
-          .toList();
+      final pendingDeltas =
+          deltas
+              .where(
+                (delta) =>
+                    !applied.contains(delta.name) &&
+                    !delta.name.startsWith('${deviceId}_'),
+              )
+              .toList()
+            ..sort(_compareDeltas);
       final mergeResult = SnapshotMergeResult();
       final latestSnapshot = backups.isNotEmpty ? backups.first : null;
       final lastOwnSnapshotId = await _db.getSetting('lastOwnSnapshotId');
@@ -489,11 +491,17 @@ class BackupController extends Notifier<BackupState> {
     required DateTime? lastSyncAt,
     required Set<String> applied,
   }) async {
+    // Include notes whose content diverged from the last synced baseline even
+    // when their timestamp is older than `lastSyncAt` (clock skew or a sync
+    // race), so an edit is never silently left out of the cloud.
+    final baseline = NoteSyncBaselines(_db);
+    final diverged = await baseline.locallyChangedNoteIds();
     final deltaDocument = await SnapshotDocument.captureDelta(
       _db,
       // Small overlap so edits made in the same millisecond as the previous
       // sync are not lost. Duplicates are idempotent.
       since: lastSyncAt?.subtract(const Duration(seconds: 2)),
+      extraNoteIds: diverged,
     );
     if (deltaDocument == null) {
       return (null, null);
@@ -503,9 +511,44 @@ class BackupController extends Notifier<BackupState> {
       fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
       bytes: bytes,
     );
-    await NoteSyncBaselines(_db).rememberDocument(deltaDocument);
+    await baseline.rememberDocument(deltaDocument);
     applied.add(uploadedDelta.name);
     return (deltaDocument, uploadedDelta);
+  }
+
+  /// Applies remote deltas oldest-first. Drive lists them newest-first, and
+  /// replaying an older delta after a newer one used to roll back notes that
+  /// were edited more than once before another device synced.
+  static int _compareDeltas(DriveBackupFile a, DriveBackupFile b) {
+    final aDate = a.createdAt;
+    final bDate = b.createdAt;
+    if (aDate != null && bDate != null) {
+      final byDate = aDate.compareTo(bDate);
+      if (byDate != 0) {
+        return byDate;
+      }
+    } else if (aDate != null) {
+      return -1;
+    } else if (bDate != null) {
+      return 1;
+    }
+    final byNameTimestamp = _deltaNameTimestamp(a.name)
+        .compareTo(_deltaNameTimestamp(b.name));
+    if (byNameTimestamp != 0) {
+      return byNameTimestamp;
+    }
+    return a.name.compareTo(b.name);
+  }
+
+  static int _deltaNameTimestamp(String name) {
+    final base = name.endsWith('.fnec')
+        ? name.substring(0, name.length - '.fnec'.length)
+        : name;
+    final separator = base.lastIndexOf('_');
+    if (separator < 0 || separator + 1 >= base.length) {
+      return 0;
+    }
+    return int.tryParse(base.substring(separator + 1)) ?? 0;
   }
 
   Future<DriveBackupFile?> _uploadSnapshotIfDue({

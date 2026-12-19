@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
@@ -18,6 +19,22 @@ import 'package:forevernote/services/reminders/reminder_service.dart';
 import 'package:forevernote/services/service_providers.dart';
 import 'package:forevernote/services/sync/sync_manifest.dart';
 import 'package:http/http.dart' as http;
+
+String _delta(String text) {
+  return jsonEncode([
+    {'insert': '$text\n'},
+  ]);
+}
+
+String _tableDelta(NoteTable table) {
+  return jsonEncode([
+    {'insert': 'Planejamento\n'},
+    {
+      'insert': {tableEmbedType: table.encode()},
+    },
+    {'insert': '\n'},
+  ]);
+}
 
 class _FakeAuth implements GoogleAuthService {
   @override
@@ -948,6 +965,168 @@ void main() {
       expect(state.connected, isFalse);
       expect(state.accountEmail, isNull);
       expect(state.error, isNotNull);
+    },
+  );
+
+  test(
+    'keeps a table created on Android after syncing Mac and Android',
+    () async {
+      final android = AppDatabase(NativeDatabase.memory());
+      final mac = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(android.close);
+      addTearDown(mac.close);
+      final androidContainer = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(android),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      final macContainer = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(mac),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(androidContainer.dispose);
+      addTearDown(macContainer.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-tabela');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(androidContainer);
+      await _waitUntilReady(macContainer);
+      final androidController = androidContainer.read(
+        backupControllerProvider.notifier,
+      );
+      final macController = macContainer.read(
+        backupControllerProvider.notifier,
+      );
+
+      final noteId = await android.createNote(
+        title: 'Planejamento',
+        content: _delta('versão inicial'),
+      );
+      expect(await androidController.syncNow(session), isTrue);
+      expect(await macController.syncNow(session), isTrue);
+      expect(
+        (await mac.allNotes()).any(
+          (note) =>
+              note.title == 'Planejamento' &&
+              note.content.contains('versão inicial'),
+        ),
+        isTrue,
+      );
+
+      // Two edits/syncs on Android before Mac syncs again: the older delta
+      // must not be applied after the newer one and roll the note back.
+      await android.updateNoteContent(noteId, _delta('versão intermediária'));
+      expect(await androidController.syncNow(session), isTrue);
+      final table = NoteTable.empty(rows: 2, columns: 2)
+          .withCell(0, 0, 'Nome')
+          .withCell(0, 1, 'Valor')
+          .withCell(1, 0, 'Ana')
+          .withCell(1, 1, '42');
+      await android.updateNoteContent(noteId, _tableDelta(table));
+      expect(await androidController.syncNow(session), isTrue);
+
+      expect(await macController.syncNow(session), isTrue);
+      final macNote = (await mac.allNotes()).firstWhere(
+        (note) => note.title == 'Planejamento',
+      );
+      expect(macNote.content, contains(tableEmbedType));
+      expect(macNote.content, contains('Nome'));
+      expect(macNote.content, contains('Ana'));
+      expect(await mac.unresolvedConflictCount(), 0);
+      expect(
+        (await mac.allNotes()).where((note) => note.title.contains('conflito')),
+        isEmpty,
+      );
+
+      expect(await androidController.syncNow(session), isTrue);
+      final androidNote = await android.getNote(noteId);
+      expect(androidNote?.content, contains(tableEmbedType));
+      expect(androidNote?.content, contains('Nome'));
+      expect(androidNote?.content, contains('Ana'));
+      expect(await android.unresolvedConflictCount(), 0);
+      expect(
+        (await android.allNotes()).where(
+          (note) => note.title.contains('conflito'),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'uploads a local edit whose timestamp is older than the last sync',
+    () async {
+      final first = AppDatabase(NativeDatabase.memory());
+      final second = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(first.close);
+      addTearDown(second.close);
+      final firstContainer = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(first),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      final secondContainer = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(second),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(firstContainer.dispose);
+      addTearDown(secondContainer.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-relogio');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(firstContainer);
+      await _waitUntilReady(secondContainer);
+      final firstController = firstContainer.read(
+        backupControllerProvider.notifier,
+      );
+      final secondController = secondContainer.read(
+        backupControllerProvider.notifier,
+      );
+
+      final noteId = await first.createNote(
+        title: 'Relógio atrasado',
+        content: _delta('original'),
+      );
+      expect(await firstController.syncNow(session), isTrue);
+      expect(await secondController.syncNow(session), isTrue);
+
+      await first.updateNoteContent(
+        noteId,
+        _delta('editada com relógio atrasado'),
+        updatedAt: DateTime.now().subtract(const Duration(days: 1)),
+      );
+      expect(await firstController.syncNow(session), isTrue);
+      expect(await secondController.syncNow(session), isTrue);
+
+      final synced = (await second.allNotes()).firstWhere(
+        (note) => note.title == 'Relógio atrasado',
+      );
+      expect(synced.content, contains('editada com relógio atrasado'));
+      expect(await second.unresolvedConflictCount(), 0);
     },
   );
 }
