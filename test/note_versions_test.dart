@@ -274,4 +274,56 @@ void main() {
     expect(delta.media.single['sha256'], inlineImageHash(_tinyPng));
     expect(delta.notes, hasLength(1));
   });
+
+  test(
+    'named checkpoints survive pruning and round-trip in snapshots',
+    () async {
+      final source = AppDatabase(NativeDatabase.memory());
+      final target = AppDatabase(NativeDatabase.memory());
+      addTearDown(source.close);
+      addTearDown(target.close);
+      final id = await source.createNote(
+        title: 'Com checkpoints',
+        content: _imageDelta('marco'),
+      );
+      final checkpoint = await source.createNoteCheckpoint(
+        noteId: id,
+        label: 'Antes da revisão',
+      );
+      for (var index = 1; index <= 55; index++) {
+        await source.updateNoteContent(id, _delta('versão $index'));
+      }
+
+      final versions = await source.allNoteVersions();
+      expect(versions.where((version) => version.isCheckpoint), hasLength(1));
+      final kept = versions.firstWhere((version) => version.isCheckpoint);
+      expect(kept.id, checkpoint.id);
+      expect(kept.label, 'Antes da revisão');
+      expect(versions.where((version) => !version.isCheckpoint), hasLength(50));
+
+      final snapshot = await SnapshotDocument.capture(source);
+      final capturedCheckpoint = snapshot.noteVersions.firstWhere(
+        (row) => row['isCheckpoint'] == true,
+      );
+      expect(capturedCheckpoint['label'], 'Antes da revisão');
+      await snapshot.restoreInto(target);
+      final restored = (await target.allNoteVersions())
+          .where((version) => version.isCheckpoint)
+          .toList();
+      expect(restored, hasLength(1));
+      expect(restored.single.label, 'Antes da revisão');
+      await target.restoreNoteVersion(restored.single);
+      final restoredNote = await target.getNote(id);
+      expect(restoredNote?.content, contains(_tinyPng));
+      expect(restoredNote?.content, contains('marco'));
+
+      await target.deleteNoteVersions([restored.single.id]);
+      expect(
+        (await target.allNoteVersions()).where(
+          (version) => version.isCheckpoint,
+        ),
+        isEmpty,
+      );
+    },
+  );
 }

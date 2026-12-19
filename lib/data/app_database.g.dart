@@ -3144,6 +3144,30 @@ class $NoteVersionsTable extends NoteVersions
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isCheckpointMeta = const VerificationMeta(
+    'isCheckpoint',
+  );
+  @override
+  late final GeneratedColumn<bool> isCheckpoint = GeneratedColumn<bool>(
+    'is_checkpoint',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_checkpoint" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3163,6 +3187,8 @@ class $NoteVersionsTable extends NoteVersions
     title,
     content,
     plainText,
+    label,
+    isCheckpoint,
     createdAt,
   ];
   @override
@@ -3212,6 +3238,21 @@ class $NoteVersionsTable extends NoteVersions
     } else if (isInserting) {
       context.missing(_plainTextMeta);
     }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    }
+    if (data.containsKey('is_checkpoint')) {
+      context.handle(
+        _isCheckpointMeta,
+        isCheckpoint.isAcceptableOrUnknown(
+          data['is_checkpoint']!,
+          _isCheckpointMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3247,6 +3288,14 @@ class $NoteVersionsTable extends NoteVersions
         DriftSqlType.string,
         data['${effectivePrefix}plain_text'],
       )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      ),
+      isCheckpoint: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_checkpoint'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -3266,6 +3315,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
   final String title;
   final String content;
   final String plainText;
+  final String? label;
+  final bool isCheckpoint;
   final DateTime createdAt;
   const NoteVersion({
     required this.id,
@@ -3273,6 +3324,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     required this.title,
     required this.content,
     required this.plainText,
+    this.label,
+    required this.isCheckpoint,
     required this.createdAt,
   });
   @override
@@ -3283,6 +3336,10 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     map['title'] = Variable<String>(title);
     map['content'] = Variable<String>(content);
     map['plain_text'] = Variable<String>(plainText);
+    if (!nullToAbsent || label != null) {
+      map['label'] = Variable<String>(label);
+    }
+    map['is_checkpoint'] = Variable<bool>(isCheckpoint);
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -3294,6 +3351,10 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: Value(title),
       content: Value(content),
       plainText: Value(plainText),
+      label: label == null && nullToAbsent
+          ? const Value.absent()
+          : Value(label),
+      isCheckpoint: Value(isCheckpoint),
       createdAt: Value(createdAt),
     );
   }
@@ -3309,6 +3370,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: serializer.fromJson<String>(json['title']),
       content: serializer.fromJson<String>(json['content']),
       plainText: serializer.fromJson<String>(json['plainText']),
+      label: serializer.fromJson<String?>(json['label']),
+      isCheckpoint: serializer.fromJson<bool>(json['isCheckpoint']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -3321,6 +3384,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       'title': serializer.toJson<String>(title),
       'content': serializer.toJson<String>(content),
       'plainText': serializer.toJson<String>(plainText),
+      'label': serializer.toJson<String?>(label),
+      'isCheckpoint': serializer.toJson<bool>(isCheckpoint),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -3331,6 +3396,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     String? title,
     String? content,
     String? plainText,
+    Value<String?> label = const Value.absent(),
+    bool? isCheckpoint,
     DateTime? createdAt,
   }) => NoteVersion(
     id: id ?? this.id,
@@ -3338,6 +3405,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     title: title ?? this.title,
     content: content ?? this.content,
     plainText: plainText ?? this.plainText,
+    label: label.present ? label.value : this.label,
+    isCheckpoint: isCheckpoint ?? this.isCheckpoint,
     createdAt: createdAt ?? this.createdAt,
   );
   NoteVersion copyWithCompanion(NoteVersionsCompanion data) {
@@ -3347,6 +3416,10 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: data.title.present ? data.title.value : this.title,
       content: data.content.present ? data.content.value : this.content,
       plainText: data.plainText.present ? data.plainText.value : this.plainText,
+      label: data.label.present ? data.label.value : this.label,
+      isCheckpoint: data.isCheckpoint.present
+          ? data.isCheckpoint.value
+          : this.isCheckpoint,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -3359,14 +3432,24 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
+          ..write('label: $label, ')
+          ..write('isCheckpoint: $isCheckpoint, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, noteId, title, content, plainText, createdAt);
+  int get hashCode => Object.hash(
+    id,
+    noteId,
+    title,
+    content,
+    plainText,
+    label,
+    isCheckpoint,
+    createdAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3376,6 +3459,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
           other.title == this.title &&
           other.content == this.content &&
           other.plainText == this.plainText &&
+          other.label == this.label &&
+          other.isCheckpoint == this.isCheckpoint &&
           other.createdAt == this.createdAt);
 }
 
@@ -3385,6 +3470,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
   final Value<String> title;
   final Value<String> content;
   final Value<String> plainText;
+  final Value<String?> label;
+  final Value<bool> isCheckpoint;
   final Value<DateTime> createdAt;
   const NoteVersionsCompanion({
     this.id = const Value.absent(),
@@ -3392,6 +3479,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     this.title = const Value.absent(),
     this.content = const Value.absent(),
     this.plainText = const Value.absent(),
+    this.label = const Value.absent(),
+    this.isCheckpoint = const Value.absent(),
     this.createdAt = const Value.absent(),
   });
   NoteVersionsCompanion.insert({
@@ -3400,6 +3489,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     required String title,
     required String content,
     required String plainText,
+    this.label = const Value.absent(),
+    this.isCheckpoint = const Value.absent(),
     this.createdAt = const Value.absent(),
   }) : noteId = Value(noteId),
        title = Value(title),
@@ -3411,6 +3502,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     Expression<String>? title,
     Expression<String>? content,
     Expression<String>? plainText,
+    Expression<String>? label,
+    Expression<bool>? isCheckpoint,
     Expression<DateTime>? createdAt,
   }) {
     return RawValuesInsertable({
@@ -3419,6 +3512,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
       if (title != null) 'title': title,
       if (content != null) 'content': content,
       if (plainText != null) 'plain_text': plainText,
+      if (label != null) 'label': label,
+      if (isCheckpoint != null) 'is_checkpoint': isCheckpoint,
       if (createdAt != null) 'created_at': createdAt,
     });
   }
@@ -3429,6 +3524,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     Value<String>? title,
     Value<String>? content,
     Value<String>? plainText,
+    Value<String?>? label,
+    Value<bool>? isCheckpoint,
     Value<DateTime>? createdAt,
   }) {
     return NoteVersionsCompanion(
@@ -3437,6 +3534,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
       title: title ?? this.title,
       content: content ?? this.content,
       plainText: plainText ?? this.plainText,
+      label: label ?? this.label,
+      isCheckpoint: isCheckpoint ?? this.isCheckpoint,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -3459,6 +3558,12 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     if (plainText.present) {
       map['plain_text'] = Variable<String>(plainText.value);
     }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (isCheckpoint.present) {
+      map['is_checkpoint'] = Variable<bool>(isCheckpoint.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3473,6 +3578,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
+          ..write('label: $label, ')
+          ..write('isCheckpoint: $isCheckpoint, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -9238,6 +9345,8 @@ typedef $$NoteVersionsTableCreateCompanionBuilder =
       required String title,
       required String content,
       required String plainText,
+      Value<String?> label,
+      Value<bool> isCheckpoint,
       Value<DateTime> createdAt,
     });
 typedef $$NoteVersionsTableUpdateCompanionBuilder =
@@ -9247,6 +9356,8 @@ typedef $$NoteVersionsTableUpdateCompanionBuilder =
       Value<String> title,
       Value<String> content,
       Value<String> plainText,
+      Value<String?> label,
+      Value<bool> isCheckpoint,
       Value<DateTime> createdAt,
     });
 
@@ -9298,6 +9409,16 @@ class $$NoteVersionsTableFilterComposer
 
   ColumnFilters<String> get plainText => $composableBuilder(
     column: $table.plainText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isCheckpoint => $composableBuilder(
+    column: $table.isCheckpoint,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9359,6 +9480,16 @@ class $$NoteVersionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isCheckpoint => $composableBuilder(
+    column: $table.isCheckpoint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -9408,6 +9539,14 @@ class $$NoteVersionsTableAnnotationComposer
 
   GeneratedColumn<String> get plainText =>
       $composableBuilder(column: $table.plainText, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<bool> get isCheckpoint => $composableBuilder(
+    column: $table.isCheckpoint,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -9469,6 +9608,8 @@ class $$NoteVersionsTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String> content = const Value.absent(),
                 Value<String> plainText = const Value.absent(),
+                Value<String?> label = const Value.absent(),
+                Value<bool> isCheckpoint = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
               }) => NoteVersionsCompanion(
                 id: id,
@@ -9476,6 +9617,8 @@ class $$NoteVersionsTableTableManager
                 title: title,
                 content: content,
                 plainText: plainText,
+                label: label,
+                isCheckpoint: isCheckpoint,
                 createdAt: createdAt,
               ),
           createCompanionCallback:
@@ -9485,6 +9628,8 @@ class $$NoteVersionsTableTableManager
                 required String title,
                 required String content,
                 required String plainText,
+                Value<String?> label = const Value.absent(),
+                Value<bool> isCheckpoint = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
               }) => NoteVersionsCompanion.insert(
                 id: id,
@@ -9492,6 +9637,8 @@ class $$NoteVersionsTableTableManager
                 title: title,
                 content: content,
                 plainText: plainText,
+                label: label,
+                isCheckpoint: isCheckpoint,
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0

@@ -118,6 +118,8 @@ class NoteVersions extends Table {
   TextColumn get title => text()();
   TextColumn get content => text()();
   TextColumn get plainText => text()();
+  TextColumn get label => text().nullable()();
+  BoolColumn get isCheckpoint => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 

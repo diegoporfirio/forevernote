@@ -525,7 +525,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Restaurar esta versão?': 'Restore this version?',
   'A versão atual será guardada no histórico antes de ser substituída.':
       'The current version will be saved to history before being replaced.',
-
   'Selecione uma nota': 'Select a note',
 
   'Escolha uma nota ao lado ou crie uma nova para começar a escrever.':
@@ -1354,6 +1353,14 @@ const Map<String, String> englishStrings = <String, String>{
       'Once a day while the app is open.',
   'Backup salvo em {path}': 'Backup saved at {path}',
 
+  'Salvar checkpoint': 'Save checkpoint',
+  'Nome do checkpoint': 'Checkpoint name',
+  'Checkpoint salvo.': 'Checkpoint saved.',
+  'Checkpoint excluído.': 'Checkpoint deleted.',
+  'Checkpoint: {label}': 'Checkpoint: {label}',
+  'Excluir checkpoint': 'Delete checkpoint',
+  'Versão selecionada': 'Selected version',
+  'Sem diferenças no conteúdo.': 'No content differences.',
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',

@@ -327,6 +327,8 @@ class SnapshotDocument {
                 'title': row.title,
                 'content': versionContents[row.id]!,
                 'plainText': row.plainText,
+                'label': row.label,
+                'isCheckpoint': row.isCheckpoint,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
               },
             )
@@ -738,6 +740,8 @@ class SnapshotDocument {
                 plainText:
                     row['plainText'] as String? ??
                     plainTextFromDeltaJson(storedContent),
+                label: Value(row['label'] as String?),
+                isCheckpoint: Value(row['isCheckpoint'] as bool? ?? false),
                 createdAt: Value(_date(row['createdAt'])),
               ),
             );

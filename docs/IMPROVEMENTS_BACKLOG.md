@@ -36,10 +36,10 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P1 | 15 | 15 | 0 |
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
-| Structural improvements | 5 | 0 | 5 |
-| New features | 10 | 0 | 10 |
+| Structural improvements | 5 | 3 | 2 |
+| New features | 10 | 1 | 9 |
 
-Last updated: 2026-12-19 (all P1, P2 and P3 items complete; 418 tests passing; real Chromium OCR check passed; structural/new-feature items remain tracked separately).
+Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
 ---
 
@@ -393,17 +393,17 @@ Last updated: 2026-12-19 (all P1, P2 and P3 items complete; 418 tests passing; r
 
 ## Structural recommendations
 
-- [ ] **S-1 — Single operations coordinator**
+- [x] **S-1 — Single operations coordinator**
   - Mutex/state for sync, restore and delete-all; change generation instead of
     time-based suppression; real cancellation of obsolete operations.
-- [ ] **S-2 — Authenticated, explicit formats**
+- [x] **S-2 — Authenticated, explicit formats**
   - `documentKind`, `vaultId`, artifact ID/hash and sequence; versioning with
     backward compatibility for old backups; restore in staging with atomic
     swap.
 - [ ] **S-3 — Separate metadata from blobs**
   - Attachment lists without bytes; hash-addressed on-demand media;
     streaming snapshots/deltas without multiple Base64 copies in memory.
-- [ ] **S-4 — History as checkpoints**
+- [x] **S-4 — History as checkpoints**
   - Avoid ~50 near-identical consecutive autosave copies; named checkpoints,
     diff before restore, media deduplication.
 - [ ] **S-5 — Raise test level**
@@ -430,7 +430,7 @@ Last updated: 2026-12-19 (all P1, P2 and P3 items complete; 418 tests passing; r
 - [ ] **F-5 — Saved searches and structural filters**
   - No notebook, no tag, has attachments, overdue reminder, updated in N days,
     configurable sort.
-- [ ] **F-6 — History checkpoints and diff**
+- [x] **F-6 — History checkpoints and diff**
   - Named milestones and comparison before restore, reusing conflict UI.
 - [ ] **F-7 — Quick Switcher and internal links**
   - Ctrl/Cmd+K, `[[Note]]` links and locally computed backlinks.
@@ -524,3 +524,5 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P3-04 | Extracted `NoteEditingController` (ChangeNotifier) for debounce, serialized saves, dirty tracking, failure stop/retry, encryption-secret batch persistence and conflict-save flush; widget delegates save state and safe disposal. | New `note_editing_controller_test` debounce/serialization/failure retry/conflict flush/dispose; existing editor/conflict/privacy tests; formatter/analyzer | Stage 3 partial commit |
 | 2026-12-19 | P1-15b | Self-hosted patched Tesseract.js loader/worker and SIMD core under `web/tesseract/` (SRI-pinned loader, Trusted Types-safe worker/core policies, no CDN in CSP), default web OCR uses LSTM assets, and the headless Chromium check runs real OCR under CSP + Trusted Types. | `web_security_test` policy/self-hosted/SRI/hash; `ocr_web_helper_test`; `node tool/check_web_trusted_types.mjs build/web` real OCR (`HELLO OCR 123`, no problems) | Stage 3 partial commit |
 | 2026-12-19 | P1-11c | Added content-addressed `media_blobs` table (DB v12) and `fnmedia:<hash>` image references; history versions, snapshots, deltas and recovery-point payloads store each image once, notes hydrate on restore/merge, version restore hydrates, and v11 inline versions migrate automatically. | `note_versions_test` shared-media history/snapshot/delta/restore/legacy; `database_migration_test` v11->v12; `snapshot_merge_test` media merge; full suite 418 passing; real browser OCR check unaffected | Stage 3 partial commit |
+| 2026-12-19 | S-1 / S-2 | Confirmed coordinator mutex/cancellation/change-generation (P0-1, P2-01) and authenticated document kinds, manifest hashes, staging restore and atomic adoption (P1-02/P1-03/P1-04) already covered by their dedicated suites; marked structural items done. | Existing `delete_all_sync_race_test`, `auto_sync_scope_test`, `snapshot_file_test`, `backup_controller_test` | Stage 4 partial commit |
+| 2026-12-19 | S-4 / F-6 | Added named history checkpoints (`label`/`isCheckpoint`, DB v13 migration, pruning preserves checkpoints), text diff engine, history dialog checkpoint save/delete and side-by-side diff before restoring, snapshot/restore of checkpoint metadata. | `text_diff_test`; `note_versions_test` checkpoint prune/snapshot/restore; `note_history_dialog_test` UI diff/checkpoint; `database_migration_test`; formatter/analyzer | Stage 4 partial commit |

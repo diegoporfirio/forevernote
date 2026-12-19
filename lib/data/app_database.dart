@@ -74,7 +74,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -945,17 +945,24 @@ class AppDatabase extends _$AppDatabase {
           ..where((row) => row.noteId.equals(noteId))
           ..orderBy([
             (row) => OrderingTerm(
+              expression: row.isCheckpoint,
+              mode: OrderingMode.desc,
+            ),
+            (row) => OrderingTerm(
               expression: row.createdAt,
               mode: OrderingMode.desc,
             ),
             (row) => OrderingTerm(expression: row.id, mode: OrderingMode.desc),
-          ])
-          ..limit(50))
+          ]))
         .watch();
   }
 
   Future<List<NoteVersion>> allNoteVersions() {
     return (select(noteVersions)..orderBy([
+          (row) => OrderingTerm(
+            expression: row.isCheckpoint,
+            mode: OrderingMode.desc,
+          ),
           (row) =>
               OrderingTerm(expression: row.createdAt, mode: OrderingMode.desc),
           (row) => OrderingTerm(expression: row.id, mode: OrderingMode.desc),
@@ -1015,13 +1022,47 @@ class AppDatabase extends _$AppDatabase {
                     OrderingTerm(expression: row.id, mode: OrderingMode.desc),
               ]))
             .get();
-    if (versions.length > 50) {
-      for (final old in versions.skip(50)) {
+    var regularKept = 0;
+    for (final old in versions) {
+      if (old.isCheckpoint) {
+        continue;
+      }
+      regularKept++;
+      if (regularKept > 50) {
         await (delete(
           noteVersions,
         )..where((row) => row.id.equals(old.id))).go();
       }
     }
+  }
+
+  /// Creates a named checkpoint for the note's current content.
+  Future<NoteVersion> createNoteCheckpoint({
+    required int noteId,
+    required String label,
+  }) async {
+    final note = await getNote(noteId);
+    if (note == null) {
+      throw StateError('Nota não encontrada.');
+    }
+    final trimmed = label.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError.value(label, 'label', 'must not be empty');
+    }
+    final storedContent = await dehydrateContentMedia(note.content);
+    final id = await into(noteVersions).insert(
+      NoteVersionsCompanion.insert(
+        noteId: noteId,
+        title: note.title,
+        content: storedContent,
+        plainText: note.plainText,
+        label: Value(trimmed),
+        isCheckpoint: const Value(true),
+      ),
+    );
+    return (select(
+      noteVersions,
+    )..where((row) => row.id.equals(id))).getSingle();
   }
 
   Future<void> restoreNoteVersion(NoteVersion version) async {
