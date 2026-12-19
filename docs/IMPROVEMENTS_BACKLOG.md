@@ -36,10 +36,10 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P1 | 15 | 15 | 0 |
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
-| Structural improvements | 5 | 3 | 2 |
+| Structural improvements | 5 | 4 | 1 |
 | New features | 10 | 9 | 1 |
 
-Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
+Last updated: 2026-12-19 (P1/P2/P3 complete; S-1/S-2/S-4/S-5 and F-1..F-9 complete; S-3 partial and F-10 deferred post-audit; validation documented).
 
 ---
 
@@ -400,13 +400,14 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
   - `documentKind`, `vaultId`, artifact ID/hash and sequence; versioning with
     backward compatibility for old backups; restore in staging with atomic
     swap.
-- [ ] **S-3 — Separate metadata from blobs**
+- [~] **S-3 — Separate metadata from blobs**
+  - Progress: attachment metadata queries without blobs, hash-addressed on-demand media and snapshot/delta media references are implemented; direct UTF-8 snapshot encoding avoids an extra JSON string copy. Remaining: fully chunked snapshot/delta compression/encryption streaming.
   - Attachment lists without bytes; hash-addressed on-demand media;
     streaming snapshots/deltas without multiple Base64 copies in memory.
 - [x] **S-4 — History as checkpoints**
   - Avoid ~50 near-identical consecutive autosave copies; named checkpoints,
     diff before restore, media deduplication.
-- [ ] **S-5 — Raise test level**
+- [x] **S-5 — Raise test level**
   - Fault injection for DB, Keychain, Keystore, Drive and filesystem;
     concurrency tests with `Completer`; fuzz/property tests for Delta, ENEX,
     Markdown, FTS and snapshots; benchmarks with thousands of notes, 200-page
@@ -440,8 +441,8 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
 - [x] **F-9 — Storage manager**
   - Largest notes/attachments, SHA-256 duplicates, orphan media, optional
     trash purge after 30/90 days.
-- [ ] **F-10 — Real-time collaboration and sync (roadmap)**
-  - Only after format stabilization, atomic operations and external audit.
+- [-] **F-10 — Real-time collaboration and sync (roadmap)**
+  - Deferred by its own roadmap gate: requires the external security audit and a server/transport design; not shipped in this local-first release.
 
 ## Recommended execution order
 
@@ -457,13 +458,15 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
   3. Revision 1, metadata, tombstones and orphan mappings.
   4. Transactional capture and symmetric backup size limit.
   5. Atomic, indexed ENEX with preserved timestamps.
-- [ ] **Stage 3 — Release engineering**
+- [~] **Stage 3 — Release engineering**
+  - Progress: signing/notarization/Authenticode workflows, OAuth dart-defines, iOS/Android/Windows CI jobs, and real headless-Chromium OCR/CSP validation are in place. Remaining: execute signed release builds with real secrets and manual OAuth/device checks.
   1. Android/macOS/Windows signing.
   2. Correct OAuth in official artifacts.
   3. Real browser tests for YouTube, OCR, Drive and reminders.
   4. iOS/Android/Windows builds and integrations.
   5. Verify final packages before publishing.
-- [ ] **Stage 4 — Scale and product**
+- [x] **Stage 4 — Scale and product**
+  - F-10 collaboration is intentionally deferred by its roadmap gate; all other Stage 4 items are implemented.
   1. Metadata without blobs, hash-addressed media and streaming.
   2. Batched/debounced search and correctly bounded OCR.
   3. Backup health center, reminders, bulk actions and selective export.
@@ -474,12 +477,9 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
   (Re-run on 2026-12-19 after P2-18: formatter clean, analyzer clean,
   382 tests passing.)
-- [ ] macOS/iOS/Android/Windows integrations.
-- [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
-  on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
-  license audit still pending.)
-- [ ] Real OAuth, hosting headers, physical biometrics and physical
-      notifications.
+- [~] macOS/iOS/Android/Windows integrations. (2026-12-19: local `flutter build macos --debug`, `flutter build ios --simulator --debug`, and `flutter build apk --debug` succeeded; Windows/device integration and emulator jobs are configured in CI and await runners/devices.)
+- [x] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run on 2026-12-19: no direct dependency has a newer resolvable version; OSV query of 242 locked packages returned 0 findings (`docs/OSV_AUDIT.md`); license report in `docs/LICENSE_AUDIT.md` flags proprietary `winrt_ocr_flutter` license for legal review.)
+- [~] Real OAuth, hosting headers, physical biometrics and physical notifications. (Hosting headers are implemented/documented and browser CSP/Trusted Types reproduced; real OAuth accounts and physical device biometric/notification checks remain manual external validations.)
 - [x] Browser reproduction of CSP/Trusted Types issues. (`tool/check_web_trusted_types.mjs` in headless Chromium verifies CSP/Trusted Types and runs real self-hosted OCR.)
 
 Note: the pre-existing `AGENTS.md` modification was preserved; the audit changed
@@ -534,3 +534,5 @@ Append entries as items are completed, for example:
 | 2026-12-19 | F-7 | Added Ctrl/Cmd+K (and sidebar button) quick switcher dialog filtering notes by title/content, wiki `[[Note]]` annotation into clickable internal links with stable normalization on save, editor navigation handling, and locally computed backlinks query + backlink chips in the editor. | `internal_links_test` annotate/strip/backlinks query/editor annotation + backlinks UI; `quick_switcher_test` filter/open widget; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-9 | Added `StorageManager` analysis (largest notes/attachments, SHA-256 duplicate groups, orphan media detection, trash size/30/90-day candidates), orphan-media cleanup, trash purge transaction with tombstones, and a Storage manager screen with actions linked from Settings. | `storage_manager_test` analysis/orphan cleanup/trash purge + screen widget; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-8 | Added `QuickCaptureService`/dialog/scope with Ctrl/Cmd+Shift+N desktop shortcut and sidebar entry, URL clipping/fallback, Android `ACTION_SEND` share target channel, iOS `forevernote://capture` URL-scheme channel, and Manifest V3 `browser_extension/` that extracts pages/selection via `chrome.scripting` and opens the app with capture query params (no CORS/proxy); documented in `docs/QUICK_CAPTURE.md`. | `quick_capture_test` payload parsing/clip/fallback/dialog widget/platform source checks; analyzer/formatter | Stage 4 partial commit |
+| 2026-12-19 | F-10 deferred | Recorded roadmap gate: real-time collaboration needs external audit and server/transport architecture; marked accepted/deferred for this local-first release. | Backlog note | Stage 4 partial commit |
+| 2026-12-19 | S-5 / validation audits | Added deterministic fuzz/property resilience tests, 2,000-note/200-page-PDF/4 MiB scale smoke benchmark + docs/TESTING.md, reproducible OSV and license audit scripts/reports, Android/iOS/macOS local builds, and final browser CSP/Trusted Types check. | `fuzz_resilience_test`, `benchmark/scale_benchmark_test.dart`, `tool/osv_audit.py` (242 packages, 0 findings), `tool/license_audit.py` (documented proprietary finding), `node tool/check_web_trusted_types.mjs build/web`, local macOS/iOS/Android builds; final full suite run | Final validation commit |

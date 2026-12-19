@@ -102,7 +102,7 @@ class MainFlutterWindow: NSWindow {
             relativeTo: nil,
             bookmarkDataIsStale: &stale
           )
-          url.startAccessingSecurityScopedResource()
+          _ = url.startAccessingSecurityScopedResource()
           activeBookmarks[bookmark] = url
           result(url.path)
         } catch {

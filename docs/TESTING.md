@@ -1,0 +1,35 @@
+# Testing and benchmarks
+
+Run the complete validation suite before finishing a change:
+
+```bash
+fvm dart format --set-exit-if-changed lib test integration_test
+fvm flutter analyze --no-pub
+fvm flutter test --no-pub
+fvm flutter pub outdated
+```
+
+Additional validation layers added for the audit backlog:
+
+- **Fault injection and concurrency:** database triggers/read failures
+  (`database_crud_test`, `note_editor_save_test`, `note_editing_controller_test`),
+  secure storage read/write failures (`database_key_store_test`,
+  `vault_storage_test`), Drive failures (`backup_controller_test`), filesystem
+  atomicity/bookmarks (`file_backup_service_test`), paused-sync race
+  (`delete_all_sync_race_test`, `auto_sync_scope_test`).
+- **Fuzz/property tests:** `test/fuzz_resilience_test.dart` feeds deterministic
+  malformed inputs to Delta helpers, Markdown/HTML conversion, FTS query
+  building, ENEX import, snapshots, tables and internal links.
+- **Scale smoke benchmark:** `fvm flutter test benchmark/scale_benchmark_test.dart`
+  builds 2,000 notes, captures a snapshot, reads a 4 MiB attachment through
+  metadata/full APIs, and parses a generated 200-page PDF.
+- **Real browser check:** after `fvm flutter build web --release`, run
+  `node tool/check_web_trusted_types.mjs build/web`. It loads the app in
+  headless Chromium under CSP + Trusted Types and performs real self-hosted OCR
+  of a canvas image.
+- **Native platform checks:** run integration tests on macOS, Android emulator,
+  Windows CI and iOS simulator jobs as configured in `.github/workflows/ci.yml`.
+
+- **Dependency audits:** `python3 tool/osv_audit.py` queries OSV for every hosted
+  package in `pubspec.lock`; `python3 tool/license_audit.py` reads cached license
+  files and generates the license table found in `docs/LICENSE_AUDIT.md`.

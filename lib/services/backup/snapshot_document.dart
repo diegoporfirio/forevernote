@@ -851,7 +851,8 @@ class SnapshotDocument {
 
 /// Snapshot compression before encryption.
 Uint8List encodeSnapshotJson(SnapshotDocument document) {
-  return Uint8List.fromList(utf8.encode(jsonEncode(document.toJson())));
+  // Encode directly to UTF-8 bytes instead of building a full JSON string first.
+  return Uint8List.fromList(JsonUtf8Encoder().convert(document.toJson()));
 }
 
 SnapshotDocument decodeSnapshotJson(List<int> clearBytes) {
