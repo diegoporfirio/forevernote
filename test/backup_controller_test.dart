@@ -1985,4 +1985,119 @@ void main() {
       expect(drive.snapshots['snap.fnec'], same(oldBytes));
     },
   );
+
+  test(
+    'tracks backup health across success, failure, and space refresh',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-saude');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+
+      expect(await controller.createBackup(session), isTrue);
+      var state = container.read(backupControllerProvider);
+      expect(state.lastAttemptAt, isNotNull);
+      expect(state.lastSuccessAt, isNotNull);
+      expect(state.lastHealthError, isNull);
+      expect(state.lastHealthOperation, 'backup');
+      expect(await database.getSetting('backupHealthLastOperation'), 'backup');
+
+      await controller.refresh();
+      state = container.read(backupControllerProvider);
+      expect(state.spaceSnapshotBytes, greaterThan(0));
+
+      drive.listSnapshotsError = const DriveException('Drive indisponível');
+      await controller.refresh();
+      state = container.read(backupControllerProvider);
+      expect(state.lastHealthError, contains('Drive indisponível'));
+      expect(state.lastSuccessAt, isNotNull);
+      expect(
+        await database.getSetting('backupHealthLastError'),
+        contains('Drive indisponível'),
+      );
+    },
+  );
+
+  test(
+    'testLatestRestore validates a backup without touching the real vault',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(
+        password: 'senha-teste-restore',
+      );
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+
+      final empty = await controller.testLatestRestore(session);
+      expect(empty.success, isFalse);
+      expect(empty.message, contains('Drive'));
+
+      await remote.createNote(
+        title: 'Nota do backup',
+        content: '[{"insert":"backup\\n"}]',
+      );
+      drive.snapshots['backup.fnec'] = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.snapshotDates['backup.fnec'] = DateTime.now();
+      await database.createNote(
+        title: 'Nota local atual',
+        content: '[{"insert":"local\\n"}]',
+      );
+      final before = (await database.allNotes())
+          .map((note) => note.title)
+          .toList();
+
+      final result = await controller.testLatestRestore(session);
+      expect(result.success, isTrue);
+      expect(result.noteCount, greaterThan(0));
+      expect(result.message, isNotEmpty);
+      expect(result.duration, isNotNull);
+      final after = (await database.allNotes())
+          .map((note) => note.title)
+          .toList();
+      expect(after, before);
+      expect(drive.snapshots.keys, ['backup.fnec']);
+    },
+  );
 }

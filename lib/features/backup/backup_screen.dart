@@ -31,6 +31,8 @@ class BackupScreen extends ConsumerStatefulWidget {
 class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _restoring = false;
   bool _exporting = false;
+  bool _testingRestore = false;
+  BackupRestoreTestResult? _restoreTestResult;
 
   VaultSession? _session() {
     final session = ref.read(vaultControllerProvider).session;
@@ -99,6 +101,34 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         setState(() => _exporting = false);
       }
     }
+  }
+
+  Future<void> _testRestore() async {
+    final session = _session();
+    if (session == null || _testingRestore) {
+      return;
+    }
+    setState(() {
+      _testingRestore = true;
+      _restoreTestResult = null;
+    });
+    try {
+      final result = await ref
+          .read(backupControllerProvider.notifier)
+          .testLatestRestore(session);
+      if (mounted) {
+        setState(() => _restoreTestResult = result);
+        showAppSnack(context, result.message, error: !result.success);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _testingRestore = false);
+      }
+    }
+  }
+
+  Future<void> _refreshBackupHealth() async {
+    await ref.read(backupControllerProvider.notifier).refresh();
   }
 
   Future<void> _chooseBackupFolder() async {
@@ -445,6 +475,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   lastBackupAt: state.lastBackupAt,
                   lastSyncAt: state.lastSyncAt,
                 ),
+                if (state.configured) ...[
+                  const SizedBox(height: 16),
+                  _BackupHealthCard(
+                    state: state,
+                    testing: _testingRestore,
+                    testResult: _restoreTestResult,
+                    onTestRestore: state.connected && session != null
+                        ? _testRestore
+                        : null,
+                    onRefresh: state.busy ? null : _refreshBackupHealth,
+                  ),
+                ],
                 if (state.busy || _restoring || _exporting) ...[
                   const SizedBox(height: 14),
                   const LinearProgressIndicator(minHeight: 2),
@@ -858,6 +900,191 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _BackupHealthCard extends StatelessWidget {
+  const _BackupHealthCard({
+    required this.state,
+    required this.testing,
+    required this.testResult,
+    required this.onTestRestore,
+    required this.onRefresh,
+  });
+
+  final BackupState state;
+  final bool testing;
+  final BackupRestoreTestResult? testResult;
+  final VoidCallback? onTestRestore;
+  final VoidCallback? onRefresh;
+
+  String _operationLabel(BuildContext context, String? operation) {
+    return switch (operation) {
+      'sync' => context.tr('Sincronização'),
+      'backup' => context.tr('Backup'),
+      'restore' => context.tr('Restauração'),
+      'deleteAll' => context.tr('Exclusão total'),
+      _ => context.tr('Nenhuma operação ainda'),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasError = state.lastHealthError != null;
+    final totalBytes = state.spaceSnapshotBytes + state.spaceDeltaBytes;
+    return _SectionCard(
+      title: context.tr('Saúde do backup'),
+      subtitle: context.tr(
+        'Última tentativa, último sucesso, espaço usado e teste de restauração seguro.',
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              _HealthFact(
+                icon: Icons.schedule_outlined,
+                label: context.tr('Última tentativa'),
+                value: state.lastAttemptAt == null
+                    ? context.tr('Nenhuma operação ainda')
+                    : '${_operationLabel(context, state.lastHealthOperation)} • '
+                          '${formatFullDate(state.lastAttemptAt!)}',
+              ),
+              _HealthFact(
+                icon: Icons.check_circle_outline,
+                label: context.tr('Último sucesso'),
+                value: state.lastSuccessAt == null
+                    ? context.tr('Nenhuma operação ainda')
+                    : formatFullDate(state.lastSuccessAt!),
+              ),
+              _HealthFact(
+                icon: Icons.cloud_outlined,
+                label: context.tr('Espaço usado no Drive'),
+                value:
+                    '${formatBytes(totalBytes)} '
+                    '(${formatBytes(state.spaceSnapshotBytes)} ${context.tr('em backups')}, '
+                    '${formatBytes(state.spaceDeltaBytes)} ${context.tr('em deltas')})',
+              ),
+            ],
+          ),
+          if (hasError) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: const ValueKey('backup-health-error'),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.errorContainer
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: 17,
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.lastHealthError!,
+                      style: context.texts.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (testResult != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              testResult!.message,
+              key: const ValueKey('backup-restore-test-result'),
+              style: context.texts.bodySmall?.copyWith(
+                color: testResult!.success
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh, size: 17),
+                label: Text(context.tr('Atualizar espaço usado')),
+              ),
+              FilledButton.icon(
+                key: const ValueKey('backup-test-restore'),
+                onPressed: testing ? null : onTestRestore,
+                icon: testing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.verified_outlined, size: 18),
+                label: Text(
+                  testing
+                      ? context.tr('Testando restauração…')
+                      : context.tr('Testar restauração'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HealthFact extends StatelessWidget {
+  const _HealthFact({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 360),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: palette.inkMuted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: context.texts.labelSmall?.copyWith(
+                    color: palette.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(value, style: context.texts.bodySmall),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

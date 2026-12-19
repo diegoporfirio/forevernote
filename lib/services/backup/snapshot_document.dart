@@ -285,6 +285,10 @@ class SnapshotDocument {
                 'noteSyncBaselines',
                 'noteSyncBaselinesUpdatedAt',
                 'noteSyncBaselinesRevision',
+                'backupHealthLastAttemptAt',
+                'backupHealthLastSuccessAt',
+                'backupHealthLastError',
+                'backupHealthLastOperation',
               }.contains(row.key),
             )
             .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
@@ -659,6 +663,10 @@ class SnapshotDocument {
           'noteSyncBaselines',
           'noteSyncBaselinesUpdatedAt',
           'noteSyncBaselinesRevision',
+          'backupHealthLastAttemptAt',
+          'backupHealthLastSuccessAt',
+          'backupHealthLastError',
+          'backupHealthLastOperation',
         }.contains(key)) {
           continue;
         }

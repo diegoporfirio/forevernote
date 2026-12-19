@@ -55,6 +55,12 @@ class BackupState {
     this.lastBackupAt,
     this.lastSyncAt,
     this.pendingChanges = false,
+    this.lastAttemptAt,
+    this.lastSuccessAt,
+    this.lastHealthError,
+    this.lastHealthOperation,
+    this.spaceSnapshotBytes = 0,
+    this.spaceDeltaBytes = 0,
   });
 
   final bool configured;
@@ -67,6 +73,12 @@ class BackupState {
   final DateTime? lastBackupAt;
   final DateTime? lastSyncAt;
   final bool pendingChanges;
+  final DateTime? lastAttemptAt;
+  final DateTime? lastSuccessAt;
+  final String? lastHealthError;
+  final String? lastHealthOperation;
+  final int spaceSnapshotBytes;
+  final int spaceDeltaBytes;
 
   BackupState copyWith({
     bool? configured,
@@ -79,9 +91,16 @@ class BackupState {
     DateTime? lastBackupAt,
     DateTime? lastSyncAt,
     bool? pendingChanges,
+    DateTime? lastAttemptAt,
+    DateTime? lastSuccessAt,
+    String? lastHealthError,
+    String? lastHealthOperation,
+    int? spaceSnapshotBytes,
+    int? spaceDeltaBytes,
     bool clearMessage = false,
     bool clearError = false,
     bool clearAccount = false,
+    bool clearHealthError = false,
   }) {
     return BackupState(
       configured: configured ?? this.configured,
@@ -94,6 +113,14 @@ class BackupState {
       lastBackupAt: lastBackupAt ?? this.lastBackupAt,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
       pendingChanges: pendingChanges ?? this.pendingChanges,
+      lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
+      lastSuccessAt: lastSuccessAt ?? this.lastSuccessAt,
+      lastHealthError: clearHealthError
+          ? null
+          : (lastHealthError ?? this.lastHealthError),
+      lastHealthOperation: lastHealthOperation ?? this.lastHealthOperation,
+      spaceSnapshotBytes: spaceSnapshotBytes ?? this.spaceSnapshotBytes,
+      spaceDeltaBytes: spaceDeltaBytes ?? this.spaceDeltaBytes,
     );
   }
 }
@@ -120,7 +147,28 @@ class RestoreOutcome {
   final bool adoptedVault;
 }
 
+class BackupRestoreTestResult {
+  const BackupRestoreTestResult({
+    required this.success,
+    required this.message,
+    this.noteCount = 0,
+    this.attachmentCount = 0,
+    this.duration,
+  });
+
+  final bool success;
+  final String message;
+  final int noteCount;
+  final int attachmentCount;
+  final Duration? duration;
+}
+
 class BackupController extends Notifier<BackupState> {
+  static const String _healthAttemptKey = 'backupHealthLastAttemptAt';
+  static const String _healthSuccessKey = 'backupHealthLastSuccessAt';
+  static const String _healthErrorKey = 'backupHealthLastError';
+  static const String _healthOperationKey = 'backupHealthLastOperation';
+
   final VaultCrypto _crypto = VaultCrypto();
 
   GoogleDriveService get _drive => ref.read(googleDriveServiceProvider);
@@ -135,9 +183,26 @@ class BackupController extends Notifier<BackupState> {
   Future<void> _restoreSession() async {
     final last = await _db.getSetting('lastBackupAt');
     final lastSync = await _db.getSetting('lastSyncAt');
+    final lastAttempt = await _db.getSetting(_healthAttemptKey);
+    final lastSuccess = await _db.getSetting(_healthSuccessKey);
+    final healthError = await _db.getSetting(_healthErrorKey);
+    final healthOperation = await _db.getSetting(_healthOperationKey);
     state = state.copyWith(
       lastBackupAt: last == null ? null : DateTime.tryParse(last),
       lastSyncAt: lastSync == null ? null : DateTime.tryParse(lastSync),
+      lastAttemptAt: lastAttempt == null
+          ? null
+          : DateTime.tryParse(lastAttempt),
+      lastSuccessAt: lastSuccess == null
+          ? null
+          : DateTime.tryParse(lastSuccess),
+      lastHealthError: healthError == null || healthError.isEmpty
+          ? null
+          : healthError,
+      lastHealthOperation: healthOperation == null || healthOperation.isEmpty
+          ? null
+          : healthOperation,
+      clearHealthError: healthError == null || healthError.isEmpty,
       configured: _drive.isConfigured,
     );
     if (!_drive.isConfigured) {
@@ -197,13 +262,76 @@ class BackupController extends Notifier<BackupState> {
     await _run(VaultOperationKind.backup, (token) async {
       final backups = await _drive.listSnapshots();
       token.throwIfCancelled();
-      state = state.copyWith(backups: backups, connected: true);
+      var deltas = const <DriveBackupFile>[];
+      try {
+        deltas = await _drive.listDeltas();
+        token.throwIfCancelled();
+      } catch (_) {
+        // Snapshots are already useful if listing deltas fails.
+      }
+      state = state.copyWith(
+        backups: backups,
+        connected: true,
+        spaceSnapshotBytes: _sumFileSizes(backups),
+        spaceDeltaBytes: _sumFileSizes(deltas),
+      );
       if (!silent) {
         state = state.copyWith(
           message: AppStrings.tr('Lista de backups atualizada.'),
         );
       }
     });
+  }
+
+  static int _sumFileSizes(Iterable<DriveBackupFile> files) =>
+      files.fold<int>(0, (total, file) => total + file.size);
+
+  Future<void> _recordHealthStart(VaultOperationKind kind, DateTime at) async {
+    await _db.runInternalWrite(() async {
+      await _db.setSetting(_healthAttemptKey, at.toUtc().toIso8601String());
+      await _db.setSetting(_healthOperationKey, kind.name);
+    });
+    if (ref.mounted) {
+      state = state.copyWith(
+        lastAttemptAt: at,
+        lastHealthOperation: kind.name,
+        clearHealthError: true,
+      );
+    }
+  }
+
+  Future<void> _recordHealthSuccess(
+    VaultOperationKind kind,
+    DateTime at,
+  ) async {
+    await _db.runInternalWrite(() async {
+      await _db.setSetting(_healthSuccessKey, at.toUtc().toIso8601String());
+      await _db.setSetting(_healthErrorKey, '');
+      await _db.setSetting(_healthOperationKey, kind.name);
+    });
+    if (ref.mounted) {
+      state = state.copyWith(
+        lastSuccessAt: at,
+        lastHealthOperation: kind.name,
+        clearHealthError: true,
+      );
+    }
+  }
+
+  Future<void> _recordHealthFailure(
+    VaultOperationKind kind,
+    String message,
+  ) async {
+    await _db.runInternalWrite(() async {
+      await _db.setSetting(_healthErrorKey, message);
+      await _db.setSetting(_healthOperationKey, kind.name);
+    });
+    if (ref.mounted) {
+      state = state.copyWith(
+        lastHealthError: message,
+        lastHealthOperation: kind.name,
+      );
+    }
   }
 
   Future<bool> createBackup(VaultSession session) async {
@@ -1104,13 +1232,25 @@ class BackupController extends Notifier<BackupState> {
         );
         final operation = ref.read(operationInProgressProvider.notifier);
         operation.set(true);
+        await _recordHealthStart(VaultOperationKind.restore, DateTime.now());
         try {
-          return await _db.runInternalWrite(() => action(token));
+          final result = await _db.runInternalWrite(() => action(token));
+          await _recordHealthSuccess(
+            VaultOperationKind.restore,
+            DateTime.now(),
+          );
+          return result;
         } on VaultOperationCancelled {
+          await _recordHealthFailure(
+            VaultOperationKind.restore,
+            AppStrings.tr('Operação cancelada.'),
+          );
           state = state.copyWith(busy: false);
           rethrow;
         } catch (error) {
-          state = state.copyWith(busy: false, error: _describe(error));
+          final description = _describe(error);
+          await _recordHealthFailure(VaultOperationKind.restore, description);
+          state = state.copyWith(busy: false, error: description);
           rethrow;
         } finally {
           state = state.copyWith(busy: false);
@@ -1118,6 +1258,105 @@ class BackupController extends Notifier<BackupState> {
         }
       },
     );
+  }
+
+  /// Downloads, decrypts and restores the newest snapshot into a disposable
+  /// database without touching the real vault.
+  Future<BackupRestoreTestResult> testLatestRestore(
+    VaultSession session,
+  ) async {
+    if (state.busy) {
+      return BackupRestoreTestResult(
+        success: false,
+        message: AppStrings.tr(
+          'Outra operação de backup está em andamento. Aguarde a conclusão.',
+        ),
+      );
+    }
+    final coordinator = ref.read(vaultOperationCoordinatorProvider);
+    if (coordinator.isDeleting) {
+      return BackupRestoreTestResult(
+        success: false,
+        message: AppStrings.tr(
+          'A exclusão de dados está em andamento. Aguarde a conclusão.',
+        ),
+      );
+    }
+    final stopwatch = Stopwatch()..start();
+    try {
+      return await coordinator.runExclusive(
+        kind: VaultOperationKind.backup,
+        action: (token) async {
+          token.throwIfCancelled();
+          final backups = await _drive.listSnapshots();
+          token.throwIfCancelled();
+          if (backups.isEmpty) {
+            return BackupRestoreTestResult(
+              success: false,
+              message: AppStrings.tr(
+                'Nenhum backup completo encontrado no Drive.',
+              ),
+            );
+          }
+          final latest = backups.first;
+          final bytes = await _drive.downloadSnapshot(
+            latest.id,
+            expectedSize: latest.size,
+          );
+          token.throwIfCancelled();
+          final file = SnapshotFile.parse(bytes);
+          if (file.metadata.vaultId != session.metadata.vaultId) {
+            return BackupRestoreTestResult(
+              success: false,
+              message: AppStrings.tr(
+                'O backup mais recente no Drive pertence a outro cofre.',
+              ),
+            );
+          }
+          if (file.kind != SnapshotDocumentKind.snapshot) {
+            return BackupRestoreTestResult(
+              success: false,
+              message: AppStrings.tr(
+                'Um delta de sincronização não pode ser restaurado como backup completo.',
+              ),
+            );
+          }
+          final document = await file.decrypt(
+            session.masterKey,
+            expectedKind: SnapshotDocumentKind.snapshot,
+          );
+          token.throwIfCancelled();
+          await validateRestoreDocument(document);
+          stopwatch.stop();
+          final duration = stopwatch.elapsed;
+          final durationText = duration.inMilliseconds < 1000
+              ? '${duration.inMilliseconds} ms'
+              : '${(duration.inMilliseconds / 1000).toStringAsFixed(1)} s';
+          return BackupRestoreTestResult(
+            success: true,
+            noteCount: document.noteCount,
+            attachmentCount: document.attachmentCount,
+            duration: duration,
+            message: AppStrings.tr(
+              'Restauração de teste concluída: {notes} nota(s), {attachments} anexo(s) em {duration}.',
+              args: {
+                'notes': document.noteCount,
+                'attachments': document.attachmentCount,
+                'duration': durationText,
+              },
+            ),
+          );
+        },
+      );
+    } catch (error) {
+      return BackupRestoreTestResult(
+        success: false,
+        message: AppStrings.tr(
+          'Restauração de teste falhou: {error}',
+          args: {'error': _describe(error)},
+        ),
+      );
+    }
   }
 
   void clearMessages() {
@@ -1354,21 +1593,28 @@ class BackupController extends Notifier<BackupState> {
     state = state.copyWith(busy: true, clearError: true, clearMessage: true);
     final operation = ref.read(operationInProgressProvider.notifier);
     operation.set(true);
+    await _recordHealthStart(kind, DateTime.now());
     try {
       await coordinator.runExclusive(
         kind: kind,
         action: (token) => _db.runInternalWrite(() => action(token)),
       );
+      await _recordHealthSuccess(kind, DateTime.now());
       return true;
     } on VaultOperationCancelled {
+      await _recordHealthFailure(kind, AppStrings.tr('Operação cancelada.'));
       return false;
     } on VaultOperationBlocked catch (error) {
-      state = state.copyWith(error: _describe(error), clearMessage: true);
+      final description = _describe(error);
+      await _recordHealthFailure(kind, description);
+      state = state.copyWith(error: description, clearMessage: true);
       return false;
     } catch (error) {
       final lostAuthorization = error is GoogleAuthException && state.connected;
+      final description = _describe(error);
+      await _recordHealthFailure(kind, description);
       state = state.copyWith(
-        error: _describe(error),
+        error: description,
         connected: lostAuthorization ? false : null,
         clearAccount: lostAuthorization,
       );

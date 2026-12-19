@@ -45,6 +45,22 @@ class _StaticBackupController extends BackupController {
   BackupState build() => const BackupState(configured: false);
 }
 
+class _HealthBackupController extends BackupController {
+  @override
+  BackupState build() {
+    return BackupState(
+      configured: true,
+      connected: true,
+      lastAttemptAt: DateTime(2026, 12, 19, 10),
+      lastSuccessAt: DateTime(2026, 12, 19, 9),
+      lastHealthError: 'Falha simulada no backup',
+      lastHealthOperation: 'sync',
+      spaceSnapshotBytes: 2048,
+      spaceDeltaBytes: 512,
+    );
+  }
+}
+
 class _LockedVaultController extends VaultController {
   @override
   VaultState build() => const VaultState(status: VaultStatus.locked);
@@ -211,5 +227,45 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('shows backup health last attempt, error, and used space', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backupControllerProvider.overrideWith(_HealthBackupController.new),
+          googleDriveServiceProvider.overrideWithValue(
+            GoogleDriveService(_FakeAuth()),
+          ),
+          vaultControllerProvider.overrideWith(_LockedVaultController.new),
+          fileBackupServiceProvider.overrideWithValue(const _FolderService()),
+          fileBackupSettingsProvider.overrideWith(
+            () => _StaticSettingsController(const FileBackupSettings()),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          home: const BackupScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saúde do backup'), findsOneWidget);
+    expect(find.byKey(const ValueKey('backup-health-error')), findsOneWidget);
+    expect(find.text('Falha simulada no backup'), findsOneWidget);
+    expect(find.textContaining('2 KB'), findsWidgets);
+    expect(find.byKey(const ValueKey('backup-test-restore')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

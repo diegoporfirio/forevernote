@@ -37,7 +37,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 3 | 2 |
-| New features | 10 | 1 | 9 |
+| New features | 10 | 2 | 8 |
 
 Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
@@ -415,7 +415,7 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
 
 ## Prioritized new features
 
-- [ ] **F-1 — Backup health center (top priority)**
+- [x] **F-1 — Backup health center (top priority)**
   - Last attempt/success/error, space used and restore test in a disposable
     namespace without touching the real vault.
 - [ ] **F-2 — Reminder center**
@@ -526,3 +526,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P1-11c | Added content-addressed `media_blobs` table (DB v12) and `fnmedia:<hash>` image references; history versions, snapshots, deltas and recovery-point payloads store each image once, notes hydrate on restore/merge, version restore hydrates, and v11 inline versions migrate automatically. | `note_versions_test` shared-media history/snapshot/delta/restore/legacy; `database_migration_test` v11->v12; `snapshot_merge_test` media merge; full suite 418 passing; real browser OCR check unaffected | Stage 3 partial commit |
 | 2026-12-19 | S-1 / S-2 | Confirmed coordinator mutex/cancellation/change-generation (P0-1, P2-01) and authenticated document kinds, manifest hashes, staging restore and atomic adoption (P1-02/P1-03/P1-04) already covered by their dedicated suites; marked structural items done. | Existing `delete_all_sync_race_test`, `auto_sync_scope_test`, `snapshot_file_test`, `backup_controller_test` | Stage 4 partial commit |
 | 2026-12-19 | S-4 / F-6 | Added named history checkpoints (`label`/`isCheckpoint`, DB v13 migration, pruning preserves checkpoints), text diff engine, history dialog checkpoint save/delete and side-by-side diff before restoring, snapshot/restore of checkpoint metadata. | `text_diff_test`; `note_versions_test` checkpoint prune/snapshot/restore; `note_history_dialog_test` UI diff/checkpoint; `database_migration_test`; formatter/analyzer | Stage 4 partial commit |
+| 2026-12-19 | F-1 | Added persisted backup health metadata (last attempt/success/operation/error), Drive used-space refresh (snapshots + deltas), a backup health card in Backup with error/status and refresh, and a safe restore test that downloads/decrypts/restores the latest snapshot into a disposable database. | `backup_controller_test` health persistence/failure/space + disposable restore test; `file_backup_status_test` health UI card; analyzer/formatter | Stage 4 partial commit |
