@@ -487,6 +487,14 @@ class SettingsScreen extends ConsumerWidget {
                       onTap: () => context.push('/backup'),
                     ),
                     _SettingsTile(
+                      icon: Icons.storage_outlined,
+                      title: context.tr('Gerenciador de armazenamento'),
+                      subtitle: context.tr(
+                        'Maiores notas/anexos, duplicados, mídia órfã e limpeza da lixeira.',
+                      ),
+                      onTap: () => context.push('/storage'),
+                    ),
+                    _SettingsTile(
                       icon: Icons.ios_share_outlined,
                       title: context.tr('Exportar por caderno ou seleção'),
                       subtitle: context.tr(

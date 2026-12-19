@@ -13,6 +13,7 @@ import 'pdf_service.dart';
 import 'share_service.dart';
 import 'web_clipper_service.dart';
 import 'backup/selective_export_service.dart';
+import 'maintenance/storage_manager.dart';
 import 'external_image_service.dart';
 import 'reminders/local_notification_scheduler.dart';
 import 'reminders/reminder_scheduler.dart';
@@ -119,6 +120,10 @@ final externalImageServiceProvider = Provider<ExternalImageService>((ref) {
 
 final selectiveExportServiceProvider = Provider<SelectiveExportService>((ref) {
   return SelectiveExportService(ref.watch(databaseProvider));
+});
+
+final storageManagerProvider = Provider<StorageManager>((ref) {
+  return StorageManager(ref.watch(databaseProvider));
 });
 
 final allRemindersProvider = StreamProvider<List<Reminder>>((ref) {

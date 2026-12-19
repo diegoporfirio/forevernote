@@ -7,6 +7,7 @@ import 'features/reminders/reminder_center_screen.dart';
 import 'features/import/import_screen.dart';
 import 'features/notes/note_editor.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/settings/storage_manager_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'features/vault/vault_gate.dart';
 import 'l10n/app_strings.dart';
@@ -40,6 +41,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/reminders',
             builder: (context, state) => const ReminderCenterScreen(),
+          ),
+          GoRoute(
+            path: '/storage',
+            builder: (context, state) => const StorageManagerScreen(),
           ),
           GoRoute(
             path: '/import',

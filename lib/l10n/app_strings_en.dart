@@ -1483,6 +1483,42 @@ const Map<String, String> englishStrings = <String, String>{
   'Buscar por título ou conteúdo…': 'Search by title or content…',
   'Nenhuma nota encontrada.': 'No note found.',
   'Mencionada em:': 'Mentioned in:',
+  'Gerenciador de armazenamento': 'Storage manager',
+  'Maiores notas/anexos, duplicados, mídia órfã e limpeza da lixeira.':
+      'Largest notes/attachments, duplicates, orphan media and trash cleanup.',
+  'Limpar mídia órfã?': 'Clean orphan media?',
+  'Serão removidos {count} blobs de mídia sem referência ({size}).':
+      'Will remove {count} unreferenced media blobs ({size}).',
+  'Limpar': 'Clean',
+  '{count} blobs de mídia órfã removidos.':
+      '{count} orphan media blobs removed.',
+  'Não foi possível limpar a mídia órfã: {error}':
+      'Could not clean orphan media: {error}',
+  'Limpar lixeira antiga?': 'Clean old trash?',
+  'Notas na lixeira há mais de {days} dias serão excluídas permanentemente.': 'Notes in the trash for more than {days} days will be permanently deleted.',
+  '{count} notas removidas da lixeira.': '{count} notes removed from trash.',
+  'Não foi possível limpar a lixeira: {error}':
+      'Could not clean trash: {error}',
+  'Não foi possível analisar o armazenamento: {error}':
+      'Could not analyze storage: {error}',
+  'Notas': 'Notes',
+  'Mídia': 'Media',
+  'Total': 'Total',
+  'Maiores notas': 'Largest notes',
+  'Nenhuma nota.': 'No notes.',
+  'Maiores anexos': 'Largest attachments',
+  'Nenhum anexo.': 'No attachments.',
+  'Anexos duplicados (SHA-256)': 'Duplicate attachments (SHA-256)',
+  'Espaço repetido: {size}': 'Repeated space: {size}',
+  'Nenhum anexo duplicado.': 'No duplicate attachments.',
+  'Mídia órfã': 'Orphan media',
+  '{count} blob(s), {size} sem referência em notas ou histórico.':
+      '{count} blob(s), {size} unreferenced by notes or history.',
+  'Limpar mídia órfã': 'Clean orphan media',
+  'Limpeza da lixeira': 'Trash cleanup',
+  '{count} nota(s) na lixeira.': '{count} note(s) in trash.',
+  'Limpar +30 dias ({count})': 'Clean older than 30 days ({count})',
+  'Limpar +90 dias ({count})': 'Clean older than 90 days ({count})',
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',

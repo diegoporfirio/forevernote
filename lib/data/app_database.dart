@@ -1261,6 +1261,16 @@ class AppDatabase extends _$AppDatabase {
     return (select(mediaBlobs)..where((row) => row.sha256.isIn(values))).get();
   }
 
+  Future<List<MediaBlob>> allMediaBlobs() => select(mediaBlobs).get();
+
+  Future<void> deleteMediaBlobs(Iterable<String> hashes) async {
+    final values = hashes.toSet().toList();
+    if (values.isEmpty) {
+      return;
+    }
+    await (delete(mediaBlobs)..where((row) => row.sha256.isIn(values))).go();
+  }
+
   /// Rewrites embedded `data:image/...;base64` embeds to `fnmedia:<hash>`
   /// references, storing each blob once in [mediaBlobs].
   Future<String> dehydrateContentMedia(String content) async {
@@ -1383,6 +1393,24 @@ class AppDatabase extends _$AppDatabase {
         await _recordDeletionSideEffects(note.id);
       }
       await (delete(notes)..where((t) => t.isTrashed.equals(true))).go();
+    });
+  }
+
+  /// Permanently deletes trashed notes whose last update is older than [cutoff].
+  Future<int> purgeTrashOlderThan(DateTime cutoff) async {
+    return transaction(() async {
+      final rows =
+          await (select(notes)..where(
+                (row) =>
+                    row.isTrashed.equals(true) &
+                    row.updatedAt.isSmallerThanValue(cutoff),
+              ))
+              .get();
+      for (final note in rows) {
+        await _recordDeletionSideEffects(note.id);
+        await (delete(notes)..where((row) => row.id.equals(note.id))).go();
+      }
+      return rows.length;
     });
   }
 
