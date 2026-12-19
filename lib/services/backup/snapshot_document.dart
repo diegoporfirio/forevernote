@@ -199,9 +199,11 @@ class SnapshotDocument {
               'lastSyncAt',
               'lastBackupAt',
               'lastCloudSnapshotAt',
+              'lastOwnSnapshotId',
               'appliedDeltaFiles',
               'autoSyncOnOpen',
               'backupRetentionCount',
+              'noteSyncBaselines',
             }.contains(row.key),
           )
           .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
@@ -500,9 +502,11 @@ class SnapshotDocument {
           'lastSyncAt',
           'lastBackupAt',
           'lastCloudSnapshotAt',
+          'lastOwnSnapshotId',
           'appliedDeltaFiles',
           'autoSyncOnOpen',
           'backupRetentionCount',
+          'noteSyncBaselines',
         }.contains(key)) {
           continue;
         }

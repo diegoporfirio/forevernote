@@ -10,15 +10,22 @@ it opens or resumes, periodically while open, and shortly after local changes.
    If rollback checking is enabled and the remote sequence is lower than the
    last sequence seen on this device, abort without applying anything.
 2. If the device never synced, or the latest full snapshot is newer than
-   `lastSyncAt`, download and merge the full snapshot first.
-3. List `ForeverNote/deltas`, ignore this device's own deltas and deltas already
-   applied, decrypt each one with the master key, and merge.
+   `lastSyncAt`, download and merge the full snapshot first. Snapshots uploaded
+   by this device are skipped (tracked by file ID and by the document
+   `deviceId`), so an older local snapshot is never merged back as if it came
+   from another device.
+3. List `ForeverNote/deltas`, ignore this device's own deltas (by filename and
+   by the document `deviceId`) and deltas already applied, decrypt each one
+   with the master key, and merge.
 4. Merge rules:
    - notebooks and tags are created or updated;
    - new notes are imported with attachments and tags;
-   - existing notes use `updatedAt` as the version criterion;
-   - if both sides changed the same note since the last sync, the losing version
-     is preserved as a copy with `(conflict …)` in the title;
+   - existing notes compare their content hash with the per-note sync baseline
+     (the last title/content exchanged with Drive). A note changed only on one
+     side is fast-forwarded without a conflict; only when both sides diverged
+     from the same baseline is the losing version preserved as a copy with
+     `(conflict …)` in the title. Without a baseline (for example right after
+     restoring an older backup), `updatedAt` is used as the fallback criterion;
    - remote tombstones move the note to the local trash (the content is not
      destroyed) and prevent it from coming back;
    - attachments keep their stable IDs; an incomplete remote snapshot never
@@ -28,7 +35,8 @@ it opens or resumes, periodically while open, and shortly after local changes.
      (last write wins); creation, edits, completion and deletion propagate,
      with reminders using `reminder` tombstones;
    - edits made in the same second as a remote deletion are preserved as a copy
-     before the original goes to the trash.
+     before the original goes to the trash when the local content diverged from
+     the baseline.
 5. Capture a delta with everything changed since `lastSyncAt` minus two seconds
    and upload it as `<deviceId>_<timestamp>.fnec`.
 6. If there is no full snapshot or the last one is older than 24 hours, upload a
@@ -88,9 +96,13 @@ sync. Attachment IDs are UUIDs carried in the snapshot itself.
 - A remote deletion moves the note to the local trash instead of erasing it.
 - Edit and delete in the same second: the local edit is preserved as a copy
   before the original goes to trash.
-- The "changed since last sync" check uses a two-second margin because SQLite
-  stores timestamps with second precision. This avoids losing an edit made in
-  the same second as the previous sync.
+- Per-note content baselines distinguish real concurrent edits from replayed
+  own snapshots, outdated remote snapshots, clock skew and same-second
+  timestamps. A remote snapshot uploaded by this device is ignored, which
+  prevents single-device syncs from generating conflict copies.
+- The two-second `lastSyncAt` margin remains as a fallback when a note has no
+  baseline yet (for example after restoring an older backup), because SQLite
+  stores timestamps with second precision.
 - Note templates merge by name: templates from another device are added without
   overwriting local ones.
 - Attachments are deduplicated by name/hash/size; an explicit deletion
@@ -152,9 +164,16 @@ sync. Attachment IDs are UUIDs carried in the snapshot itself.
 - permanent deletion through a tombstone (note goes to trash);
 - same-second edit/delete preservation.
 
+`test/note_sync_baselines_test.dart` covers:
+- local-only and remote-only edits being merged without conflict;
+- concurrent edits still creating a conflict;
+- remote deletions not conflicting when the local note is unchanged;
+- sync baselines and the own-snapshot marker staying out of backup snapshots.
+
 `test/backup_controller_test.dart` covers:
 - encrypted backup and restore;
 - snapshot bootstrap when the remote snapshot is newer than `lastSyncAt`;
+- repeated single-device syncs not creating conflicts from its own snapshot;
 - delta retention only for deltas covered by a snapshot;
 - rollback detection and missing-manifest protection;
 - authenticated manifest upload after sync;

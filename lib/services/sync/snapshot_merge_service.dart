@@ -8,6 +8,7 @@ import '../../core/delta_utils.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../backup/snapshot_document.dart';
+import 'note_sync_baselines.dart';
 
 class SnapshotMergeException implements Exception {
   const SnapshotMergeException(this.message);
@@ -91,10 +92,14 @@ class SnapshotMergeService {
     await _db.transaction(() async {
       await _db.ensureAllSyncIds();
       final local = await _LocalState.load(_db);
+      final baselines = await NoteSyncBaselines(_db).load();
 
       // 1. Apply remote tombstones that still beat the local state.
       for (final tombstone in remoteData.tombstones) {
-        await _applyRemoteTombstone(tombstone, local, result);
+        await _applyRemoteTombstone(tombstone, local, baselines, result);
+        if (tombstone.entity == 'note') {
+          baselines.remove(tombstone.syncId);
+        }
       }
 
       // 2. Merge notebooks.
@@ -209,6 +214,10 @@ class SnapshotMergeService {
             .map((syncId) => local.tagIdBySyncId[syncId])
             .whereType<int>()
             .toSet();
+        final remoteHash = NoteSyncBaselines.hashNote(
+          remoteNote.title,
+          remoteNote.content,
+        );
 
         if (localNote == null || localId == null) {
           final newId = await _insertRemoteNote(
@@ -222,25 +231,50 @@ class SnapshotMergeService {
             local: local,
           );
           local.noteIdBySyncId[remoteNote.syncId] = newId;
+          baselines[remoteNote.syncId] = remoteHash;
           result.notesAdded++;
           continue;
         }
 
-        // SQLite stores timestamps with second precision. The 2s margin
-        // prevents treating a local edit as "already synced" just
-        // because it happened in the same second as the last sync.
-        final syncFloor = lastSyncAt?.subtract(const Duration(seconds: 2));
-        final localChanged =
-            syncFloor == null || localNote.updatedAt.isAfter(syncFloor);
-        final remoteChanged =
-            syncFloor == null || remoteNote.updatedAt.isAfter(syncFloor);
+        final localHash = NoteSyncBaselines.hashNote(
+          localNote.title,
+          localNote.content,
+        );
+        final baselineHash = baselines[remoteNote.syncId];
         final differs =
             localNote.title != remoteNote.title ||
             localNote.content != remoteNote.content;
 
-        if (remoteNote.updatedAt.isAfter(localNote.updatedAt)) {
+        // SQLite stores timestamps with second precision. The 2s margin
+        // prevents treating a local edit as "already synced" just
+        // because it happened in the same second as the last sync. When a
+        // baseline exists, actual content divergence is a much better signal
+        // than timestamps (which can be equal or skewed between devices).
+        final syncFloor = lastSyncAt?.subtract(const Duration(seconds: 2));
+        final localChanged = baselineHash != null
+            ? localHash != baselineHash
+            : (syncFloor == null || localNote.updatedAt.isAfter(syncFloor));
+        final remoteChanged = baselineHash != null
+            ? remoteHash != baselineHash
+            : (syncFloor == null || remoteNote.updatedAt.isAfter(syncFloor));
+
+        if (baselineHash != null && localChanged && !remoteChanged) {
+          // Local has unsynced edits and the remote still carries the
+          // baseline version. Keep local content; no conflict.
+          baselines[remoteNote.syncId] = remoteHash;
+          continue;
+        }
+
+        final remoteWins = baselineHash != null
+            ? (remoteChanged && !localChanged) ||
+                  (remoteChanged == localChanged &&
+                      remoteNote.updatedAt.isAfter(localNote.updatedAt))
+            : remoteNote.updatedAt.isAfter(localNote.updatedAt);
+        final bothChangedDifferently = localChanged && remoteChanged && differs;
+
+        if (remoteWins) {
           await _db.recordNoteVersion(localId);
-          if (localChanged && remoteChanged && differs) {
+          if (bothChangedDifferently) {
             final copyId = await _createConflictCopyFromLocal(
               localNote,
               local,
@@ -265,19 +299,22 @@ class SnapshotMergeService {
             attachments: remoteNote.attachments,
             local: local,
           );
+          baselines[remoteNote.syncId] = remoteHash;
           result.notesUpdated++;
         } else if (localNote.updatedAt.isAfter(remoteNote.updatedAt)) {
-          if (localChanged && remoteChanged && differs) {
+          if (bothChangedDifferently) {
+            final copySyncId = const Uuid().v4();
             final copyId = await _insertRemoteNote(
               remoteNote,
               notebookId: notebookId,
               tagIds: tagIds,
-              syncId: const Uuid().v4(),
+              syncId: copySyncId,
               titleSuffix: ' (conflito remoto ${_conflictSuffix(moment)})',
               updatedAt: moment,
               attachments: remoteNote.attachments,
               local: local,
             );
+            baselines[copySyncId] = remoteHash;
             await _db.recordNoteConflict(
               noteId: localId,
               otherNoteId: copyId,
@@ -288,19 +325,22 @@ class SnapshotMergeService {
             );
             result.conflicts++;
           }
+          baselines[remoteNote.syncId] = remoteHash;
         } else if (differs) {
           // Equal timestamps with different contents: preserve the remote
           // as a copy and mark the local one as changed so it wins next time.
+          final copySyncId = const Uuid().v4();
           final copyId = await _insertRemoteNote(
             remoteNote,
             notebookId: notebookId,
             tagIds: tagIds,
-            syncId: const Uuid().v4(),
+            syncId: copySyncId,
             titleSuffix: ' (conflito ${_conflictSuffix(moment)})',
             updatedAt: moment,
             attachments: remoteNote.attachments,
             local: local,
           );
+          baselines[copySyncId] = remoteHash;
           await _db.recordNoteConflict(
             noteId: localId,
             otherNoteId: copyId,
@@ -311,7 +351,10 @@ class SnapshotMergeService {
           );
           await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
               .write(NotesCompanion(updatedAt: Value(moment)));
+          baselines[remoteNote.syncId] = remoteHash;
           result.conflicts++;
+        } else {
+          baselines[remoteNote.syncId] = remoteHash;
         }
       }
 
@@ -377,6 +420,8 @@ class SnapshotMergeService {
           result.remindersUpdated++;
         }
       }
+
+      await NoteSyncBaselines(_db).save(baselines);
     });
 
     return result;
@@ -385,6 +430,7 @@ class SnapshotMergeService {
   Future<void> _applyRemoteTombstone(
     _RemoteTombstone tombstone,
     _LocalState local,
+    Map<String, String> baselines,
     SnapshotMergeResult result,
   ) async {
     switch (tombstone.entity) {
@@ -402,10 +448,19 @@ class SnapshotMergeService {
           return;
         }
         // Deletion and edit in the same second: preserve the local edit as
-        // a copy before moving the original to the trash.
-        if (!note.updatedAt.isBefore(
-          deletedAt.subtract(const Duration(seconds: 2)),
-        )) {
+        // a copy before moving the original to the trash. With a sync
+        // baseline, only a real local content change is preserved.
+        final baselineHash = baselines[tombstone.syncId];
+        final localChanged = baselineHash == null
+            ? null
+            : NoteSyncBaselines.hashNote(note.title, note.content) !=
+                  baselineHash;
+        final preserveLocal =
+            localChanged ??
+            !note.updatedAt.isBefore(
+              deletedAt.subtract(const Duration(seconds: 2)),
+            );
+        if (preserveLocal) {
           await _createConflictCopyFromLocal(
             note,
             local,

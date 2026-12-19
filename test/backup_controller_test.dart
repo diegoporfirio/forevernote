@@ -880,6 +880,49 @@ void main() {
   );
 
   test(
+    'repeated syncs on the same device do not create false conflicts',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-mesmo');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      final noteId = await database.createNote(
+        title: 'Mesmo aparelho',
+        content: '[{"insert":"v0\\n"}]',
+      );
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+
+      for (var version = 1; version <= 3; version++) {
+        await database.updateNoteContent(noteId, '[{"insert":"v$version\\n"}]');
+        expect(await controller.syncNow(session), isTrue);
+      }
+
+      expect(await database.unresolvedConflictCount(), 0);
+      final notes = await database.allNotes();
+      expect(notes.where((note) => note.title.contains('conflito')), isEmpty);
+      expect((await database.getNote(noteId))?.content, contains('v3'));
+    },
+  );
+
+  test(
     'returns to disconnected state when Drive authorization is lost',
     () async {
       final database = AppDatabase(NativeDatabase.memory());

@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-19
+
+### Fixed
+
+- Android restores an existing Google Drive session in the background without
+  the Credential Manager account popup, and remembers an explicit disconnect so
+  the app does not silently reconnect on later launches.
+- Sync no longer merges a device's own snapshot back into itself and uses
+  per-note content baselines to avoid false conflict copies from stale remote
+  snapshots, replay, clock skew, or same-second timestamps. Real concurrent
+  edits still preserve both versions.
+
+### Changed
+
+- Version bumped to `0.22.1+27`.
+
 ## [0.22.0] - 2026-12-19
 
 ### Added

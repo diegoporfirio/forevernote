@@ -16,6 +16,7 @@ import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/recovery_point_service.dart';
 import '../../services/backup/snapshot_document.dart';
 import '../../services/backup/snapshot_file.dart';
+import '../../services/sync/note_sync_baselines.dart';
 import '../../services/sync/snapshot_merge_service.dart';
 import '../../services/sync/sync_integrity_policy.dart';
 import '../../services/sync/sync_manifest.dart';
@@ -217,6 +218,8 @@ class BackupController extends Notifier<BackupState> {
         fileName: SnapshotFile.fileNameFor(now),
         bytes: bytes,
       );
+      await NoteSyncBaselines(_db).rememberDocument(document);
+      await _db.setSetting('lastOwnSnapshotId', file.id);
       final nowIso = now.toUtc().toIso8601String();
       await _db.setSetting('lastBackupAt', nowIso);
       await _db.setSetting('lastCloudSnapshotAt', nowIso);
@@ -269,12 +272,15 @@ class BackupController extends Notifier<BackupState> {
           .toList();
       final mergeResult = SnapshotMergeResult();
       final latestSnapshot = backups.isNotEmpty ? backups.first : null;
+      final lastOwnSnapshotId = await _db.getSetting('lastOwnSnapshotId');
       final snapshotIsNewer =
           latestSnapshot?.createdAt != null &&
           (lastSyncAt == null ||
               latestSnapshot!.createdAt!.isAfter(lastSyncAt));
       final shouldApplySnapshot =
-          latestSnapshot != null && (lastSyncAt == null || snapshotIsNewer);
+          latestSnapshot != null &&
+          latestSnapshot.id != lastOwnSnapshotId &&
+          (lastSyncAt == null || snapshotIsNewer);
 
       // Before replacing any local data, store an encrypted recovery point
       // inside the database itself.
@@ -288,6 +294,7 @@ class BackupController extends Notifier<BackupState> {
         await _applyRemoteSnapshot(
           session: session,
           snapshot: latestSnapshot,
+          localDeviceId: deviceId,
           mergeResult: mergeResult,
         );
       }
@@ -295,6 +302,7 @@ class BackupController extends Notifier<BackupState> {
       // Applies deltas from other devices that have not been seen yet.
       final appliedDeltas = await _applyRemoteDeltas(
         session: session,
+        deviceId: deviceId,
         deltas: pendingDeltas,
         applied: applied,
         mergeResult: mergeResult,
@@ -329,6 +337,10 @@ class BackupController extends Notifier<BackupState> {
         now: now,
         backups: backups,
       );
+
+      // Seeds baselines for older notes that did not change in this sync.
+      await NoteSyncBaselines(_db)
+          .fillMissing(stableBefore: now.subtract(const Duration(seconds: 2)));
 
       await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
       await _writeAppliedDeltas(applied);
@@ -412,6 +424,7 @@ class BackupController extends Notifier<BackupState> {
   Future<void> _applyRemoteSnapshot({
     required VaultSession session,
     required DriveBackupFile? snapshot,
+    required String localDeviceId,
     required SnapshotMergeResult mergeResult,
   }) async {
     if (snapshot == null) {
@@ -428,11 +441,17 @@ class BackupController extends Notifier<BackupState> {
       );
     }
     final remoteDocument = await remoteFile.decrypt(session.masterKey);
+    if (remoteDocument.deviceId == localDeviceId) {
+      // A snapshot uploaded by this device is never newer than the local
+      // database; merging it back only creates false conflicts.
+      return;
+    }
     mergeResult.add(await SnapshotMergeService(_db).merge(remoteDocument));
   }
 
   Future<int> _applyRemoteDeltas({
     required VaultSession session,
+    required String deviceId,
     required List<DriveBackupFile> deltas,
     required Set<String> applied,
     required SnapshotMergeResult mergeResult,
@@ -450,6 +469,11 @@ class BackupController extends Notifier<BackupState> {
         );
       }
       final document = await file.decrypt(session.masterKey);
+      if (document.deviceId == deviceId) {
+        applied.add(delta.name);
+        await _writeAppliedDeltas(applied);
+        continue;
+      }
       mergeResult.add(await SnapshotMergeService(_db).merge(document));
       applied.add(delta.name);
       appliedDeltas++;
@@ -479,6 +503,7 @@ class BackupController extends Notifier<BackupState> {
       fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
       bytes: bytes,
     );
+    await NoteSyncBaselines(_db).rememberDocument(deltaDocument);
     applied.add(uploadedDelta.name);
     return (deltaDocument, uploadedDelta);
   }
@@ -505,6 +530,8 @@ class BackupController extends Notifier<BackupState> {
       fileName: SnapshotFile.fileNameFor(now),
       bytes: bytes,
     );
+    await NoteSyncBaselines(_db).rememberDocument(full);
+    await _db.setSetting('lastOwnSnapshotId', uploadedBackup.id);
     final nowIso = now.toUtc().toIso8601String();
     await _db.setSetting('lastBackupAt', nowIso);
     await _db.setSetting('lastCloudSnapshotAt', nowIso);

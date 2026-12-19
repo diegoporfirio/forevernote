@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/services/backup/google_auth_base.dart';
 import 'package:forevernote/services/backup/google_auth_sign_in.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   AuthenticationResults? lightweightResult;
@@ -15,6 +16,8 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   int nonInteractiveAuthorizationCalls = 0;
   int interactiveAuthorizationCalls = 0;
   int signOutCalls = 0;
+  final List<ClientAuthorizationTokensForScopesParameters>
+  clientAuthorizationRequests = [];
 
   @override
   Future<void> init(InitParameters params) async {}
@@ -52,6 +55,7 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   Future<ClientAuthorizationTokenData?> clientAuthorizationTokensForScopes(
     ClientAuthorizationTokensForScopesParameters params,
   ) async {
+    clientAuthorizationRequests.add(params);
     if (params.request.promptIfUnauthorized) {
       interactiveAuthorizationCalls++;
       if (authorizeScopesThrows) {
@@ -115,6 +119,7 @@ void main() {
   late _TestGoogleSignInAuthService service;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     originalPlatform = GoogleSignInPlatform.instance;
     platform = _FakeGoogleSignInPlatform();
@@ -134,10 +139,14 @@ void main() {
       platform.lightweightResult = _account;
 
       expect(await service.hasSavedSession(), isFalse);
-      expect(platform.lightweightCalls, 1);
+      expect(platform.lightweightCalls, 0);
       expect(platform.nonInteractiveAuthorizationCalls, 1);
       expect(platform.interactiveAuthorizationCalls, 0);
       expect(platform.authenticateCalls, 0);
+      final request = platform.clientAuthorizationRequests.single.request;
+      expect(request.email, isNull);
+      expect(request.userId, isNull);
+      expect(request.promptIfUnauthorized, isFalse);
     },
   );
 
@@ -150,6 +159,7 @@ void main() {
       );
 
       expect(await service.hasSavedSession(), isTrue);
+      expect(platform.lightweightCalls, 0);
       expect(platform.nonInteractiveAuthorizationCalls, 1);
       expect(platform.interactiveAuthorizationCalls, 0);
     },
@@ -160,6 +170,7 @@ void main() {
     platform.authorizationLookupThrows = true;
 
     expect(await service.hasSavedSession(), isFalse);
+    expect(platform.lightweightCalls, 0);
     expect(platform.interactiveAuthorizationCalls, 0);
   });
 
@@ -169,6 +180,7 @@ void main() {
       platform.lightweightResult = _account;
 
       await expectLater(service.client(), throwsA(isA<GoogleAuthException>()));
+      expect(platform.lightweightCalls, 0);
       expect(platform.nonInteractiveAuthorizationCalls, 1);
       expect(platform.interactiveAuthorizationCalls, 0);
       expect(platform.authenticateCalls, 0);
@@ -179,6 +191,8 @@ void main() {
     platform.lightweightResult = null;
 
     await expectLater(service.client(), throwsA(isA<GoogleAuthException>()));
+    expect(platform.lightweightCalls, 0);
+    expect(platform.nonInteractiveAuthorizationCalls, 1);
     expect(platform.authenticateCalls, 0);
     expect(platform.interactiveAuthorizationCalls, 0);
   });
@@ -190,6 +204,7 @@ void main() {
     final client = await service.client(interactive: true);
     client.close();
 
+    expect(platform.lightweightCalls, 0);
     expect(platform.authenticateCalls, 1);
     expect(platform.interactiveAuthorizationCalls, 1);
     expect(service.accountEmail, 'teste@forevernote.local');
@@ -204,6 +219,7 @@ void main() {
     final client = await service.client(interactive: true);
     client.close();
 
+    expect(platform.lightweightCalls, 0);
     expect(platform.authenticateCalls, 0);
     expect(platform.interactiveAuthorizationCalls, 0);
   });
@@ -224,7 +240,84 @@ void main() {
           ),
         ),
       );
+      expect(platform.lightweightCalls, 0);
       expect(platform.interactiveAuthorizationCalls, 1);
     },
   );
+
+  test('restores the saved account email without signing in again', () async {
+    platform.authenticateResult = _account;
+
+    final client = await service.client(interactive: true);
+    client.close();
+    expect(platform.authenticateCalls, 1);
+    service.dispose();
+
+    final restored = _TestGoogleSignInAuthService();
+    addTearDown(restored.dispose);
+    platform.lightweightCalls = 0;
+    platform.authenticateCalls = 0;
+
+    expect(await restored.hasSavedSession(), isTrue);
+    expect(restored.accountEmail, 'teste@forevernote.local');
+    expect(platform.lightweightCalls, 0);
+    expect(platform.authenticateCalls, 0);
+  });
+
+  test('does not silently reconnect after an explicit sign out', () async {
+    platform.authorization = const ClientAuthorizationTokenData(
+      accessToken: 'saved-token',
+    );
+    await service.signOut();
+    expect(platform.signOutCalls, 1);
+    service.dispose();
+
+    final restored = _TestGoogleSignInAuthService();
+    addTearDown(restored.dispose);
+    platform.lightweightResult = _account;
+    platform.lightweightCalls = 0;
+    platform.nonInteractiveAuthorizationCalls = 0;
+    platform.interactiveAuthorizationCalls = 0;
+
+    expect(await restored.hasSavedSession(), isFalse);
+    expect(restored.accountEmail, isNull);
+    expect(platform.lightweightCalls, 0);
+    expect(platform.nonInteractiveAuthorizationCalls, 0);
+    expect(platform.interactiveAuthorizationCalls, 0);
+  });
+
+  test(
+    'an explicit connect after sign out re-enables silent restore',
+    () async {
+      platform.authenticateResult = _account;
+      final client = await service.client(interactive: true);
+      client.close();
+      await service.signOut();
+      service.dispose();
+
+      final reconnected = _TestGoogleSignInAuthService();
+      addTearDown(reconnected.dispose);
+      platform.authenticateCalls = 0;
+
+      final newClient = await reconnected.client(interactive: true);
+      newClient.close();
+      expect(reconnected.accountEmail, 'teste@forevernote.local');
+      expect(platform.lightweightCalls, 0);
+      expect(platform.authenticateCalls, 0);
+      expect(await reconnected.hasSavedSession(), isTrue);
+    },
+  );
+
+  test('other platforms keep lightweight session restoration', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    platform.lightweightResult = _account;
+    platform.authorization = const ClientAuthorizationTokenData(
+      accessToken: 'saved-token',
+    );
+
+    expect(await service.hasSavedSession(), isTrue);
+    expect(platform.lightweightCalls, 1);
+    expect(platform.nonInteractiveAuthorizationCalls, 1);
+    expect(platform.interactiveAuthorizationCalls, 0);
+  });
 }
