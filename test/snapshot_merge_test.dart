@@ -567,6 +567,45 @@ void main() {
     );
   });
 
+  test('propagates a remote rename of the seeded welcome notebook', () async {
+    final local = AppDatabase(NativeDatabase.memory());
+    addTearDown(local.close);
+    final remote = SnapshotDocument(
+      schemaVersion: SnapshotDocument.currentSchemaVersion,
+      createdAt: DateTime.utc(2020, 1, 1),
+      deviceId: 'outro',
+      appVersion: '0.22.5',
+      notebooks: const [
+        {
+          'id': 1,
+          'name': 'Projeto remoto',
+          'sortOrder': 0,
+          'createdAt': '2020-01-01T00:00:00.000Z',
+          'updatedAt': '2020-01-01T00:00:00.000Z',
+        },
+      ],
+      notes: const [],
+      tags: const [],
+      noteTags: const [],
+      attachments: const [],
+      settings: const [],
+      syncIds: const [
+        {
+          'entity': 'notebook',
+          'localId': 1,
+          'syncId': AppDatabase.welcomeNotebookSyncId,
+        },
+      ],
+      tombstones: const [],
+    );
+
+    await SnapshotMergeService(local).merge(remote);
+    final welcome = (await local.allNotebooks()).firstWhere(
+      (row) => row.id == 1,
+    );
+    expect(welcome.name, 'Projeto remoto');
+  });
+
   test('reuses an existing local tag with the same name', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());

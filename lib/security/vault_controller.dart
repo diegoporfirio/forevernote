@@ -335,6 +335,7 @@ class VaultController extends Notifier<VaultState> {
     if (state.metadata == null) {
       return;
     }
+    DatabaseKeyGate.instance.lock();
     state = VaultState(
       status: VaultStatus.locked,
       metadata: state.metadata,
@@ -423,6 +424,7 @@ class VaultController extends Notifier<VaultState> {
 
   /// Removes the vault metadata and cached keys from this device.
   Future<void> deleteVault() async {
+    DatabaseKeyGate.instance.lock();
     await _storage.clearMetadata();
     await _storage.clearCachedMasterKey();
     await _storage.setBiometricsEnabled(false);

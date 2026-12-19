@@ -74,7 +74,7 @@ More details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Secure storage | flutter_secure_storage (Keychain, Keystore, DPAPI, WebCrypto) |
 | Google Drive | google_sign_in + googleapis (Android/iOS/macOS/web) and OAuth loopback (Windows) |
 | Biometrics | local_auth |
-| Localization | flutter_localizations + gen-l10n (ARB) |
+| Localization | flutter_localizations + Dart string maps (`lib/l10n`) |
 
 ## Getting started
 

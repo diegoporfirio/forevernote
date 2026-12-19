@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 3 | 16 |
-| P3 | 6 | 3 | 3 |
+| P2 | 19 | 7 | 12 |
+| P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-02/P2-07/P2-11, P3-01/P3-02/P3-03 done; P3-06 partial; P1-11c and P1-15b still pending; 375 tests passing).
+Last updated: 2026-12-19 (P2-03/P2-04/P2-05/P2-15 and P3-05/P3-06 complete; 379 tests passing; P1-11c and P1-15b remain).
 
 ---
 
@@ -306,13 +306,13 @@ Last updated: 2026-12-19 (P2-02/P2-07/P2-11, P3-01/P3-02/P3-03 done; P3-06 parti
   - Evidence: `lib/services/sync/snapshot_merge_service.dart:157-174`.
   - Two devices creating a tag before first sync. Resolve/deduplicate by name
     within the merge.
-- [ ] **P2-03 — Bootstrap: seeded "Minhas notas" can win over an older remote rename**
+- [x] **P2-03 — Bootstrap: seeded "Minhas notas" can win over an older remote rename**
   - Re-seeds default notebook name over a remote rename; reconcile bootstrap
     seed with remote state.
-- [ ] **P2-04 — Idempotency: applied-delta cursor drops names after 1000 entries**
+- [x] **P2-04 — Idempotency: applied-delta cursor drops names after 1000 entries**
   - Re-applying tombstones can duplicate preserved copies. Bound cursor without
     losing correctness (or persist tombstones/IDs safely).
-- [ ] **P2-05 — Web vault: `DatabaseKeyGate` keeps completed future with keys after lock**
+- [x] **P2-05 — Web vault: `DatabaseKeyGate` keeps completed future with keys after lock**
   - Evidence: `lib/data/database_key_gate_web.dart:29-59`.
   - Invalidate/clear the cached future and keys on lock.
 - [ ] **P2-06 — Metadata read errors/corruption become `VaultStatus.absent`**
@@ -352,7 +352,7 @@ Last updated: 2026-12-19 (P2-02/P2-07/P2-11, P3-01/P3-02/P3-03 done; P3-06 parti
   - Automatic errors only `debugPrint`; macOS only persists path, no
     security-scoped bookmark. Documented limitation, but add persistent
     bookmark and surface errors/status.
-- [ ] **P2-15 — Initial restore ignores `backup.error`**
+- [x] **P2-15 — Initial restore ignores `backup.error`**
   - Evidence: `lib/features/onboarding/restore_onboarding_screen.dart`.
   - Drive failures have no feedback.
 - [ ] **P2-16 — Accessibility gaps**
@@ -384,10 +384,10 @@ Last updated: 2026-12-19 (P2-02/P2-07/P2-11, P3-01/P3-02/P3-03 done; P3-06 parti
 - [ ] **P3-04 — `note_editor.dart` is 1916 lines and over-concentrated**
   - State, persistence, media, export and conflicts in one widget. Extract a
     testable `NoteEditingController`.
-- [ ] **P3-05 — Documentation drift**
+- [x] **P3-05 — Documentation drift**
   - `CONTRIBUTING.md` mentions ARB/gen-l10n but implementation uses Dart maps;
     some test names referenced are outdated. Update docs.
-- [~] **P3-06 — CI/dependency hygiene**
+- [x] **P3-06 — CI/dependency hygiene**
   - AGP one patch below notifications plugin recommendation; workflows lack
     timeout/concurrency; Dependabot misses Gradle/CocoaPods. Fix all.
 
@@ -472,8 +472,8 @@ Last updated: 2026-12-19 (P2-02/P2-07/P2-11, P3-01/P3-02/P3-03 done; P3-06 parti
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after P2/P3 batch: formatter clean, analyzer clean,
-  375 tests passing.)
+  (Re-run on 2026-12-19 after P2/P3 batch 2: formatter clean, analyzer clean,
+  379 tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
   on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
@@ -511,3 +511,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P1-11 partial | Added `AttachmentMetadata` and blob-free queries (`watchAttachmentMetadata`, `allAttachmentMetadata`, `attachmentsMetadataForNote`); editor chips/sync baselines/merge no longer load attachment bytes until open/save/delete-undo; attachment/file/image limits check `length()` before buffering; backup restore rejects oversized local files and Drive downloads stream with early size/expected checks; Web Clipper streams body with early max-bytes cutoff; search pending attachments queries only pending blobs. Content-addressed media/history checkpoints remain pending. | `database_crud_test` metadata assertions, `attachment_service_test` oversized file not read; full suite 374 passing | Stage 3 partial commit |
 | 2026-12-19 | P2-02 / P2-07 / P2-11 | Tag merge reuses existing local tag by name and maps sync id instead of violating UNIQUE; FTS query always quotes tokens/phrases so AND/OR/NOT no longer throw; permanent-delete cancel no longer pops the editor and back buttons fall back to `/` when there is no route to pop. | `snapshot_merge_test` concurrent tag; `search_index_test` operator queries; existing navigation tests; full suite 375 passing | Stage 3 partial commit |
 | 2026-12-19 | P3-01 / P3-02 / P3-03 / P3-06 partial | Tag/template length validation aligned (60/80) before DB error; share uses `plainTextFromDeltaJson` for tables/YouTube/placeholders; local folder backup writes temp then atomic rename; workflows get timeouts + concurrency and Dependabot covers Gradle/CocoaPods. AGP version update left pending. | `template_ui_test`, `notes_ui_test`, `file_backup_service_test` atomic cleanup, formatter/analyzer/suite | Stage 3 partial commit |
+| 2026-12-19 | P2-03 / P2-04 / P2-05 / P2-15 / P3-05 / P3-06 | Seeded welcome notebook yields to older remote rename; applied delta cursor no longer truncates at 1000; web `DatabaseKeyGate.lock()` clears the completed keys future and VaultController invokes it on lock/delete; restore onboarding shows `backup.error`; docs describe Dart string maps; AGP bumped to 9.1.1. | `snapshot_merge_test` rename; `backup_controller_test` 1001 applied names; `web_database_key_gate_test`; `restore_onboarding_test`; `android_release_config_test`; full suite 379 passing | Stage 3 partial commit |

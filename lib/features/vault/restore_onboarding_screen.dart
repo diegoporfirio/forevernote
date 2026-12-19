@@ -370,9 +370,9 @@ class _RestoreOnboardingScreenState
                     ),
                   ),
                 ],
-                if (_error != null) ...[
+                if (_error != null || backup.error != null) ...[
                   const SizedBox(height: 14),
-                  VaultErrorBanner(message: _error!),
+                  VaultErrorBanner(message: _error ?? backup.error!),
                 ],
                 if (_bytes != null) ...[
                   const SizedBox(height: 20),

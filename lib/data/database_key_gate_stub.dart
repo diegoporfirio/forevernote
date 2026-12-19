@@ -8,4 +8,6 @@ class DatabaseKeyGate {
   static final DatabaseKeyGate instance = DatabaseKeyGate._();
 
   Future<void> unlock(Uint8List masterKey) async {}
+
+  void lock() {}
 }

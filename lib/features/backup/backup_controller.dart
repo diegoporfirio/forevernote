@@ -848,11 +848,7 @@ class BackupController extends Notifier<BackupState> {
   }
 
   Future<void> _writeAppliedDeltas(Set<String> applied) async {
-    final values = applied.toList();
-    final trimmed = values.length > 1000
-        ? values.sublist(values.length - 1000)
-        : values;
-    await _db.setSetting('appliedDeltaFiles', jsonEncode(trimmed));
+    await _db.setSetting('appliedDeltaFiles', jsonEncode(applied.toList()));
   }
 
   Future<Uint8List> buildBackupBytes(VaultSession session) async {

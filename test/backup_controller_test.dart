@@ -1850,6 +1850,42 @@ void main() {
     expect(drive.manifestBytes, isNull);
   });
 
+  test('keeps applied delta names beyond one thousand entries', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-cursor');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final existing = List.generate(1001, (index) => 'delta_$index.fnec');
+    await database.setSetting('appliedDeltaFiles', jsonEncode(existing));
+    await database.createNote(
+      title: 'Nova alteração',
+      content: _delta('conteúdo'),
+    );
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isTrue,
+    );
+    final decoded = jsonDecode(
+      await database.getSetting('appliedDeltaFiles') ?? '[]',
+    ) as List;
+    expect(decoded, contains('delta_0.fnec'));
+    expect(decoded.length, greaterThan(1001));
+  });
+
   test(
     'manifest rejects a replaced snapshot before any local mutation',
     () async {

@@ -139,7 +139,16 @@ class SnapshotMergeService {
         if (localRow == null) {
           continue;
         }
-        if (notebook.updatedAt.isAfter(localRow.updatedAt)) {
+        final isSeedNotebook =
+            notebook.syncId == AppDatabase.welcomeNotebookSyncId &&
+            (localRow.name == 'Minhas notas' ||
+                localRow.name == AppStrings.tr('Minhas notas'));
+        final shouldUpdate =
+            notebook.updatedAt.isAfter(localRow.updatedAt) ||
+            (isSeedNotebook &&
+                notebook.name.trim().isNotEmpty &&
+                notebook.name != localRow.name);
+        if (shouldUpdate) {
           await (_db.update(
             _db.notebooks,
           )..where((row) => row.id.equals(localId))).write(

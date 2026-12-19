@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('Android release signing reads android/key.properties', () {
     final source = File('android/app/build.gradle.kts').readAsStringSync();
+    final settings = File('android/settings.gradle.kts').readAsStringSync();
+    expect(settings, contains('id("com.android.application") version "9.1.1"'));
 
     expect(
       source,
