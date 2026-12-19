@@ -6,10 +6,17 @@ import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
 
 class _FakeScheduler implements ReminderScheduler {
-  _FakeScheduler({this.supportsBackgroundScheduling = true});
+  _FakeScheduler({
+    this.supportsBackgroundScheduling = true,
+    this.failSchedule = false,
+  });
 
   @override
   final bool supportsBackgroundScheduling;
+  final bool failSchedule;
+
+  @override
+  Stream<int> get noteTapNoteIds => const Stream<int>.empty();
 
   bool initialized = false;
   bool permissionsRequested = false;
@@ -28,6 +35,9 @@ class _FakeScheduler implements ReminderScheduler {
 
   @override
   Future<void> schedule(Reminder reminder, String noteTitle) async {
+    if (failSchedule) {
+      throw const ReminderSchedulingException('notificações negadas');
+    }
     scheduled.add(reminder.id);
   }
 
@@ -147,5 +157,65 @@ void main() {
       (row) => row.entity == 'reminder' && row.localId == restored.single.id,
     );
     expect(restoredSyncId.syncId, sourceSyncId.syncId);
+  });
+
+  test(
+    'reports schedule failures and rolls back the created reminder',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final scheduler = _FakeScheduler(failSchedule: true);
+      final service = ReminderService(database: database, scheduler: scheduler);
+      final noteId = await database.createNote(
+        title: 'Falha ao agendar',
+        content: '[{"insert":"texto\\n"}]',
+      );
+
+      await expectLater(
+        service.create(
+          noteId: noteId,
+          remindAt: DateTime.now().add(const Duration(hours: 1)),
+          noteTitle: 'Falha ao agendar',
+        ),
+        throwsA(isA<ReminderSchedulingException>()),
+      );
+      expect(await database.allReminders(), isEmpty);
+    },
+  );
+
+  test('parses reminder notification payloads safely', () {
+    expect(reminderNoteIdFromPayload('note:42'), 42);
+    expect(reminderNoteIdFromPayload(' note:7 '), 7);
+    expect(reminderNoteIdFromPayload('note:0'), isNull);
+    expect(reminderNoteIdFromPayload('note:abc'), isNull);
+    expect(reminderNoteIdFromPayload('other:1'), isNull);
+    expect(reminderNoteIdFromPayload(null), isNull);
+  });
+
+  test('computes the delay to the next future reminder', () {
+    final now = DateTime(2026, 12, 19, 10);
+    Reminder reminder(int id, DateTime at, {bool done = false}) => Reminder(
+      id: id,
+      noteId: 1,
+      remindAt: at,
+      message: '',
+      done: done,
+      createdAt: now,
+    );
+    expect(nextReminderDelay(const [], now), isNull);
+    expect(
+      nextReminderDelay([
+        reminder(1, now.subtract(const Duration(minutes: 5))),
+        reminder(2, now.add(const Duration(days: 1)), done: true),
+      ], now),
+      isNull,
+    );
+    expect(
+      nextReminderDelay([
+        reminder(1, now.add(const Duration(hours: 3))),
+        reminder(2, now.add(const Duration(minutes: 15))),
+      ], now),
+      const Duration(minutes: 15),
+    );
   });
 }

@@ -69,6 +69,9 @@ class _FakeReminderScheduler implements ReminderScheduler {
   final List<int> scheduled = [];
 
   @override
+  Stream<int> get noteTapNoteIds => const Stream<int>.empty();
+
+  @override
   bool get supportsBackgroundScheduling => true;
 
   @override

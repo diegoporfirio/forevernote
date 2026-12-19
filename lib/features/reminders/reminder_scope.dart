@@ -1,5 +1,10 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show TableUpdate;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
@@ -8,6 +13,7 @@ import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
 import '../../services/service_providers.dart';
+import '../notes/notes_providers.dart';
 
 /// Initializes reminders after the vault unlocks and shows due reminders.
 class ReminderScope extends ConsumerStatefulWidget {
@@ -23,6 +29,9 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
   late final AppLifecycleListener _lifecycle;
   bool _initializing = false;
   bool _showing = false;
+  Timer? _dueTimer;
+  StreamSubscription<Set<TableUpdate>>? _reminderUpdates;
+  StreamSubscription<int>? _noteTaps;
 
   @override
   void initState() {
@@ -43,8 +52,18 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
 
   @override
   void dispose() {
+    _stopRuntime();
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  void _stopRuntime() {
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    _reminderUpdates?.cancel();
+    _reminderUpdates = null;
+    _noteTaps?.cancel();
+    _noteTaps = null;
   }
 
   Future<void> _initialize() async {
@@ -52,12 +71,66 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
       return;
     }
     _initializing = true;
+    _subscribeNoteTaps();
+    _subscribeReminderUpdates();
     try {
       await ref.read(reminderServiceProvider).initialize();
       await _checkDue();
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('Reminder initialization failed: $error');
+      }
     } finally {
       _initializing = false;
     }
+  }
+
+  void _subscribeNoteTaps() {
+    _noteTaps ??= ref
+        .read(reminderServiceProvider)
+        .scheduler
+        .noteTapNoteIds
+        .listen(_handleNoteTap);
+  }
+
+  void _subscribeReminderUpdates() {
+    final database = ref.read(databaseProvider);
+    _reminderUpdates ??= database.tableUpdates().listen((updates) {
+      if (updates.any(
+        (update) => update.table == database.reminders.actualTableName,
+      )) {
+        _checkDue();
+      }
+    });
+  }
+
+  void _handleNoteTap(int noteId) {
+    if (!mounted || !ref.read(vaultControllerProvider).isUnlocked) {
+      return;
+    }
+    ref.read(selectedNoteIdProvider.notifier).select(noteId);
+    context.go('/note/$noteId');
+  }
+
+  Future<void> _refreshNextDue() async {
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    if (!mounted || !ref.read(vaultControllerProvider).isUnlocked) {
+      return;
+    }
+    final service = ref.read(reminderServiceProvider);
+    final delay = await service.nextPendingDelay(service.now());
+    if (!mounted || delay == null) {
+      return;
+    }
+    final safeDelay = delay < const Duration(milliseconds: 250)
+        ? const Duration(milliseconds: 250)
+        : delay;
+    _dueTimer = Timer(safeDelay, () {
+      if (mounted) {
+        _checkDue();
+      }
+    });
   }
 
   Future<void> _checkDue() async {
@@ -68,31 +141,40 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
       return;
     }
     final due = await ref.read(reminderServiceProvider).dueNow();
-    if (due.isEmpty || !mounted) {
+    if (!mounted) {
+      return;
+    }
+    if (due.isEmpty) {
+      await _refreshNextDue();
       return;
     }
     _showing = true;
-    final entries = <_DueReminder>[];
-    for (final reminder in due) {
-      final note = await ref.read(databaseProvider).getNote(reminder.noteId);
-      if (note != null) {
-        entries.add(_DueReminder(reminder: reminder, note: note));
+    try {
+      final entries = <_DueReminder>[];
+      for (final reminder in due) {
+        final note = await ref.read(databaseProvider).getNote(reminder.noteId);
+        if (note != null) {
+          entries.add(_DueReminder(reminder: reminder, note: note));
+        }
       }
-    }
-    if (entries.isEmpty || !mounted) {
+      if (entries.isEmpty || !mounted) {
+        return;
+      }
+      final complete = await showDialog<bool>(
+        context: context,
+        builder: (context) => _DueRemindersDialog(entries: entries),
+      );
+      if (complete == true) {
+        for (final entry in entries) {
+          await ref.read(reminderServiceProvider).complete(entry.reminder);
+        }
+      }
+    } finally {
       _showing = false;
-      return;
-    }
-    final complete = await showDialog<bool>(
-      context: context,
-      builder: (context) => _DueRemindersDialog(entries: entries),
-    );
-    if (complete == true) {
-      for (final entry in entries) {
-        await ref.read(reminderServiceProvider).complete(entry.reminder);
+      if (mounted) {
+        await _refreshNextDue();
       }
     }
-    _showing = false;
   }
 
   @override
@@ -102,6 +184,8 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
       (previous, next) {
         if (next) {
           _initialize();
+        } else {
+          _stopRuntime();
         }
       },
     );

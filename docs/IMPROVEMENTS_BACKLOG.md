@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 17 | 2 |
+| P2 | 19 | 18 | 1 |
 | P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-01/P2-06/P2-10/P2-17/P2-18/P2-19 done; P1-11c, P1-15b, P3-04 and P2-13/P2-14 open).
+Last updated: 2026-12-19 (P2-13 done; only P2-14 open in P2; P1-11c, P1-15b and P3-04 open).
 
 ---
 
@@ -343,7 +343,7 @@ Last updated: 2026-12-19 (P2-01/P2-06/P2-10/P2-17/P2-18/P2-19 done; P1-11c, P1-1
   - Evidence: `lib/features/notes/note_editor.dart:698-765`.
   - PDF/HTML/Markdown toast success after cancel. Check result and show
     appropriate feedback.
-- [ ] **P2-13 — Reminders gaps**
+- [x] **P2-13 — Reminders gaps**
   - Only first pending reminder shown; due reminders with app open are not
     re-evaluated until another lifecycle event; payload `note:<id>` does not
     open the note; scheduling failures reported as success. Address all four
@@ -519,3 +519,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-10 | Table normalization records truncation (`truncated`, original counts), table embed shows a localized warning with original dimensions and disables add-row/add-column at limits; `addRow`/`addColumn` are no-ops at max. | `table_embed_test` truncated data + widget warning; `app_strings_test`; analyzer/tests | Stage 3 partial commit |
 | 2026-12-19 | P2-06 | `VaultStorage.readMetadata` now throws typed `VaultStorageException`/`VaultMetadataCorruptedException` on read failure/corrupt JSON; `VaultController` maps it to `VaultStatus.error` with recoverable retry; `VaultGate` shows an error screen instead of vault creation. | `vault_storage_test` corrupt/read failure/fallback; `vault_controller_test` error-and-retry; `vault_gate_test` error UI; delete-all tests use fake secure storage | Stage 3 partial commit |
 | 2026-12-19 | P2-01 | Added zone-scoped `AppDatabase.runInternalWrite` + `localTableUpdates()` stream so sync/restore writes are excluded from local-change tracking; `AutoSyncChangeTracker` records writes during a sync and schedules a follow-up change sync instead of a 3-second time suppression; change syncs bypass the one-minute open/resume throttle. | `auto_sync_decision_test` tracker/throttle; `auto_sync_scope_test` internal-write filter + paused-sync follow-up widget test; formatter/analyzer | Stage 3 partial commit |
+| 2026-12-19 | P2-13 | Note editor shows every pending reminder; `ReminderScope` schedules a timer for the next future reminder and listens for reminder table updates; notification responses/launch payloads open `note:<id>`; schedule failures throw and roll back newly created reminders; web unsupported scheduling remains explicit capability. | `reminders_test` failure rollback/payload/delay; `reminder_scope_test` timed due dialog + notification tap navigation; `note_editor_save_test` all reminders visible; formatter/analyzer | Stage 3 partial commit |

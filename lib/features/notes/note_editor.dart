@@ -1040,11 +1040,19 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             collapsed: compactKeyboard,
           ),
           if (!note.isTrashed && reminders.any((reminder) => !reminder.done))
-            _ReminderBanner(
-              reminder: reminders.firstWhere((reminder) => !reminder.done),
-              onDone: (reminder) =>
-                  ref.read(reminderServiceProvider).complete(reminder),
-              onDelete: (reminder) => _deleteReminder(reminder),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final reminder in reminders.where(
+                  (reminder) => !reminder.done,
+                ))
+                  _ReminderBanner(
+                    reminder: reminder,
+                    onDone: (reminder) =>
+                        ref.read(reminderServiceProvider).complete(reminder),
+                    onDelete: (reminder) => _deleteReminder(reminder),
+                  ),
+              ],
             ),
           NoteConflictBanner(
             noteId: note.id,

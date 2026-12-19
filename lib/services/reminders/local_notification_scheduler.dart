@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
@@ -18,10 +20,23 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
       'Note reminders created in ForeverNote.';
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final StreamController<int> _noteTapController =
+      StreamController<int>.broadcast();
   bool _initialized = false;
+  int? _pendingLaunchNoteId;
 
   @override
   bool get supportsBackgroundScheduling => !kIsWeb;
+
+  @override
+  Stream<int> get noteTapNoteIds => _noteTapController.stream;
+
+  void _handleNotificationResponse(NotificationResponse response) {
+    final noteId = reminderNoteIdFromPayload(response.payload);
+    if (noteId != null) {
+      _noteTapController.add(noteId);
+    }
+  }
 
   @override
   Future<void> initialize() async {
@@ -50,8 +65,25 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
       web: WebInitializationSettings(),
     );
     try {
-      await _plugin.initialize(settings: settings);
+      await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: _handleNotificationResponse,
+      );
       _initialized = true;
+      final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+      if (launchDetails != null && launchDetails.didNotificationLaunchApp) {
+        final noteId = reminderNoteIdFromPayload(
+          launchDetails.notificationResponse?.payload,
+        );
+        if (noteId != null) {
+          _pendingLaunchNoteId = noteId;
+        }
+      }
+      final pending = _pendingLaunchNoteId;
+      if (pending != null) {
+        _pendingLaunchNoteId = null;
+        _noteTapController.add(pending);
+      }
     } on Object {
       // Reminders remain available in-app even if notifications are denied.
     }
@@ -122,8 +154,8 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         payload: 'note:${reminder.noteId}',
       );
-    } on Object {
-      // The in-app reminder remains visible even without a system notification.
+    } on Object catch (error) {
+      throw reminderScheduleError(error);
     }
   }
 

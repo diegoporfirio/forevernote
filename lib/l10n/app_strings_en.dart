@@ -1368,6 +1368,8 @@ const Map<String, String> englishStrings = <String, String>{
       'Could not read vault data: {error}',
   'Não foi possível ler os dados do cofre': 'Could not read vault data',
   'Não foi possível ler os dados do cofre.': 'Could not read vault data.',
+  'Não foi possível agendar a notificação: {error}':
+      'Could not schedule the notification: {error}',
   'Nenhum dado foi apagado. Verifique o armazenamento seguro ou restaure um backup.':
       'No data was erased. Check secure storage or restore a backup.',
   'Tentar novamente': 'Try again',

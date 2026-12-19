@@ -1,11 +1,18 @@
+import 'package:flutter/foundation.dart';
+
 import '../../data/app_database.dart';
 import 'reminder_scheduler.dart';
 
 class ReminderService {
-  ReminderService({required this.database, required this.scheduler});
+  ReminderService({
+    required this.database,
+    required this.scheduler,
+    DateTime Function()? now,
+  }) : now = now ?? DateTime.now;
 
   final AppDatabase database;
   final ReminderScheduler scheduler;
+  final DateTime Function() now;
 
   bool get supportsBackgroundScheduling =>
       scheduler.supportsBackgroundScheduling;
@@ -24,8 +31,19 @@ class ReminderService {
         await database.deleteReminder(reminder.id);
         continue;
       }
-      await scheduler.schedule(reminder, note.title);
+      try {
+        await scheduler.schedule(reminder, note.title);
+      } on Object catch (error) {
+        if (kDebugMode) {
+          debugPrint('Reminder ${reminder.id} could not be scheduled: $error');
+        }
+      }
     }
+  }
+
+  Future<Duration?> nextPendingDelay(DateTime now) async {
+    final pending = await database.pendingReminders();
+    return nextReminderDelay(pending, now);
   }
 
   Future<Reminder> create({
@@ -40,7 +58,12 @@ class ReminderService {
       remindAt: remindAt,
       message: message,
     );
-    await scheduler.schedule(reminder, noteTitle);
+    try {
+      await scheduler.schedule(reminder, noteTitle);
+    } catch (_) {
+      await database.deleteReminder(reminder.id);
+      rethrow;
+    }
     return reminder;
   }
 
@@ -56,17 +79,22 @@ class ReminderService {
       remindAt: remindAt,
       message: message,
     );
-    await scheduler.schedule(
-      Reminder(
-        id: reminder.id,
-        noteId: reminder.noteId,
-        remindAt: remindAt,
-        message: message,
-        done: false,
-        createdAt: reminder.createdAt,
-      ),
-      noteTitle,
-    );
+    try {
+      await scheduler.schedule(
+        Reminder(
+          id: reminder.id,
+          noteId: reminder.noteId,
+          remindAt: remindAt,
+          message: message,
+          done: false,
+          createdAt: reminder.createdAt,
+        ),
+        noteTitle,
+      );
+    } catch (_) {
+      await scheduler.schedule(reminder, noteTitle).catchError((_) {});
+      rethrow;
+    }
   }
 
   Future<void> complete(Reminder reminder) async {
@@ -80,6 +108,6 @@ class ReminderService {
   }
 
   Future<List<Reminder>> dueNow() {
-    return database.dueReminders(DateTime.now());
+    return database.dueReminders(now());
   }
 }

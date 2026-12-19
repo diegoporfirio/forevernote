@@ -255,4 +255,32 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });
+
+  testWidgets('shows every pending reminder for the note', (tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Com dois lembretes',
+      content: _delta('conteúdo'),
+    );
+    await database.createReminder(
+      noteId: noteId,
+      remindAt: DateTime.now().add(const Duration(hours: 1)),
+      message: 'Primeiro lembrete',
+    );
+    await database.createReminder(
+      noteId: noteId,
+      remindAt: DateTime.now().add(const Duration(hours: 2)),
+      message: 'Segundo lembrete',
+    );
+
+    await _pumpEditor(tester, database: database, noteId: noteId);
+
+    expect(find.text('Primeiro lembrete'), findsOneWidget);
+    expect(find.text('Segundo lembrete'), findsOneWidget);
+    expect(find.text('Concluir'), findsNWidgets(2));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
 }
