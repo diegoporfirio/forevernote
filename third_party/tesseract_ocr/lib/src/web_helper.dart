@@ -34,8 +34,9 @@ class TesseractWebHelper {
   static TesseractWebOemConfig resolveOem(Map<String, dynamic>? options) {
     final rawOem = options?[TesseractConfig.ocrEngineMode]?.toString().trim();
     final int oem = int.tryParse(rawOem ?? '') ?? 3; // OEM.DEFAULT
-    // OEM 1 is LSTM_ONLY; all other modes (0, 2, 3) may require legacy core/data.
-    final bool useLegacy = oem != 1;
+    // DEFAULT (3) and LSTM_ONLY (1) use the LSTM traineddata shipped in the
+    // app assets; only legacy modes (0 and 2) need legacy core/data.
+    final bool useLegacy = oem == 0 || oem == 2;
     return TesseractWebOemConfig(oem: oem, useLegacy: useLegacy);
   }
 

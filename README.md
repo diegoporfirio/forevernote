@@ -165,10 +165,10 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Covered deltas are pruned after the configured retention; a full snapshot is kept for new-device restore. A device that missed pruned deltas bootstraps from the latest snapshot.
 - Renaming a tag locally is not propagated to other devices yet.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
-- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build enforces a Content Security Policy and Trusted Types allowlist for script sinks, blocks inline scripts, and pins the Tesseract.js CDN script with SRI.
+- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build enforces a Content Security Policy and Trusted Types allowlist for script sinks, blocks inline scripts, and self-hosts the Tesseract.js runtime under `web/tesseract/` with an SRI-pinned loader.
 - Quick unlock is available on Android, iOS, and macOS (bound to Android Keystore/Apple Keychain biometric access control). Windows unlocks with the vault password.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
-- OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
+- OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR uses the self-hosted runtime in `web/tesseract/` (Trusted Types-compatible worker/core); the image itself never leaves the device.
 - Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.
 - Folder backups are snapshots, not live sync: the other device must download the `.fnec` and restore it. The folder option is available on macOS, Windows, and Linux; on mobile use “Salvar backup em arquivo”.
 - On sandboxed macOS, the folder permission may need to be granted again after restarting the app.

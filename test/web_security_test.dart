@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -24,8 +26,8 @@ void main() {
     expect(csp, contains("object-src 'none'"));
     expect(csp, contains("base-uri 'self'"));
     expect(csp, contains('https://accounts.google.com'));
-    expect(csp, contains('https://cdn.jsdelivr.net'));
     expect(csp, contains("'wasm-unsafe-eval'"));
+    expect(csp, isNot(contains('cdn.jsdelivr.net')));
   });
 
   test('web index enforces Trusted Types with a policy allowlist', () {
@@ -37,6 +39,7 @@ void main() {
       'flutter-engine',
       'gis-dart',
       'flutter-tesseract',
+      'flutter-tesseract-worker',
     ]) {
       expect(csp, contains(policy));
     }
@@ -48,22 +51,44 @@ void main() {
     expect(html, contains('<script src="splash_screen.js"></script>'));
   });
 
-  test('Tesseract.js CDN script is pinned with an SRI hash', () {
+  test('Tesseract OCR runtime is self-hosted and SRI-pinned', () {
     final source = File('third_party/tesseract_ocr/lib/tesseract_ocr_web.dart')
         .readAsStringSync();
+    final loader = File('web/tesseract/tesseract.min.js');
+    final worker = File('web/tesseract/worker.min.js');
+    final core = File('web/tesseract/tesseract-core-simd.wasm.js');
+    expect(loader.existsSync(), isTrue);
+    expect(worker.existsSync(), isTrue);
+    expect(core.existsSync(), isTrue);
 
-    expect(
-      source,
-      contains(
-        "'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED'",
-      ),
-    );
-    expect(source, contains("'integrity'.toJS"));
-    expect(source, contains("'crossOrigin'.toJS, 'anonymous'.toJS"));
-    expect(source, contains("tesseractJsVersion = '6.0.1'"));
-    expect(source, contains("createPolicy"));
+    final digest = base64Encode(sha384.convert(loader.readAsBytesSync()).bytes);
+    expect(source, contains("'sha384-$digest'"));
+    expect(source, contains("'integrity'.toJS, tesseractJsSRI.toJS"));
+    expect(source, contains("'tesseract/tesseract.min.js'"));
+    expect(source, contains("'tesseract/worker.min.js'"));
+    expect(source, contains("'tesseract/tesseract-core-simd.wasm.js'"));
+    expect(source, contains("'workerPath': workerUrl"));
+    expect(source, contains("'corePath': coreUrl"));
+    expect(source, contains("'workerBlobURL': false"));
+    expect(source, contains('createPolicy'));
     expect(source, contains("'flutter-tesseract'"));
-    expect(source, contains("createScriptURL"));
+    expect(source, contains('createScriptURL'));
+    expect(source, contains("'__fnTrustedScriptUrl'"));
+    expect(source, isNot(contains('cdn.jsdelivr.net')));
+
+    final loaderSource = loader.readAsStringSync();
+    expect(loaderSource, contains('__fnTrustedScriptUrl'));
+    final workerSource = worker.readAsStringSync();
+    expect(workerSource, contains("createPolicy('flutter-tesseract-worker'"));
+    expect(workerSource, contains('createScriptURL'));
+    expect(workerSource, contains('importScripts'));
+
+    final browserCheck = File('tool/check_web_trusted_types.mjs')
+        .readAsStringSync();
+    expect(browserCheck, contains("Tesseract.createWorker('eng'"));
+    expect(browserCheck, contains('tesseract-core-simd.wasm.js'));
+    expect(browserCheck, contains('assets/assets/tessdata'));
+    expect(browserCheck, isNot(contains('cdn.jsdelivr.net')));
   });
 
   test('hosting layer denies framing via HTTP headers', () {

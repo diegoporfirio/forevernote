@@ -49,8 +49,8 @@ is in [AUDIT_PACKAGE.md](AUDIT_PACKAGE.md).
 | Primitive vectors | Argon2id reference vector and NIST AES-256-GCM vectors | Done |
 | Primitive vectors | AAD tampering rejected | Done |
 | Nonce/salt | Formal uniqueness argument documented in `docs/SECURITY.md` | Done |
-| Web XSS | CSP allowlist, no inline scripts, and pinned Tesseract.js SRI hash | Done |
-| Web XSS | Trusted Types (`require-trusted-types-for 'script'`) with policy allowlist (`flutter-js`, `flutter-engine`, `gis-dart`, `flutter-tesseract`) | Done |
+| Web XSS | CSP allowlist without CDN, no inline scripts, self-hosted Tesseract.js runtime, and SRI-pinned loader | Done |
+| Web XSS | Trusted Types (`require-trusted-types-for 'script'`) with policy allowlist (`flutter-js`, `flutter-engine`, `gis-dart`, `flutter-tesseract`, `flutter-tesseract-worker`) | Done |
 | Biometric cache | MK bound to OS biometric access control (Android Keystore strong biometric per operation; Apple Keychain `biometryCurrentSet`, device-only) | Done |
 | External audit | Independent review of the design and implementation | **Pending** |
 | Side channels | Argon2/AES timing and memory review | Documented; external review pending |
@@ -112,7 +112,8 @@ Automated simulator/emulator validation performed for this release:
   installed and launched with Keystore/SQLCipher startup smoke check.
 - **Web:** release build loaded in headless Chromium with CSP + Trusted Types;
   `tool/check_web_trusted_types.mjs` verifies disallowed policies/raw script
-  assignments are blocked and allowed policies still work.
+  assignments are blocked and runs a real OCR pass with the self-hosted
+  worker/core and bundled tessdata under the enforced policies.
 
 Physical biometric prompt behavior (cancel, lockout, enrollment change) and a
 real Google Drive OAuth account still require manual device/account validation.

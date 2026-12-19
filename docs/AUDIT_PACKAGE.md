@@ -31,7 +31,7 @@ model is in [SECURITY.md](SECURITY.md).
 | Per-snippet encryption | `lib/services/security/snippet_crypto.dart` | Each selected text gets its own Argon2id salt and password-derived key (bounds on memory/iterations/parallelism and ciphertext size), AES-256-GCM, AAD binds `forevernote:snippet:v1:<hint>`. Password never stored; placeholder replaces plaintext in Delta, search index, and export. |
 | Local database | `lib/data/database_bootstrap_io.dart`, `database_bootstrap_web.dart`, `database_key_store.dart`, `database_key_derivation.dart` | SQLCipher on native with a random 256-bit key in OS secure storage. Web: SQLite3MultipleCiphers WASM with HKDF-SHA256 key derived from MK, kept only in memory; legacy rekey flow preserves data on failure. |
 | Biometric quick unlock | `lib/security/vault_storage.dart`, `vault_controller.dart` | Cached MK stored separately from public metadata in OS-biometric-bound storage: Android `AndroidOptions.biometric` (Keystore AES-GCM, `enforceBiometrics: true`, `requireBiometricsPerOperation: true`, `strongBiometricOnly`, per-operation generation namespace); iOS/macOS Keychain `biometryCurrentSet` + `unlocked_this_device`. Legacy unprotected cache removed on load; recreated after password unlock. `local_auth` only checks availability/types. Quick unlock unavailable on Windows. |
-| Web hardening | `web/index.html`, `web/splash_screen.js`, `third_party/tesseract_ocr/lib/tesseract_ocr_web.dart` | CSP allowlist for scripts/assets/connections/frames/workers; Trusted Types enforced with `trusted-types flutter-js flutter-engine gis-dart flutter-tesseract` and `require-trusted-types-for 'script'`; `script-src` has no `'unsafe-inline'`; Tesseract.js loader validates the exact pinned URL with SRI. |
+| Web hardening | `web/index.html`, `web/splash_screen.js`, `web/tesseract/`, `third_party/tesseract_ocr/lib/tesseract_ocr_web.dart` | CSP allowlist for scripts/assets/connections/frames/workers without CDN origins; Trusted Types enforced with `trusted-types flutter-js flutter-engine gis-dart flutter-tesseract flutter-tesseract-worker` and `require-trusted-types-for 'script'`; `script-src` has no `'unsafe-inline'`; self-hosted Tesseract.js loader validates its pinned URL with SRI and its worker/core use Trusted Types policies. |
 
 ## Repository map for the auditor
 
@@ -45,7 +45,7 @@ model is in [SECURITY.md](SECURITY.md).
 - `lib/features/` — Riverpod UI/controllers (backup/restore/sync flows, settings, vault gate).
 - `docs/` — `SECURITY.md`, `SECURITY_AUDIT.md`, `SYNC.md`, `ARCHITECTURE.md`, this file.
 - `test/` — unit/widget/regression tests; `integration_test/` — platform integration tests.
-- `web/index.html` + `third_party/tesseract_ocr/` — browser security policy and pinned OCR loader.
+- `web/index.html` + `web/tesseract/` + `third_party/tesseract_ocr/` — browser security policy and self-hosted OCR runtime.
 - `integration_test/native_services_test.dart` — device-side SQLCipher and platform OCR validation.
 - `test/security_error_paths_test.dart` — fixed error-message/non-leak checks.
 
@@ -91,8 +91,9 @@ Evidence highlights:
   the release `build/web` loads with CSP + Trusted Types; Flutter renders
   (`flutter-view`/`flt-glass-pane` present), disallowed
   `createPolicy('evil-policy', ...)` and raw `script.src = ...` are blocked
-  (`TypeError`), and the allowed `flutter-tesseract` policy can create the
-  pinned script URL with no CSP violations.
+  (`TypeError`), and the self-hosted OCR runtime loads through the
+  `flutter-tesseract` / `flutter-tesseract-worker` policies and performs real
+  English OCR on a canvas image with no CSP or Trusted Types violations.
 
 ## Device/simulator validation matrix
 

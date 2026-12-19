@@ -138,8 +138,9 @@ payload: nonce (12) + ciphertext + GCM tag (16)
   and is not included in snapshots.
 - OCR runs on the device: Apple Vision on iOS/macOS, Tesseract on Android,
   Windows.Media.Ocr on Windows, and Tesseract.js in the browser. On the web, the
-  Tesseract.js runtime is loaded from a pinned jsDelivr URL with a Subresource
-  Integrity (SRI) hash and the page ships a Content Security Policy; the image
+  Tesseract.js loader, worker and core are self-hosted under `web/tesseract/`
+  with an SRI-pinned loader, Trusted Types-compatible worker/core loading, and
+  a Content Security Policy that no longer allows the jsDelivr CDN; the image
   bytes are processed locally and never uploaded.
 - Encrypted snippets are represented by a placeholder in the search index; their
   ciphertext and plaintext are never indexed.

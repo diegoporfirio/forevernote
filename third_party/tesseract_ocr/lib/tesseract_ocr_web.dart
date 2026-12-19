@@ -9,14 +9,38 @@ import 'package:tesseract_ocr/src/web_helper.dart';
 
 class TesseractOcrWeb {
   static const String tesseractJsVersion = '6.0.1';
-  static const String tesseractJsCdnUrl =
-      'https://cdn.jsdelivr.net/npm/tesseract.js@$tesseractJsVersion/dist/tesseract.min.js';
+
+  /// SHA-384 SRI of the self-hosted `tesseract.min.js` build.
+  static const String tesseractJsSRI =
+      'sha384-RiKHhkV5vU9viU4yqzlEZTEhvI8q9FZXHcEEiFeO1o11T2lOBndfTmzTBXTIk3mF';
+
+  static String get tesseractJsUrl =>
+      Uri.base.resolve('tesseract/tesseract.min.js').toString();
+  static String get workerUrl =>
+      Uri.base.resolve('tesseract/worker.min.js').toString();
+  static String get coreUrl =>
+      Uri.base.resolve('tesseract/tesseract-core-simd.wasm.js').toString();
 
   static Completer<void>? _scriptLoadCompleter;
   static JSObject? _trustedTypesPolicy;
 
-  /// Creates a Trusted Types policy that only allows the pinned Tesseract.js
-  /// CDN URL, keeping the dynamic script loader compatible with
+  static bool _isAllowedScriptUrl(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasScheme) {
+      return false;
+    }
+    final base = Uri.base;
+    if (uri.scheme != base.scheme ||
+        uri.host != base.host ||
+        uri.port != base.port) {
+      return false;
+    }
+    return uri.path == Uri.base.resolve('tesseract/tesseract.min.js').path ||
+        uri.path == Uri.base.resolve('tesseract/worker.min.js').path;
+  }
+
+  /// Creates a Trusted Types policy that only allows the self-hosted OCR
+  /// loader and worker URLs, keeping dynamic scripts compatible with
   /// `require-trusted-types-for 'script'`.
   static JSObject _ensureTrustedTypesPolicy(JSObject trustedTypes) {
     final existing = _trustedTypesPolicy;
@@ -27,7 +51,7 @@ class TesseractOcrWeb {
     options.setProperty(
       'createScriptURL'.toJS,
       ((JSString url) {
-        if (url.toDart != tesseractJsCdnUrl) {
+        if (!_isAllowedScriptUrl(url.toDart)) {
           throw StateError('Unexpected script URL: ${url.toDart}');
         }
         return url;
@@ -38,18 +62,24 @@ class TesseractOcrWeb {
       <JSAny?>['flutter-tesseract'.toJS, options],
     );
     _trustedTypesPolicy = policy;
+    // Patched self-hosted Tesseract.js uses this hook when spawning its worker.
+    globalContext['__fnTrustedScriptUrl'] =
+        ((JSString url) => policy.callMethod<JSAny>(
+              'createScriptURL'.toJS,
+              url,
+            )).toJS;
     return policy;
   }
 
   static JSAny _scriptUrl() {
     final trustedTypes = globalContext['trustedTypes'];
     if (trustedTypes.isUndefinedOrNull) {
-      return tesseractJsCdnUrl.toJS;
+      return tesseractJsUrl.toJS;
     }
     final policy = _ensureTrustedTypesPolicy(trustedTypes as JSObject);
     return policy.callMethod<JSAny>(
       'createScriptURL'.toJS,
-      tesseractJsCdnUrl.toJS,
+      tesseractJsUrl.toJS,
     );
   }
 
@@ -150,6 +180,9 @@ class TesseractOcrWeb {
       'gzip': gzip,
       'legacyCore': oemConfig.useLegacy,
       'legacyLang': oemConfig.useLegacy,
+      'workerPath': workerUrl,
+      'corePath': coreUrl,
+      'workerBlobURL': false,
     }.jsify()!;
 
     JSObject? worker;
@@ -280,12 +313,8 @@ class TesseractOcrWeb {
       'script'.toJS,
     );
     script.setProperty('src'.toJS, _scriptUrl());
-    // Pin the exact CDN bytes so a compromised CDN cannot inject script.
-    script.setProperty(
-      'integrity'.toJS,
-      'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED'
-          .toJS,
-    );
+    // Pin the exact self-hosted build bytes.
+    script.setProperty('integrity'.toJS, tesseractJsSRI.toJS);
     script.setProperty('crossOrigin'.toJS, 'anonymous'.toJS);
     script.setProperty('async'.toJS, true.toJS);
     script.setProperty(
@@ -305,7 +334,7 @@ class TesseractOcrWeb {
             PlatformException(
               code: 'TESSERACT_JS_LOAD_FAILED',
               message:
-                  'Failed to load tesseract.js from $tesseractJsCdnUrl. For offline or strict CSP environments, include tesseract.min.js via a <script> tag in web/index.html.',
+                  'Failed to load tesseract.js from $tesseractJsUrl. Ensure web/tesseract assets are deployed with the web build.',
             ),
           );
         }

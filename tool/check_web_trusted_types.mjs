@@ -46,6 +46,7 @@ const mime = {
   '.otf': 'font/otf',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.traineddata': 'application/octet-stream',
 };
 
 const server = createServer((req, res) => {
@@ -197,39 +198,91 @@ async function main() {
       directScriptSrc: (() => {
         const script = document.createElement('script');
         try {
-          script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+          script.src = new URL('tesseract/tesseract.min.js', location.href).href;
           return 'assigned';
         } catch (error) {
           return 'blocked:' + error.name;
         }
       })(),
-      tesseractPolicy: (() => {
-        try {
-          const policy = trustedTypes.createPolicy('flutter-tesseract', {
-            createScriptURL: (url) => url,
-          });
+    })`);
+
+    const ocr = await evaluate(`(async () => {
+      try {
+        const policy = trustedTypes.createPolicy('flutter-tesseract', {
+          createScriptURL: (url) => {
+            const parsed = new URL(url, location.href);
+            if (
+              parsed.origin !== location.origin ||
+              !parsed.pathname.includes('/tesseract/')
+            ) {
+              throw new TypeError('blocked:' + url);
+            }
+            return url;
+          },
+        });
+        window.__fnTrustedScriptUrl = (url) =>
+          typeof url === 'string' && trustedTypes
+            ? policy.createScriptURL(url)
+            : url;
+        await new Promise((resolve, reject) => {
           const script = document.createElement('script');
           script.src = policy.createScriptURL(
-            'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js',
+            new URL('tesseract/tesseract.min.js', location.href).href,
           );
-          return 'assigned:' + script.src;
-        } catch (error) {
-          return 'error:' + error.name + ':' + error.message;
-        }
-      })(),
-    })`);
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('loader failed'));
+          document.head.appendChild(script);
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 180;
+        const context = canvas.getContext('2d');
+        context.fillStyle = 'white';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = 'black';
+        context.font = '56px sans-serif';
+        context.fillText('HELLO OCR 123', 24, 110);
+        const image = canvas.toDataURL('image/png');
+        const worker = await Tesseract.createWorker('eng', 1, {
+          langPath: new URL('assets/assets/tessdata', location.href).href,
+          workerPath: new URL('tesseract/worker.min.js', location.href).href,
+          corePath: new URL(
+            'tesseract/tesseract-core-simd.wasm.js',
+            location.href,
+          ).href,
+          workerBlobURL: false,
+          legacyCore: false,
+          legacyLang: false,
+          gzip: false,
+        });
+        const result = await worker.recognize(image);
+        await worker.terminate();
+        return { ok: true, text: result.data.text };
+      } catch (error) {
+        return {
+          ok: false,
+          error: String(error),
+          stack: error && error.stack ? String(error.stack) : '',
+        };
+      }
+    })()`);
 
     socket.close();
 
+    const ocrText = String(ocr?.text ?? '').toUpperCase();
     const ok =
       loaded &&
       summary?.hasTrustedTypes === true &&
       summary?.defaultPolicy === null &&
       summary?.disallowedPolicy === 'blocked:TypeError' &&
       summary?.directScriptSrc === 'blocked:TypeError' &&
-      String(summary?.tesseractPolicy).startsWith('assigned:https://cdn.jsdelivr.net/');
+      ocr?.ok === true &&
+      ocrText.includes('HELLO') &&
+      ocrText.includes('123');
 
-    console.log(JSON.stringify({ ok, loaded, summary, problems }, null, 2));
+    console.log(
+      JSON.stringify({ ok, loaded, summary, ocr, problems }, null, 2),
+    );
     if (!ok || problems.length > 0) {
       process.exitCode = 1;
     }

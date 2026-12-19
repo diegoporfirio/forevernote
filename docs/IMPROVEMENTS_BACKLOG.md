@@ -33,13 +33,13 @@ Definition of done for every checked item (see `AGENTS.md`):
 | Area | Total | Done | Pending |
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
-| P1 | 15 | 13 | 2 |
+| P1 | 15 | 14 | 1 |
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (all P2 and P3 complete; only P1-11c and P1-15b remain).
+Last updated: 2026-12-19 (P1-15 complete; all P2/P3 complete; only P1-11c remains).
 
 ---
 
@@ -276,11 +276,11 @@ Last updated: 2026-12-19 (all P2 and P3 complete; only P1-11c and P1-15b remain)
     secrets; validate `apksigner`, `codesign`, `spctl`, notarization and
     Authenticode before upload.
 
-- [~] **P1-15 — Advertised web features do not work end-to-end**
+- [x] **P1-15 — Advertised web features do not work end-to-end**
   - [x] **P1-15a — YouTube:** player uses `srcdoc` with inline script and
     `youtube.com/iframe_api`, blocked by current CSP
     (`web/index.html:27-42`, `lib/features/notes/youtube_embed.dart:226-240`).
-  - [ ] **P1-15b — OCR:** default Tesseract path creates workers with plain
+  - [x] **P1-15b — OCR:** default Tesseract path creates workers with plain
     strings/Blob under Trusted Types; worker and core lack the same SRI
     protection as the loader.
   - [x] **P1-15c — Reminders:** plugin web does not support `zonedSchedule`;
@@ -522,3 +522,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-13 | Note editor shows every pending reminder; `ReminderScope` schedules a timer for the next future reminder and listens for reminder table updates; notification responses/launch payloads open `note:<id>`; schedule failures throw and roll back newly created reminders; web unsupported scheduling remains explicit capability. | `reminders_test` failure rollback/payload/delay; `reminder_scope_test` timed due dialog + notification tap navigation; `note_editor_save_test` all reminders visible; formatter/analyzer | Stage 3 partial commit |
 | 2026-12-19 | P2-14 | Added macOS security-scoped bookmark channel + Dart `FolderBookmarkService`, persisted bookmark in file settings, resolved bookmarks in folder saves, with rolled-back manual/auto failures and last backup/status shown in Backup screen; updated docs. | `file_backup_settings_test` bookmark/error persistence; `file_backup_service_test` bookmark channel + save via resolved path; `file_backup_status_test` automatic failure status + Backup UI error/last backup | Stage 3 partial commit |
 | 2026-12-19 | P3-04 | Extracted `NoteEditingController` (ChangeNotifier) for debounce, serialized saves, dirty tracking, failure stop/retry, encryption-secret batch persistence and conflict-save flush; widget delegates save state and safe disposal. | New `note_editing_controller_test` debounce/serialization/failure retry/conflict flush/dispose; existing editor/conflict/privacy tests; formatter/analyzer | Stage 3 partial commit |
+| 2026-12-19 | P1-15b | Self-hosted patched Tesseract.js loader/worker and SIMD core under `web/tesseract/` (SRI-pinned loader, Trusted Types-safe worker/core policies, no CDN in CSP), default web OCR uses LSTM assets, and the headless Chromium check runs real OCR under CSP + Trusted Types. | `web_security_test` policy/self-hosted/SRI/hash; `ocr_web_helper_test`; `node tool/check_web_trusted_types.mjs build/web` real OCR (`HELLO OCR 123`, no problems) | Stage 3 partial commit |
