@@ -1358,6 +1358,11 @@ const Map<String, String> englishStrings = <String, String>{
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
   'Não foi possível criar o backup.': 'Could not create the backup.',
+  'Falha no backup automático na pasta: {error}':
+      'Automatic folder backup failed: {error}',
+  'Não foi possível salvar o backup na pasta: {error}':
+      'Could not save the backup to the folder: {error}',
+  'Último backup na pasta: {date}': 'Last folder backup: {date}',
   'Não foi possível sincronizar.': 'Could not sync.',
   'Arquivo inválido.': 'Invalid file.',
   'Não foi possível acessar o armazenamento seguro do cofre: {error}':

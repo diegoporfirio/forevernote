@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../l10n/app_strings.dart';
+import 'folder_bookmark_service.dart';
 
 /// Saves encrypted backups to a user-chosen folder (for example, a Google
 /// Drive or OneDrive folder synced by the desktop client).
@@ -24,8 +25,11 @@ class FileBackupService {
     required String folder,
     required String fileName,
     required Uint8List bytes,
+    String? bookmark,
   }) async {
-    final file = File(p.join(folder, fileName));
+    final access = await const FolderBookmarkService().startAccess(bookmark);
+    final targetFolder = access?.path ?? folder;
+    final file = File(p.join(targetFolder, fileName));
     final temp = File('${file.path}.tmp');
     try {
       await temp.writeAsBytes(bytes, flush: true);
@@ -35,6 +39,8 @@ class FileBackupService {
         await temp.delete();
       }
       rethrow;
+    } finally {
+      await access?.release();
     }
     return file.path;
   }

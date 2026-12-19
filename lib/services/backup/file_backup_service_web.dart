@@ -12,6 +12,7 @@ class FileBackupService {
     required String folder,
     required String fileName,
     required Uint8List bytes,
+    String? bookmark,
   }) async {
     throw UnsupportedError('Folder backups are not available on the web.');
   }

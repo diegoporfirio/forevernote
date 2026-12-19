@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 18 | 1 |
+| P2 | 19 | 19 | 0 |
 | P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-13 done; only P2-14 open in P2; P1-11c, P1-15b and P3-04 open).
+Last updated: 2026-12-19 (all P2 complete; P1-11c, P1-15b and P3-04 remain).
 
 ---
 
@@ -348,7 +348,7 @@ Last updated: 2026-12-19 (P2-13 done; only P2-14 open in P2; P1-11c, P1-15b and 
     re-evaluated until another lifecycle event; payload `note:<id>` does not
     open the note; scheduling failures reported as success. Address all four
     and test.
-- [ ] **P2-14 — Folder backup operational risks**
+- [x] **P2-14 — Folder backup operational risks**
   - Automatic errors only `debugPrint`; macOS only persists path, no
     security-scoped bookmark. Documented limitation, but add persistent
     bookmark and surface errors/status.
@@ -520,3 +520,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-06 | `VaultStorage.readMetadata` now throws typed `VaultStorageException`/`VaultMetadataCorruptedException` on read failure/corrupt JSON; `VaultController` maps it to `VaultStatus.error` with recoverable retry; `VaultGate` shows an error screen instead of vault creation. | `vault_storage_test` corrupt/read failure/fallback; `vault_controller_test` error-and-retry; `vault_gate_test` error UI; delete-all tests use fake secure storage | Stage 3 partial commit |
 | 2026-12-19 | P2-01 | Added zone-scoped `AppDatabase.runInternalWrite` + `localTableUpdates()` stream so sync/restore writes are excluded from local-change tracking; `AutoSyncChangeTracker` records writes during a sync and schedules a follow-up change sync instead of a 3-second time suppression; change syncs bypass the one-minute open/resume throttle. | `auto_sync_decision_test` tracker/throttle; `auto_sync_scope_test` internal-write filter + paused-sync follow-up widget test; formatter/analyzer | Stage 3 partial commit |
 | 2026-12-19 | P2-13 | Note editor shows every pending reminder; `ReminderScope` schedules a timer for the next future reminder and listens for reminder table updates; notification responses/launch payloads open `note:<id>`; schedule failures throw and roll back newly created reminders; web unsupported scheduling remains explicit capability. | `reminders_test` failure rollback/payload/delay; `reminder_scope_test` timed due dialog + notification tap navigation; `note_editor_save_test` all reminders visible; formatter/analyzer | Stage 3 partial commit |
+| 2026-12-19 | P2-14 | Added macOS security-scoped bookmark channel + Dart `FolderBookmarkService`, persisted bookmark in file settings, resolved bookmarks in folder saves, with rolled-back manual/auto failures and last backup/status shown in Backup screen; updated docs. | `file_backup_settings_test` bookmark/error persistence; `file_backup_service_test` bookmark channel + save via resolved path; `file_backup_status_test` automatic failure status + Backup UI error/last backup | Stage 3 partial commit |

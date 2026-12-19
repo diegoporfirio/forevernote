@@ -35,7 +35,11 @@ instead.
 
 ## macOS sandbox note
 
-The macOS build is sandboxed. The folder permission is granted for the app
-session; after restarting the app, you may need to choose the folder again. If
-the automatic backup fails silently, open the backup screen and tap
-**Salvar backup na pasta** to re-grant access and see the error.
+The macOS build is sandboxed. When you choose a folder, ForeverNote stores a
+security-scoped bookmark in the encrypted database and resolves it on later
+launches, so the folder permission survives restarts. If the bookmark is stale
+or the folder was moved/removed, choose the folder again from the backup screen.
+
+Automatic folder backup failures are no longer silent: the last error and the
+last successful backup time are shown in **Backup → Backup em arquivo →
+Pasta de backup**. A successful manual or automatic backup clears the error.

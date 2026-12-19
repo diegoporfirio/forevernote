@@ -13,6 +13,7 @@ import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
+import '../../services/backup/folder_bookmark_service.dart';
 import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/snapshot_file.dart';
 import '../../widgets/dialogs.dart';
@@ -104,7 +105,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final service = ref.read(fileBackupServiceProvider);
     final folder = await service.chooseFolder();
     if (folder != null && mounted) {
-      await ref.read(fileBackupSettingsProvider.notifier).setFolder(folder);
+      final bookmark = await const FolderBookmarkService().createBookmark(
+        folder,
+      );
+      await ref
+          .read(fileBackupSettingsProvider.notifier)
+          .setFolder(folder, bookmark: bookmark);
     }
   }
 
@@ -124,7 +130,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (folder == null) {
         return;
       }
-      await settingsController.setFolder(folder);
+      final bookmark = await const FolderBookmarkService().createBookmark(
+        folder,
+      );
+      await settingsController.setFolder(folder, bookmark: bookmark);
+      settings = settings.copyWith(folder: folder, bookmark: bookmark);
     }
     if (!mounted) {
       return;
@@ -139,6 +149,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         folder: folder,
         fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
         bytes: bytes,
+        bookmark: settings.bookmark,
       );
       await settingsController.markBackup(now);
       if (mounted) {
@@ -148,6 +159,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         );
       }
     } catch (error) {
+      await settingsController.markError(
+        AppStrings.tr(
+          'Não foi possível salvar o backup na pasta: {error}',
+          args: {'error': error},
+        ),
+      );
       if (mounted) {
         showAppSnack(
           context,
@@ -721,21 +738,77 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                 ? null
                                 : _exportToFolder,
                           ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: fileSettings.auto,
-                            onChanged: (value) => ref
-                                .read(fileBackupSettingsProvider.notifier)
-                                .setAuto(value),
-                            title: Text(
-                              context.tr('Backup automático na pasta'),
-                            ),
-                            subtitle: Text(
-                              context.tr(
-                                'Uma vez por dia enquanto o app estiver aberto.',
+                          Material(
+                            color: Colors.transparent,
+                            child: SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: fileSettings.auto,
+                              onChanged: (value) => ref
+                                  .read(fileBackupSettingsProvider.notifier)
+                                  .setAuto(value),
+                              title: Text(
+                                context.tr('Backup automático na pasta'),
+                              ),
+                              subtitle: Text(
+                                context.tr(
+                                  'Uma vez por dia enquanto o app estiver aberto.',
+                                ),
                               ),
                             ),
                           ),
+                          if (fileSettings.lastError != null)
+                            Container(
+                              key: const ValueKey('file-backup-error'),
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .errorContainer
+                                    .withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.error_outline,
+                                    size: 17,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onErrorContainer,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      fileSettings.lastError!,
+                                      style: context.texts.bodySmall?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onErrorContainer,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (fileSettings.lastBackupAt != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Text(
+                                context.tr(
+                                  'Último backup na pasta: {date}',
+                                  args: {
+                                    'date': formatFullDate(
+                                      fileSettings.lastBackupAt!,
+                                    ),
+                                  },
+                                ),
+                                style: context.texts.bodySmall?.copyWith(
+                                  color: palette.inkMuted,
+                                ),
+                              ),
+                            ),
                         ],
                       ],
                       Divider(height: 1, color: palette.divider),

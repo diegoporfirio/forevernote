@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_config.dart';
+import '../../l10n/app_strings.dart';
 import '../../core/formatting.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
@@ -96,12 +97,24 @@ class _FileBackupScopeState extends ConsumerState<FileBackupScope> {
         folder: settings.folder!,
         fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
         bytes: bytes,
+        bookmark: settings.bookmark,
       );
       await ref.read(fileBackupSettingsProvider.notifier).markBackup(now);
     } catch (error) {
-      // Automatic backups must never break the app.
+      // Automatic backups must never break the app, but the failure must be
+      // visible in the backup screen instead of being silently swallowed.
       if (kDebugMode) {
         debugPrint('Automatic file backup failed: $error');
+      }
+      if (mounted) {
+        await ref
+            .read(fileBackupSettingsProvider.notifier)
+            .markError(
+              AppStrings.tr(
+                'Falha no backup automático na pasta: {error}',
+                args: {'error': error},
+              ),
+            );
       }
     } finally {
       _running = false;

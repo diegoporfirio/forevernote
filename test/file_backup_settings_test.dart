@@ -90,4 +90,36 @@ void main() {
     );
     expect(await database.getSetting('backupFolderAuto'), 'true');
   });
+
+  test('persists the macOS bookmark and clears errors after success', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(database)],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(fileBackupSettingsProvider.future);
+    final controller = container.read(fileBackupSettingsProvider.notifier);
+    await controller.setFolder('/tmp/forevernote', bookmark: 'Ym9va21hcms=');
+    await controller.markError('Falha no backup automático');
+    var settings = container.read(fileBackupSettingsProvider).value!;
+    expect(settings.bookmark, 'Ym9va21hcms=');
+    expect(settings.lastError, 'Falha no backup automático');
+    expect(await database.getSetting('backupFolderBookmark'), 'Ym9va21hcms=');
+
+    final reloaded = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(database)],
+    );
+    addTearDown(reloaded.dispose);
+    final loaded = await reloaded.read(fileBackupSettingsProvider.future);
+    expect(loaded.bookmark, 'Ym9va21hcms=');
+    expect(loaded.lastError, 'Falha no backup automático');
+
+    await controller.markBackup(now);
+    settings = container.read(fileBackupSettingsProvider).value!;
+    expect(settings.lastError, isNull);
+    expect(settings.lastBackupAt, now);
+    expect(await database.getSetting('backupFolderLastError'), '');
+  });
 }
