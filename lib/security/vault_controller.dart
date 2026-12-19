@@ -202,7 +202,7 @@ class VaultController extends Notifier<VaultState> {
     );
   }
 
-  Future<void> unlockWithBiometrics() async {
+  Future<bool> unlockWithBiometrics() async {
     final metadata = state.metadata;
     if (metadata == null) {
       throw _unlockError('Nenhum cofre encontrado.');
@@ -215,6 +215,9 @@ class VaultController extends Notifier<VaultState> {
       // The OS prompts for biometrics while decrypting the protected key.
       cached = await _storage.readCachedMasterKey();
     } on PlatformException catch (error) {
+      if (_isBiometricPromptCancellation(error)) {
+        return false;
+      }
       await _storage.invalidateCachedMasterKey();
       _markCachedKeyUnavailable(metadata);
       final message = error.message ?? '';
@@ -243,6 +246,32 @@ class VaultController extends Notifier<VaultState> {
       hasCachedKey: true,
       biometricType: state.biometricType,
     );
+    return true;
+  }
+
+  /// Whether a platform biometric error means the user dismissed the prompt,
+  /// which must not invalidate the protected cached key.
+  static bool _isBiometricPromptCancellation(PlatformException error) {
+    final message = (error.message ?? '').toLowerCase();
+    final details = error.details?.toString().toLowerCase() ?? '';
+    if (message.contains('cancel') || details.contains('cancel')) {
+      return true;
+    }
+    // Android BiometricPrompt error codes:
+    // 5 = canceled, 10 = user canceled (back/gesture), 13 = negative button.
+    final match = RegExp(r'biometric authentication error \[(\d+)\]')
+        .firstMatch(message);
+    if (match != null) {
+      final code = int.tryParse(match.group(1)!);
+      if (code == 5 || code == 10 || code == 13) {
+        return true;
+      }
+    }
+    // Apple errSecUserCanceled.
+    if (error.details == -128 || details.contains('-128')) {
+      return true;
+    }
+    return false;
   }
 
   Future<void> setBiometricsEnabled(bool enabled) async {

@@ -22,13 +22,32 @@ class UnlockScreen extends ConsumerStatefulWidget {
 
 class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   final _passwordController = TextEditingController();
+  final _passwordFocusNode = FocusNode();
   bool _obscure = true;
   bool _busy = false;
+  bool _autoPrompted = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _autoPrompted) {
+        return;
+      }
+      final vault = ref.read(vaultControllerProvider);
+      if (!vault.canQuickUnlock) {
+        return;
+      }
+      _autoPrompted = true;
+      unawaited(_unlockWithBiometrics(auto: true));
+    });
+  }
 
   @override
   void dispose() {
     _passwordController.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
   }
 
@@ -66,13 +85,22 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
   }
 
-  Future<void> _unlockWithBiometrics() async {
+  Future<void> _unlockWithBiometrics({bool auto = false}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await ref.read(vaultControllerProvider.notifier).unlockWithBiometrics();
+      final unlocked = await ref
+          .read(vaultControllerProvider.notifier)
+          .unlockWithBiometrics();
+      if (!unlocked && auto && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _passwordFocusNode.requestFocus();
+          }
+        });
+      }
     } on VaultUnlockException catch (error) {
       if (mounted) {
         setState(() => _error = error.message);
@@ -151,8 +179,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
           children: [
             TextField(
               controller: _passwordController,
+              focusNode: _passwordFocusNode,
               obscureText: _obscure,
-              autofocus: true,
+              autofocus: !vault.canQuickUnlock,
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => _unlockWithPassword(),
               decoration: InputDecoration(

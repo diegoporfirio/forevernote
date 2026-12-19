@@ -387,6 +387,48 @@ void main() {
     expect(storage.biometrics, isFalse);
   });
 
+  test('canceling the biometric prompt keeps quick unlock available', () async {
+    final storage = _FakeVaultStorage();
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-cancelar');
+    storage
+      ..metadata = creation.metadata
+      ..cachedKey = creation.masterKey
+      ..biometrics = true;
+    final biometrics = _FakeBiometricAuth()
+      ..supported = true
+      ..types = const [BiometricType.fingerprint];
+    final container = _container(storage, biometrics: biometrics);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.locked);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    storage.readError = PlatformException(
+      code: 'Exception encountered',
+      message: 'Biometric authentication error [10]: User canceled',
+    );
+    expect(await controller.unlockWithBiometrics(), isFalse);
+    expect(storage.invalidateCalls, 0);
+    var state = container.read(vaultControllerProvider);
+    expect(state.isUnlocked, isFalse);
+    expect(state.hasCachedKey, isTrue);
+    expect(state.biometricsEnabled, isTrue);
+    expect(state.canQuickUnlock, isTrue);
+
+    storage.readError = PlatformException(
+      code: 'Unexpected security result code',
+      message: 'User canceled',
+      details: -128,
+    );
+    expect(await controller.unlockWithBiometrics(), isFalse);
+    state = container.read(vaultControllerProvider);
+    expect(state.canQuickUnlock, isTrue);
+
+    storage.readError = null;
+    expect(await controller.unlockWithBiometrics(), isTrue);
+    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+  });
+
   test('does not offer quick unlock when no biometrics are enrolled', () async {
     final storage = _FakeVaultStorage();
     final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
