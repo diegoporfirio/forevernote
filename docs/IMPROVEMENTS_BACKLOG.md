@@ -37,7 +37,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 3 | 2 |
-| New features | 10 | 3 | 7 |
+| New features | 10 | 4 | 6 |
 
 Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
@@ -427,7 +427,7 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
 - [ ] **F-4 — Export by notebook/selection**
   - Selective `.fnec` and portable ZIP with Markdown/HTML + attachments,
     without exporting the whole vault.
-- [ ] **F-5 — Saved searches and structural filters**
+- [x] **F-5 — Saved searches and structural filters**
   - No notebook, no tag, has attachments, overdue reminder, updated in N days,
     configurable sort.
 - [x] **F-6 — History checkpoints and diff**
@@ -528,3 +528,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | S-4 / F-6 | Added named history checkpoints (`label`/`isCheckpoint`, DB v13 migration, pruning preserves checkpoints), text diff engine, history dialog checkpoint save/delete and side-by-side diff before restoring, snapshot/restore of checkpoint metadata. | `text_diff_test`; `note_versions_test` checkpoint prune/snapshot/restore; `note_history_dialog_test` UI diff/checkpoint; `database_migration_test`; formatter/analyzer | Stage 4 partial commit |
 | 2026-12-19 | F-1 | Added persisted backup health metadata (last attempt/success/operation/error), Drive used-space refresh (snapshots + deltas), a backup health card in Backup with error/status and refresh, and a safe restore test that downloads/decrypts/restores the latest snapshot into a disposable database. | `backup_controller_test` health persistence/failure/space + disposable restore test; `file_backup_status_test` health UI card; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-2 | Added recurrence to reminders (DB v14 migration + sync/snapshot merge), recurring completion advances next occurrence, snooze/edit support, a Reminder center route/list with overdue/upcoming sections, note open, edit dialog with recurrence chips, snooze actions, completion/deletion, and explicit platform capability banner; access from sidebar/settings. | `reminders_test` recurrence rollover/month clamp/snooze/update/snapshot recurrence; `reminder_center_test` UI sections/capability; `snapshot_merge_test` recurrence sync; migration tests; analyzer/formatter | Stage 4 partial commit |
+| 2026-12-19 | F-5 | Extended note filters with no notebook/no tag/has attachments/overdue reminder/updated within 7/30 days and sorting, implemented SQL + FTS query support, persisted saved searches in settings, and added a filters/saved-searches dialog with chip toggles and header badge. | `notes_filter_test` JSON/filter SQL/saved search persistence/dialog widget; analyzer/formatter | Stage 4 partial commit |

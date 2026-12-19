@@ -34,6 +34,8 @@ class AttachmentMetadata {
   final DateTime createdAt;
 }
 
+enum NoteSortOrder { updatedDesc, updatedAsc, createdDesc, titleAsc }
+
 @DriftDatabase(
   tables: [
     Notebooks,
@@ -627,6 +629,12 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<Note>> watchNotes({
     int? notebookId,
     int? tagId,
+    bool noNotebook = false,
+    bool noTag = false,
+    bool hasAttachments = false,
+    bool overdueReminder = false,
+    int? updatedWithinDays,
+    NoteSortOrder sort = NoteSortOrder.updatedDesc,
     bool trashed = false,
     bool pinnedOnly = false,
     String query = '',
@@ -634,12 +642,35 @@ class AppDatabase extends _$AppDatabase {
     final statement = select(notes);
     if (notebookId != null) {
       statement.where((t) => t.notebookId.equals(notebookId));
+    } else if (noNotebook) {
+      statement.where((t) => t.notebookId.isNull());
     }
     if (tagId != null) {
       final taggedNotes = selectOnly(noteTags)
         ..addColumns([noteTags.noteId])
         ..where(noteTags.tagId.equals(tagId));
       statement.where((t) => t.id.isInQuery(taggedNotes));
+    } else if (noTag) {
+      final taggedNotes = selectOnly(noteTags)..addColumns([noteTags.noteId]);
+      statement.where((t) => t.id.isNotInQuery(taggedNotes));
+    }
+    if (hasAttachments) {
+      final withAttachments = selectOnly(attachments)
+        ..addColumns([attachments.noteId]);
+      statement.where((t) => t.id.isInQuery(withAttachments));
+    }
+    if (overdueReminder) {
+      final overdue = selectOnly(reminders)
+        ..addColumns([reminders.noteId])
+        ..where(
+          reminders.done.equals(false) &
+              reminders.remindAt.isSmallerOrEqualValue(DateTime.now()),
+        );
+      statement.where((t) => t.id.isInQuery(overdue));
+    }
+    if (updatedWithinDays != null && updatedWithinDays > 0) {
+      final cutoff = DateTime.now().subtract(Duration(days: updatedWithinDays));
+      statement.where((t) => t.updatedAt.isBiggerOrEqualValue(cutoff));
     }
     statement.where((t) => t.isTrashed.equals(trashed));
     if (pinnedOnly) {
@@ -654,6 +685,12 @@ class AppDatabase extends _$AppDatabase {
             match: match,
             notebookId: notebookId,
             tagId: tagId,
+            noNotebook: noNotebook,
+            noTag: noTag,
+            hasAttachments: hasAttachments,
+            overdueReminder: overdueReminder,
+            updatedWithinDays: updatedWithinDays,
+            sort: sort,
             trashed: trashed,
             pinnedOnly: pinnedOnly,
           );
@@ -679,7 +716,20 @@ class AppDatabase extends _$AppDatabase {
     }
     statement.orderBy([
       (t) => OrderingTerm(expression: t.isPinned, mode: OrderingMode.desc),
-      (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ...switch (sort) {
+        NoteSortOrder.updatedDesc => [
+          (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+        ],
+        NoteSortOrder.updatedAsc => [
+          (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.asc),
+        ],
+        NoteSortOrder.createdDesc => [
+          (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
+        ],
+        NoteSortOrder.titleAsc => [
+          (t) => OrderingTerm(expression: t.title, mode: OrderingMode.asc),
+        ],
+      },
     ]);
     return statement.watch();
   }
@@ -688,6 +738,12 @@ class AppDatabase extends _$AppDatabase {
     required String match,
     required int? notebookId,
     required int? tagId,
+    required bool noNotebook,
+    required bool noTag,
+    required bool hasAttachments,
+    required bool overdueReminder,
+    required int? updatedWithinDays,
+    required NoteSortOrder sort,
     required bool trashed,
     required bool pinnedOnly,
   }) {
@@ -696,12 +752,33 @@ class AppDatabase extends _$AppDatabase {
     if (notebookId != null) {
       conditions.add('n.notebook_id = ?');
       variables.add(Variable.withInt(notebookId));
+    } else if (noNotebook) {
+      conditions.add('n.notebook_id IS NULL');
     }
     if (tagId != null) {
       conditions.add(
         'n.id IN (SELECT note_id FROM note_tags WHERE tag_id = ?)',
       );
       variables.add(Variable.withInt(tagId));
+    } else if (noTag) {
+      conditions.add('n.id NOT IN (SELECT note_id FROM note_tags)');
+    }
+    if (hasAttachments) {
+      conditions.add('n.id IN (SELECT note_id FROM attachments)');
+    }
+    if (overdueReminder) {
+      conditions.add(
+        'n.id IN (SELECT note_id FROM reminders WHERE done = 0 AND remind_at <= ?)',
+      );
+      variables.add(Variable.withDateTime(DateTime.now()));
+    }
+    if (updatedWithinDays != null && updatedWithinDays > 0) {
+      conditions.add('n.updated_at >= ?');
+      variables.add(
+        Variable.withDateTime(
+          DateTime.now().subtract(Duration(days: updatedWithinDays)),
+        ),
+      );
     }
     if (pinnedOnly) {
       conditions.add('n.is_pinned = 1');
@@ -717,13 +794,26 @@ class AppDatabase extends _$AppDatabase {
       ..add(Variable.withString(match))
       ..add(Variable.withString(match))
       ..add(Variable.withString(match));
+    final order = switch (sort) {
+      NoteSortOrder.updatedDesc => 'n.updated_at DESC',
+      NoteSortOrder.updatedAsc => 'n.updated_at ASC',
+      NoteSortOrder.createdDesc => 'n.created_at DESC',
+      NoteSortOrder.titleAsc => 'n.title ASC',
+    };
     final sql =
         'SELECT n.* FROM notes n WHERE ${conditions.join(' AND ')} '
-        'ORDER BY n.is_pinned DESC, n.updated_at DESC';
+        'ORDER BY n.is_pinned DESC, $order';
     return customSelect(
       sql,
       variables: variables,
-      readsFrom: {notes, attachmentTexts, noteImageTexts},
+      readsFrom: {
+        notes,
+        attachmentTexts,
+        noteImageTexts,
+        attachments,
+        reminders,
+        noteTags,
+      },
     ).watch().map((rows) => rows.map((row) => notes.map(row.data)).toList());
   }
 

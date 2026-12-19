@@ -15,6 +15,7 @@ import 'attachment_viewer.dart';
 import 'notes_actions.dart';
 import 'web_clip_dialog.dart';
 import 'template_picker_dialog.dart';
+import 'notes_filter_dialog.dart';
 import 'notes_providers.dart';
 
 class NotesListPanel extends ConsumerStatefulWidget {
@@ -206,6 +207,14 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                           ],
                         ),
                       ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Filtros e buscas salvas'),
+                    onPressed: () => showNotesFilterDialog(context, ref),
+                    icon: Badge(
+                      isLabelVisible: filter.hasStructuralFilters,
+                      child: const Icon(Icons.tune, size: 20),
                     ),
                   ),
                   IconButton(
