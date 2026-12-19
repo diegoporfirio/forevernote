@@ -766,13 +766,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             title: title.isEmpty ? AppStrings.tr('Nota') : title,
           );
       final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
-      await FileSaver.instance.saveAs(
+      final saved = await FileSaver.instance.saveAs(
         name: name,
         bytes: bytes,
         fileExtension: 'pdf',
         mimeType: MimeType.pdf,
       );
-      if (mounted) {
+      if (mounted && saved != null && saved.isNotEmpty) {
         showAppSnack(context, context.tr('Nota exportada em PDF.'));
       }
     } catch (error) {
@@ -804,14 +804,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         .read(htmlServiceProvider)
         .exportDelta(delta, title: title.isEmpty ? context.tr('Nota') : title);
     final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
-    await FileSaver.instance.saveAs(
+    final saved = await FileSaver.instance.saveAs(
       name: name,
       bytes: utf8.encode(html),
       fileExtension: 'html',
       mimeType: MimeType.custom,
       customMimeType: 'text/html',
     );
-    if (mounted) {
+    if (mounted && saved != null && saved.isNotEmpty) {
       showAppSnack(context, context.tr('Nota exportada em HTML.'));
     }
   }
@@ -825,13 +825,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     final markdown = ref.read(markdownServiceProvider).exportDelta(delta);
     final title = _titleController.text.trim();
     final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
-    await FileSaver.instance.saveAs(
+    final saved = await FileSaver.instance.saveAs(
       name: name,
       bytes: utf8.encode(markdown),
       fileExtension: 'md',
       mimeType: MimeType.text,
     );
-    if (mounted) {
+    if (mounted && saved != null && saved.isNotEmpty) {
       showAppSnack(context, context.tr('Nota exportada em Markdown.'));
     }
   }

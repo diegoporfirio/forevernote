@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,11 +37,22 @@ class NotesListPanel extends ConsumerStatefulWidget {
 
 class _NotesListPanelState extends ConsumerState<NotesListPanel> {
   final _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) {
+        ref.read(notesFilterProvider.notifier).setQuery(value);
+      }
+    });
   }
 
   String _title(
@@ -112,6 +125,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
     final selectedId = ref.watch(selectedNoteIdProvider);
 
     ref.listen(notesFilterProvider.select((state) => state.query), (_, next) {
+      _searchDebounce?.cancel();
       if (_searchController.text != next) {
         _searchController.value = TextEditingValue(
           text: next,
@@ -216,8 +230,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: TextField(
                 controller: _searchController,
-                onChanged: (value) =>
-                    ref.read(notesFilterProvider.notifier).setQuery(value),
+                onChanged: _onSearchChanged,
                 decoration: InputDecoration(
                   hintText: context.tr('Buscar em notas, PDFs e imagens…'),
                   prefixIcon: const Icon(Icons.search, size: 18),
@@ -231,6 +244,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                       : IconButton(
                           tooltip: context.tr('Limpar busca'),
                           onPressed: () {
+                            _searchDebounce?.cancel();
                             _searchController.clear();
                             ref.read(notesFilterProvider.notifier).setQuery('');
                           },

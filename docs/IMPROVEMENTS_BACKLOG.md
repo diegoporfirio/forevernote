@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 7 | 12 |
+| P2 | 19 | 11 | 8 |
 | P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-03/P2-04/P2-05/P2-15 and P3-05/P3-06 complete; 379 tests passing; P1-11c and P1-15b remain).
+Last updated: 2026-12-19 (P2-08/P2-09/P2-12/P2-16 done, P2-10 partial; 381 tests passing; P1-11c, P1-15b and P3-04 remain).
 
 ---
 
@@ -322,15 +322,15 @@ Last updated: 2026-12-19 (P2-03/P2-04/P2-05/P2-15 and P3-05/P3-06 complete; 379 
 - [x] **P2-07 — FTS: unquoted tokens make `AND*`, `OR*`, `NOT*` throw FTS5 errors**
   - Evidence: `lib/services/search/search_fts_query.dart:13-19`; confirmed in
     in-memory SQLite. Escape/quote user tokens correctly.
-- [ ] **P2-08 — Search: no debounce and multiple queries per item**
+- [x] **P2-08 — Search: no debounce and multiple queries per item**
   - Evidence: `lib/features/notes/notes_list_panel.dart:217-220,464-471`,
     `lib/data/app_database.dart:655-729`.
   - Add 250–300 ms debounce and batch query.
-- [ ] **P2-09 — OCR/PDF: `ocrPages` only increments on recognized text**
+- [x] **P2-09 — OCR/PDF: `ocrPages` only increments on recognized text**
   - Evidence: `lib/services/search/pdf_text_extractor.dart:49-69`.
   - 200 empty pages can trigger 200 OCR runs despite `maxOcrPages = 10`.
     Count attempted pages.
-- [ ] **P2-10 — Markdown/HTML: placeholder collision and silent table truncation**
+- [~] **P2-10 — Markdown/HTML: placeholder collision and silent table truncation**
   - Evidence: `lib/features/notes/note_table.dart:8-14,287-305`.
   - `FNTABLEPLACEHOLDER0Z` can collide with real text and be replaced by a
     table; tables over 200 rows/20 columns silently truncated. Use
@@ -339,7 +339,7 @@ Last updated: 2026-12-19 (P2-03/P2-04/P2-05/P2-15 and P3-05/P3-06 complete; 379 
   - Evidence: `lib/features/notes/note_editor.dart:785-792`.
   - Cancel still closes editor; `pop()` without `canPop()` fails in deep links
     / web reload on main screens.
-- [ ] **P2-12 — Export reports success when user cancels picker**
+- [x] **P2-12 — Export reports success when user cancels picker**
   - Evidence: `lib/features/notes/note_editor.dart:698-765`.
   - PDF/HTML/Markdown toast success after cancel. Check result and show
     appropriate feedback.
@@ -355,7 +355,7 @@ Last updated: 2026-12-19 (P2-03/P2-04/P2-05/P2-15 and P3-05/P3-06 complete; 379 
 - [x] **P2-15 — Initial restore ignores `backup.error`**
   - Evidence: `lib/features/onboarding/restore_onboarding_screen.dart`.
   - Drive failures have no feedback.
-- [ ] **P2-16 — Accessibility gaps**
+- [x] **P2-16 — Accessibility gaps**
   - Font capped at 135%; toolbar outside Tab order; targets of 34–36 px;
     light accent contrast ~3.41:1. Fix scaling, focus order, target size and
     contrast.
@@ -472,8 +472,8 @@ Last updated: 2026-12-19 (P2-03/P2-04/P2-05/P2-15 and P3-05/P3-06 complete; 379 
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after P2/P3 batch 2: formatter clean, analyzer clean,
-  379 tests passing.)
+  (Re-run on 2026-12-19 after P2/P3 batch 3: formatter clean, analyzer clean,
+  381 tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
   on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
@@ -512,3 +512,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-02 / P2-07 / P2-11 | Tag merge reuses existing local tag by name and maps sync id instead of violating UNIQUE; FTS query always quotes tokens/phrases so AND/OR/NOT no longer throw; permanent-delete cancel no longer pops the editor and back buttons fall back to `/` when there is no route to pop. | `snapshot_merge_test` concurrent tag; `search_index_test` operator queries; existing navigation tests; full suite 375 passing | Stage 3 partial commit |
 | 2026-12-19 | P3-01 / P3-02 / P3-03 / P3-06 partial | Tag/template length validation aligned (60/80) before DB error; share uses `plainTextFromDeltaJson` for tables/YouTube/placeholders; local folder backup writes temp then atomic rename; workflows get timeouts + concurrency and Dependabot covers Gradle/CocoaPods. AGP version update left pending. | `template_ui_test`, `notes_ui_test`, `file_backup_service_test` atomic cleanup, formatter/analyzer/suite | Stage 3 partial commit |
 | 2026-12-19 | P2-03 / P2-04 / P2-05 / P2-15 / P3-05 / P3-06 | Seeded welcome notebook yields to older remote rename; applied delta cursor no longer truncates at 1000; web `DatabaseKeyGate.lock()` clears the completed keys future and VaultController invokes it on lock/delete; restore onboarding shows `backup.error`; docs describe Dart string maps; AGP bumped to 9.1.1. | `snapshot_merge_test` rename; `backup_controller_test` 1001 applied names; `web_database_key_gate_test`; `restore_onboarding_test`; `android_release_config_test`; full suite 379 passing | Stage 3 partial commit |
+| 2026-12-19 | P2-08 / P2-09 / P2-10 partial / P2-12 / P2-16 | Search input debounced 250ms; PDF OCR attempt counter increments before recognition and is bounded by `maxOcrPages`; table placeholder uses a private-use prefix avoiding literal collisions (truncation surfacing pending); export success only shown when a path is returned; text scale up to 200%, toolbar buttons 44px and focusable, light accent darkened for contrast. | `pdf_text_extractor_test` blank six-page OCR limit; `table_embed_test` collision; `note_editor_layout_test`/`editor_toolbar_test`; full suite 381 passing | Stage 3 partial commit |

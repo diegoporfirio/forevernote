@@ -61,11 +61,11 @@ class PdfTextExtractor {
                 order: img.ChannelOrder.bgra,
               );
               final png = Uint8List.fromList(img.encodePng(image));
+              ocrPages++;
               final recognized = await ocr.recognize(png);
               if (recognized != null && recognized.trim().isNotEmpty) {
                 pageText = recognized.trim();
                 usedOcr = true;
-                ocrPages++;
               }
             } finally {
               rendered.dispose();

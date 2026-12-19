@@ -93,7 +93,7 @@ class _EditorToolbarState extends State<EditorToolbar> {
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
         final dense = compact && widget.dense;
-        final buttonSize = compact ? (dense ? 34.0 : 36.0) : 34.0;
+        const double buttonSize = 44.0;
         final iconSize = compact ? (dense ? 17.0 : 18.0) : 18.0;
 
         Widget toggleButton({
@@ -330,12 +330,7 @@ class _EditorToolbarState extends State<EditorToolbar> {
                       ),
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
-                        padding: EdgeInsets.only(
-                          left: 4,
-                          right: 18,
-                          top: dense ? 2 : 3,
-                          bottom: dense ? 2 : 3,
-                        ),
+                        padding: const EdgeInsets.only(left: 4, right: 18),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -412,9 +407,9 @@ class _EditorToolbarState extends State<EditorToolbar> {
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                 12,
-                compact ? (dense ? 1 : 2) : 4,
+                compact ? 0 : 4,
                 12,
-                compact ? (dense ? 2 : 4) : 6,
+                compact ? 0 : 6,
               ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -500,7 +495,6 @@ class _ToolbarButton extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onPressed,
-            canRequestFocus: false,
             borderRadius: BorderRadius.circular(10),
             hoverColor: palette.surfaceMuted.withValues(alpha: 0.9),
             highlightColor: palette.surfaceMuted,

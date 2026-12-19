@@ -224,6 +224,18 @@ void main() {
     expect(tableOnly[1]['insert'], '\n');
   });
 
+  test('old placeholder text is not treated as a table token', () {
+    final table = _sampleTable();
+    final ops = replaceTablePlaceholdersInDelta(
+      [
+        {'insert': 'texto FNTABLEPLACEHOLDER0Z fim\n'},
+      ],
+      {tableToken(0): table},
+    );
+    expect(ops, hasLength(1));
+    expect(ops.single['insert'], 'texto FNTABLEPLACEHOLDER0Z fim\n');
+  });
+
   test('plain text extraction includes table cells', () {
     final table = _sampleTable();
     final delta = jsonEncode([

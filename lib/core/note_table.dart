@@ -5,7 +5,7 @@ const String tableEmbedType = 'table';
 const int maxTableRows = 200;
 const int maxTableColumns = 20;
 
-const String _tableTokenPrefix = 'FNTABLEPLACEHOLDER';
+const String _tableTokenPrefix = '\uE000FNTABLEPLACEHOLDER';
 const String _tableTokenSuffix = 'Z';
 final RegExp _tableTokenPattern = RegExp(
   '$_tableTokenPrefix(\\d+)$_tableTokenSuffix',

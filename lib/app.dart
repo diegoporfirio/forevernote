@@ -49,7 +49,7 @@ class ForeverNoteApp extends ConsumerWidget {
         final clamped = media.copyWith(
           textScaler: media.textScaler.clamp(
             minScaleFactor: 0.9,
-            maxScaleFactor: 1.35,
+            maxScaleFactor: 2.0,
           ),
         );
         return PrivacyShield(
