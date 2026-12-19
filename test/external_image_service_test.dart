@@ -34,6 +34,40 @@ void main() {
     expect(decodeEmbeddedImageData(result), pngBytes);
   });
 
+  test(
+    'accepts embedded raster images including HEIC and parameterized MIME',
+    () {
+      for (final uri in const [
+        'data:image/png;base64,AAAA',
+        'data:image/jpeg;base64,AAAA',
+        'data:image/jpg;base64,AAAA',
+        'data:image/webp;base64,AAAA',
+        'data:image/bmp;base64,AAAA',
+        'data:image/heic;base64,AAAA',
+        'data:image/heif;base64,AAAA',
+        'DATA:IMAGE/HEIC;BASE64,AAAA',
+        'data:image/heic;charset=utf-8;base64,AAAA',
+        'data:image/png;base64,AA\nAA',
+      ]) {
+        expect(isEmbeddedImageData(uri), isTrue, reason: uri);
+        expect(decodeEmbeddedImageData(uri), Uint8List.fromList([0, 0, 0]));
+      }
+      for (final uri in const [
+        'data:image/svg+xml;base64,AAAA',
+        'data:text/html;base64,AAAA',
+        'data:image/png,AAAA',
+        'data:image/png;base64,',
+        'data:image/png;base64,***',
+        'https://example.com/a.png',
+        'file:///etc/passwd',
+        '/etc/passwd',
+      ]) {
+        expect(isEmbeddedImageData(uri), isFalse, reason: uri);
+        expect(decodeEmbeddedImageData(uri), isNull, reason: uri);
+      }
+    },
+  );
+
   test('rejects local paths and non-http schemes without a request', () async {
     var calls = 0;
     final client = MockClient((_) async {

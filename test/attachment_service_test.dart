@@ -85,6 +85,31 @@ void main() {
     },
   );
 
+  test('infers HEIF and accepts HEIC in the image flow', () async {
+    final file = tempFile('foto.heif', [1, 2, 3]);
+    final attachment = await service.addFile(noteId: noteId, file: file);
+    expect(attachment?.mimeType, 'image/heif');
+
+    final heic = XFile.fromData(
+      Uint8List.fromList([1, 2, 3]),
+      name: 'foto.heic',
+      mimeType: 'image/heic',
+    );
+    expect(
+      await service.imageDataUri(heic),
+      startsWith('data:image/heic;base64,'),
+    );
+
+    final unknownMime = XFile(
+      tempFile('foto.HEIF', [1, 2, 3]).path,
+      mimeType: '',
+    );
+    expect(
+      await service.imageDataUri(unknownMime),
+      startsWith('data:image/heif;base64,'),
+    );
+  });
+
   test('converts a small PNG into a data URI', () async {
     final pngBytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',

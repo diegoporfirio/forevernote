@@ -145,7 +145,11 @@ class AttachmentService {
         AppStrings.tr('Imagem muito grande. Use até 12 MB por imagem.'),
       );
     }
-    final originalMime = file.mimeType ?? _mimeFromName(file.name);
+    final suppliedMime = file.mimeType?.trim().toLowerCase();
+    final originalMime =
+        suppliedMime != null && suppliedMime.startsWith('image/')
+        ? suppliedMime
+        : _mimeFromName(file.name);
     if (!originalMime.startsWith('image/')) {
       throw AttachmentException(
         AppStrings.tr('O arquivo selecionado não é uma imagem.'),
@@ -200,6 +204,9 @@ class AttachmentService {
     }
     if (lower.endsWith('.heic')) {
       return 'image/heic';
+    }
+    if (lower.endsWith('.heif')) {
+      return 'image/heif';
     }
     if (lower.endsWith('.pdf')) {
       return 'application/pdf';

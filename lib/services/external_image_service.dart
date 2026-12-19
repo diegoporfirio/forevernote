@@ -82,26 +82,66 @@ class ExternalImageService {
   }
 }
 
-final RegExp _embeddedImagePattern = RegExp(
-  r'^data:image/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]+$',
-  caseSensitive: false,
-);
+const Set<String> _embeddedImageMimeTypes = {
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/jfif',
+  'image/gif',
+  'image/webp',
+  'image/bmp',
+  'image/x-ms-bmp',
+  'image/heic',
+  'image/heif',
+  'image/avif',
+  'image/tiff',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+};
 
-bool isEmbeddedImageData(String value) =>
-    _embeddedImagePattern.hasMatch(value.trim());
+final RegExp _base64PayloadPattern = RegExp(r'^[A-Za-z0-9+/=\s]+$');
 
-Uint8List? decodeEmbeddedImageData(String value) {
+String? _embeddedImagePayload(String value) {
   final trimmed = value.trim();
-  if (!isEmbeddedImageData(trimmed)) {
+  if (!trimmed.toLowerCase().startsWith('data:')) {
     return null;
   }
   final comma = trimmed.indexOf(',');
-  if (comma < 0) {
+  if (comma <= 5) {
+    return null;
+  }
+  final header = trimmed.substring(5, comma);
+  final segments = header.split(';');
+  if (segments.length < 2) {
+    return null;
+  }
+  final mime = segments.first.trim().toLowerCase();
+  if (!_embeddedImageMimeTypes.contains(mime)) {
+    return null;
+  }
+  final isBase64 = segments
+      .skip(1)
+      .any((segment) => segment.trim().toLowerCase() == 'base64');
+  if (!isBase64) {
+    return null;
+  }
+  final payload = trimmed.substring(comma + 1);
+  if (payload.trim().isEmpty || !_base64PayloadPattern.hasMatch(payload)) {
+    return null;
+  }
+  return payload;
+}
+
+bool isEmbeddedImageData(String value) => _embeddedImagePayload(value) != null;
+
+Uint8List? decodeEmbeddedImageData(String value) {
+  final payload = _embeddedImagePayload(value);
+  if (payload == null) {
     return null;
   }
   try {
     return Uint8List.fromList(
-      base64Decode(trimmed.substring(comma + 1).replaceAll(RegExp(r'\s'), '')),
+      base64Decode(payload.replaceAll(RegExp(r'\s'), '')),
     );
   } on FormatException {
     return null;

@@ -544,6 +544,17 @@ const Map<String, String> englishStrings = <String, String>{
   'Anexo adicionado.': 'Attachment added.',
   'Anexo removido.': 'Attachment removed.',
 
+  '[PDF anexado]': '[attached PDF]',
+  'Inserir no corpo da nota': 'Insert into note body',
+  'Este PDF já está no corpo da nota.': 'This PDF is already in the note body.',
+  'Carregando PDF…': 'Loading PDF…',
+  'Não foi possível carregar o PDF anexado.':
+      'Could not load the attached PDF.',
+  'PDF anexado não encontrado.': 'Attached PDF not found.',
+  'PDF anexado inválido.': 'Invalid attached PDF.',
+  'O PDF anexado está vazio.': 'The attached PDF is empty.',
+  'Abrir em tela cheia': 'Open full screen',
+
   'Não foi possível compartilhar o PDF: {error}':
       'Could not share the PDF: {error}',
 

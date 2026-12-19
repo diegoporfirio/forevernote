@@ -11,10 +11,16 @@ import '../../l10n/app_strings.dart';
 
 enum AttachmentViewerKind { pdf, image, text, other }
 
+bool isPdfAttachment(String mimeType, String name) {
+  final mime = mimeType.toLowerCase();
+  final lowerName = name.toLowerCase();
+  return mime == 'application/pdf' || lowerName.endsWith('.pdf');
+}
+
 AttachmentViewerKind attachmentViewerKind(Attachment attachment) {
   final mime = attachment.mimeType.toLowerCase();
   final name = attachment.name.toLowerCase();
-  if (mime == 'application/pdf' || name.endsWith('.pdf')) {
+  if (isPdfAttachment(attachment.mimeType, attachment.name)) {
     return AttachmentViewerKind.pdf;
   }
   if (mime.startsWith('image/') ||

@@ -24,9 +24,10 @@ void main() {
     required AppDatabase database,
     double keyboardHeight = 0,
     String? content,
+    int attachments = 0,
   }) async {
     final noteId = await tester.runAsync(() async {
-      return database.createNote(
+      final id = await database.createNote(
         title: 'Novembro/Dezembro - 26',
         content:
             content ??
@@ -34,6 +35,21 @@ void main() {
               {'insert': 'Conteúdo da nota\n'},
             ]),
       );
+      for (var index = 0; index < attachments; index++) {
+        await database.insertAttachment(
+          AttachmentsCompanion.insert(
+            id: 'att-$index',
+            noteId: id,
+            name: 'Screenshot_20261219_10320$index.jpg',
+            mimeType: 'image/jpeg',
+            size: 279 * 1024 + index,
+            sha256: 'hash-$index',
+            bytes: Uint8List.fromList([1, 2, 3]),
+          ),
+          touchNote: false,
+        );
+      }
+      return id;
     });
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
@@ -110,6 +126,39 @@ void main() {
 
     final editorHeight = tester.getSize(find.byType(QuillEditor)).height;
     expect(editorHeight, greaterThan(350));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('attachments stay in a single compact scrollable row', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    await pumpEditor(tester, database: database, attachments: 3);
+
+    final bar = find.byKey(const ValueKey('note-attachments-bar'));
+    expect(bar, findsOneWidget);
+    expect(tester.getSize(bar).height, lessThanOrEqualTo(64));
+
+    final scroll = tester.widget<SingleChildScrollView>(
+      find.byKey(const ValueKey('note-attachments-scroll')),
+    );
+    expect(scroll.scrollDirection, Axis.horizontal);
+
+    final chips = [
+      for (var index = 0; index < 3; index++)
+        find.byKey(ValueKey('attachment-chip-att-$index')),
+    ];
+    for (final chip in chips) {
+      expect(chip, findsOneWidget);
+    }
+    final top = tester.getRect(chips.first).top;
+    for (final chip in chips) {
+      expect(tester.getRect(chip).top, top);
+    }
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

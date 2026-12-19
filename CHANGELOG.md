@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.7] - 2026-12-19
+
+### Added
+
+- Inline PDF attachments in notes: attaching a PDF inserts a rendered preview
+  at the cursor, existing PDF attachments can be inserted from the attachment
+  menu, and full-screen viewing remains available.
+- PDF embeds render in template editing, and text/HTML/Markdown/PDF exports use
+  a readable `[PDF anexado]` placeholder.
+
+### Fixed
+
+- Embedded inline images in HEIC/HEIF, BMP, AVIF, TIFF and ICO formats, plus
+  image data URIs with MIME parameters, render again instead of being blocked.
+- Image attachments infer `.heif` MIME types correctly and normalize supplied
+  image MIME types.
+- The note attachments bar stays in a single compact horizontally scrollable
+  row instead of stacking vertically on narrow screens.
+
+### Changed
+
+- Version bumped to `0.22.7+33`.
+
 ## [0.22.6] - 2026-12-19
 
 ### Added

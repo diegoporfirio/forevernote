@@ -8,6 +8,8 @@ import 'note_table.dart';
 
 const String emptyDeltaJson = '[{"insert":"\\n"}]';
 
+const String pdfAttachmentEmbedType = 'pdf_attachment';
+
 /// Extracts plain text from a Quill Delta, enough for search and preview.
 String plainTextFromDeltaJson(String content) {
   try {
@@ -32,6 +34,8 @@ String plainTextFromDeltaJson(String content) {
         if (table != null) {
           buffer.write(' ${table.toPlainText()} ');
         }
+      } else if (insert is Map && insert[pdfAttachmentEmbedType] is String) {
+        buffer.write(' ${AppStrings.tr('[PDF anexado]')} ');
       }
     }
     return buffer.toString().replaceAll('﻿', '');
@@ -210,6 +214,28 @@ String? inlineImageDataUri(String content, String imageHash) {
   return null;
 }
 
+/// Whether [content] already contains an inline embed for [attachmentId].
+bool deltaContainsPdfAttachment(String content, String attachmentId) {
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return false;
+    }
+    for (final raw in decoded) {
+      if (raw is! Map) {
+        continue;
+      }
+      final insert = raw['insert'];
+      if (insert is Map && insert[pdfAttachmentEmbedType] == attachmentId) {
+        return true;
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return false;
+}
+
 /// Replaces encrypted embeds with a readable placeholder for export/share.
 String deltaJsonForExport(String content) {
   try {
@@ -228,6 +254,11 @@ String deltaJsonForExport(String content) {
         if (insert is Map && insert['youtube'] is String) {
           return <String, dynamic>{
             'insert': 'https://youtu.be/${insert['youtube']}',
+          };
+        }
+        if (insert is Map && insert[pdfAttachmentEmbedType] is String) {
+          return <String, dynamic>{
+            'insert': ' [${AppStrings.tr('[PDF anexado]')}] ',
           };
         }
       }

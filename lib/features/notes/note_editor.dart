@@ -36,6 +36,7 @@ import 'note_history_dialog.dart';
 import 'note_search_bar.dart';
 import 'reminder_dialog.dart';
 import 'notes_providers.dart';
+import 'pdf_embed.dart';
 import 'safe_image_embed.dart';
 import 'table_embed.dart';
 import 'tag_picker_dialog.dart';
@@ -117,11 +118,15 @@ class NoteEditor extends ConsumerStatefulWidget {
     required this.noteId,
     this.isPage = false,
     this.keyboardVisible = false,
+    this.pickFile,
+    this.pdfViewerBuilder,
   });
 
   final int noteId;
   final bool isPage;
   final bool keyboardVisible;
+  final Future<XFile?> Function()? pickFile;
+  final Widget Function(Attachment attachment)? pdfViewerBuilder;
 
   @override
   ConsumerState<NoteEditor> createState() => _NoteEditorState();
@@ -458,7 +463,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         'image/heif',
       ],
     );
-    final file = await openFile(acceptedTypeGroups: [typeGroup]);
+    final file = widget.pickFile != null
+        ? await widget.pickFile!()
+        : await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null || !mounted) {
       return;
     }
@@ -495,15 +502,27 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
 
   Future<void> _attachFile() async {
     final typeGroup = XTypeGroup(label: AppStrings.tr('Anexos'));
-    final file = await openFile(acceptedTypeGroups: [typeGroup]);
+    final file = widget.pickFile != null
+        ? await widget.pickFile!()
+        : await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null || !mounted) {
       return;
     }
     setState(() => _busyMedia = true);
     try {
-      await ref
+      final attachment = await ref
           .read(attachmentServiceProvider)
           .addFile(noteId: widget.noteId, file: file);
+      if (attachment != null &&
+          mounted &&
+          isPdfAttachment(attachment.mimeType, attachment.name)) {
+        final controller = _quill;
+        if (controller != null) {
+          insertPdfAttachmentEmbed(controller, attachment.id);
+          _scheduleSave();
+          await _save();
+        }
+      }
       if (mounted) {
         showAppSnack(context, context.tr('Anexo adicionado.'));
       }
@@ -1058,6 +1077,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                           .read(externalImageServiceProvider)
                           .downloadAsDataUri(source),
                     ),
+                    PdfAttachmentEmbedBuilder(
+                      loadAttachment: (id) =>
+                          ref.read(databaseProvider).getAttachment(id),
+                      viewerBuilder: widget.pdfViewerBuilder,
+                    ),
                     const EncryptedTextEmbedBuilder(),
                     const YoutubeEmbedBuilder(),
                     const TableEmbedBuilder(),
@@ -1124,6 +1148,27 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           if (attachments.isNotEmpty)
             _AttachmentsBar(
               attachments: attachments,
+              onInsert: (attachment) async {
+                final controller = _quill;
+                if (controller == null) {
+                  return;
+                }
+                if (deltaContainsPdfAttachment(
+                  _currentContent(),
+                  attachment.id,
+                )) {
+                  if (mounted) {
+                    showAppSnack(
+                      context,
+                      context.tr('Este PDF já está no corpo da nota.'),
+                    );
+                  }
+                  return;
+                }
+                insertPdfAttachmentEmbed(controller, attachment.id);
+                _scheduleSave();
+                await _save();
+              },
               onOpen: (attachment) async {
                 final full = await _database.getAttachment(attachment.id);
                 if (full != null && context.mounted) {
@@ -1839,12 +1884,14 @@ class _EditorTitle extends StatelessWidget {
 class _AttachmentsBar extends StatelessWidget {
   const _AttachmentsBar({
     required this.attachments,
+    required this.onInsert,
     required this.onOpen,
     required this.onSave,
     required this.onDelete,
   });
 
   final List<AttachmentMetadata> attachments;
+  final ValueChanged<AttachmentMetadata> onInsert;
   final ValueChanged<AttachmentMetadata> onOpen;
   final ValueChanged<AttachmentMetadata> onSave;
   final ValueChanged<AttachmentMetadata> onDelete;
@@ -1865,89 +1912,116 @@ class _AttachmentsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return Container(
+      key: const ValueKey('note-attachments-bar'),
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(28, 10, 20, 10),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       decoration: BoxDecoration(
         color: palette.surfaceMuted.withValues(alpha: 0.5),
         border: Border(top: BorderSide(color: palette.divider)),
       ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          for (final attachment in attachments)
-            Material(
-              color: palette.surface,
-              shape: StadiumBorder(side: BorderSide(color: palette.divider)),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => onOpen(attachment),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(9, 5, 4, 5),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _iconFor(attachment.mimeType),
-                        size: 13,
-                        color: palette.inkMuted,
-                      ),
-                      const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 180),
-                        child: Text(
-                          attachment.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.texts.bodySmall?.copyWith(
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        formatBytes(attachment.size),
-                        style: context.texts.bodySmall?.copyWith(
-                          fontSize: 10,
+      child: SingleChildScrollView(
+        key: const ValueKey('note-attachments-scroll'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final attachment in attachments) ...[
+              if (attachment != attachments.first) const SizedBox(width: 8),
+              Material(
+                key: ValueKey('attachment-chip-${attachment.id}'),
+                color: palette.surface,
+                shape: StadiumBorder(side: BorderSide(color: palette.divider)),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onOpen(attachment),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(9, 4, 2, 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _iconFor(attachment.mimeType),
+                          size: 13,
                           color: palette.inkMuted,
                         ),
-                      ),
-                      const SizedBox(width: 2),
-                      PopupMenuButton<String>(
-                        tooltip: context.tr('Ações do anexo'),
-                        padding: EdgeInsets.zero,
-                        iconSize: 14,
-                        icon: Icon(Icons.more_horiz, color: palette.inkMuted),
-                        onSelected: (value) {
-                          if (value == 'open') {
-                            onOpen(attachment);
-                          } else if (value == 'save') {
-                            onSave(attachment);
-                          } else if (value == 'delete') {
-                            onDelete(attachment);
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          PopupMenuItem(
-                            value: 'open',
-                            child: Text(context.tr('Abrir')),
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: compact ? 120 : 180,
                           ),
-                          PopupMenuItem(
-                            value: 'save',
-                            child: Text(context.tr('Salvar como…')),
+                          child: Text(
+                            attachment.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.texts.bodySmall?.copyWith(
+                              fontSize: 11,
+                            ),
                           ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            child: Text(context.tr('Remover')),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          formatBytes(attachment.size),
+                          style: context.texts.bodySmall?.copyWith(
+                            fontSize: 10,
+                            color: palette.inkMuted,
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        const SizedBox(width: 2),
+                        PopupMenuButton<String>(
+                          tooltip: context.tr('Ações do anexo'),
+                          padding: EdgeInsets.zero,
+                          iconSize: 14,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(30, 30),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: Icon(Icons.more_horiz, color: palette.inkMuted),
+                          onSelected: (value) {
+                            if (value == 'open') {
+                              onOpen(attachment);
+                            } else if (value == 'insert') {
+                              onInsert(attachment);
+                            } else if (value == 'save') {
+                              onSave(attachment);
+                            } else if (value == 'delete') {
+                              onDelete(attachment);
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            PopupMenuItem(
+                              value: 'open',
+                              child: Text(context.tr('Abrir')),
+                            ),
+                            if (isPdfAttachment(
+                              attachment.mimeType,
+                              attachment.name,
+                            ))
+                              PopupMenuItem(
+                                value: 'insert',
+                                child: Text(
+                                  context.tr('Inserir no corpo da nota'),
+                                ),
+                              ),
+                            PopupMenuItem(
+                              value: 'save',
+                              child: Text(context.tr('Salvar como…')),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text(context.tr('Remover')),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+            ],
+          ],
+        ),
       ),
     );
   }

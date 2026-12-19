@@ -9,6 +9,7 @@ import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import 'encrypted_text_embed.dart';
+import 'pdf_embed.dart';
 import 'safe_image_embed.dart';
 import 'table_embed.dart';
 import 'youtube_embed.dart';
@@ -179,11 +180,15 @@ class _TemplateEditorDialogState extends ConsumerState<_TemplateEditorDialog> {
                           placeholder: context.tr('Conteúdo do modelo…'),
                           padding: const EdgeInsets.all(12),
                           expands: true,
-                          embedBuilders: const [
-                            SafeImageEmbedBuilder(),
-                            EncryptedTextEmbedBuilder(),
-                            YoutubeEmbedBuilder(),
-                            TableEmbedBuilder(),
+                          embedBuilders: [
+                            const SafeImageEmbedBuilder(),
+                            PdfAttachmentEmbedBuilder(
+                              loadAttachment: (id) =>
+                                  ref.read(databaseProvider).getAttachment(id),
+                            ),
+                            const EncryptedTextEmbedBuilder(),
+                            const YoutubeEmbedBuilder(),
+                            const TableEmbedBuilder(),
                           ],
                         ),
                       ),
