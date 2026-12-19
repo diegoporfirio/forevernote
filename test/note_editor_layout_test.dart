@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_theme.dart';
+import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/notes/editor_toolbar.dart';
 import 'package:forevernote/features/notes/note_editor.dart';
@@ -21,13 +23,16 @@ void main() {
     WidgetTester tester, {
     required AppDatabase database,
     double keyboardHeight = 0,
+    String? content,
   }) async {
     final noteId = await tester.runAsync(() async {
       return database.createNote(
         title: 'Novembro/Dezembro - 26',
-        content: jsonEncode([
-          {'insert': 'Conteúdo da nota\n'},
-        ]),
+        content:
+            content ??
+            jsonEncode([
+              {'insert': 'Conteúdo da nota\n'},
+            ]),
       );
     });
     tester.view.physicalSize = const Size(360, 800);
@@ -105,6 +110,54 @@ void main() {
 
     final editorHeight = tester.getSize(find.byType(QuillEditor)).height;
     expect(editorHeight, greaterThan(350));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('backspace in a table cell does not clear a checklist line', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final table = NoteTable.empty(
+      rows: 2,
+      columns: 2,
+    ).withCell(0, 0, 'A').withCell(1, 0, 'B');
+    final content = jsonEncode([
+      {'insert': 'Item'},
+      {
+        'insert': '\n',
+        'attributes': {'list': 'unchecked'},
+      },
+      {
+        'insert': {tableEmbedType: table.encode()},
+      },
+      {'insert': '\n'},
+    ]);
+
+    await pumpEditor(tester, database: database, content: content);
+    final editor = tester.widget<QuillEditor>(find.byType(QuillEditor));
+    final controller = editor.controller;
+    controller.updateSelection(
+      const TextSelection.collapsed(offset: 0),
+      ChangeSource.local,
+    );
+    final cell = tester.widget<TextField>(
+      find.byKey(const ValueKey('table-cell-1-0')),
+    );
+    cell.focusNode!.requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+
+    final line = controller.document.queryChild(0).node as Line;
+    expect(
+      line.style.attributes[Attribute.list.key]?.value,
+      Attribute.unchecked.value,
+    );
+    expect(controller.document.toPlainText().startsWith('Item\n'), isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

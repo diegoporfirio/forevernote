@@ -122,4 +122,58 @@ void main() {
       ['C', 'D'],
     ]);
   });
+
+  test('keeps table line breaks and placement around paragraphs', () {
+    final table = NoteTable.empty(rows: 2, columns: 2)
+        .withCell(0, 0, 'Nome')
+        .withCell(0, 1, 'Valor')
+        .withCell(1, 0, 'linha 1\nlinha 2')
+        .withCell(1, 1, 'B');
+    final html = service.exportDelta(
+      jsonEncode([
+        {'insert': 'Antes\n'},
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+        {'insert': 'Depois\n'},
+      ]),
+    );
+    expect(html, contains('<td>linha 1<br>linha 2</td>'));
+
+    final imported = service.importHtml(
+      '<html><body><p>Antes</p><table>'
+      '<thead><tr><th>Nome</th><th>Valor</th></tr></thead>'
+      '<tbody><tr><td>linha 1<br>linha 2</td><td>B</td></tr></tbody>'
+      '</table><p>Depois</p></body></html>',
+    );
+    final decoded = jsonDecode(imported) as List;
+    final embedIndex = decoded.indexWhere(
+      (op) =>
+          op is Map &&
+          op['insert'] is Map &&
+          (op['insert'] as Map).containsKey(tableEmbedType),
+    );
+    expect(embedIndex, greaterThan(0));
+    expect(decoded[embedIndex - 1]['insert'], endsWith('\n'));
+    final restored = NoteTable.tryDecode(
+      (decoded[embedIndex]['insert'] as Map)[tableEmbedType],
+    );
+    expect(restored, isNotNull);
+    expect(restored!.rows[1][0], 'linha 1\nlinha 2');
+    final beforeText = decoded
+        .take(embedIndex)
+        .whereType<Map>()
+        .where((op) => op['insert'] is String)
+        .map((op) => op['insert'] as String)
+        .join();
+    expect(beforeText, 'Antes\n');
+    final afterText = decoded
+        .skip(embedIndex + 1)
+        .whereType<Map>()
+        .where((op) => op['insert'] is String)
+        .map((op) => op['insert'] as String)
+        .join();
+    expect(afterText, startsWith('\nDepois'));
+  });
 }

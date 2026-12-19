@@ -44,6 +44,42 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
   List<List<FocusNode>> _focusNodes = const [];
   String _encoded = '';
 
+  /// Text fields rendered inside a Quill embed sit below the editor's
+  /// [Actions]/[Shortcuts] widgets. Flutter's editable-text actions are
+  /// overridable, so without this boundary Quill would treat keys pressed in a
+  /// cell as editor commands (for example backspace would delete in the note
+  /// and push the note text into the table). These pass-through actions claim
+  /// the intents first and delegate them back to the cell's own default
+  /// action.
+  late final Map<Type, Action<Intent>> _cellActions = {
+    for (final type in const <Type>[
+      DeleteCharacterIntent,
+      DeleteToNextWordBoundaryIntent,
+      DeleteToLineBreakIntent,
+      ExtendSelectionByCharacterIntent,
+      ExtendSelectionToNextWordBoundaryIntent,
+      ExtendSelectionToNextParagraphBoundaryIntent,
+      ExtendSelectionToLineBreakIntent,
+      ExtendSelectionVerticallyToAdjacentLineIntent,
+      ExtendSelectionVerticallyToAdjacentPageIntent,
+      ExtendSelectionToNextParagraphBoundaryOrCaretLocationIntent,
+      ExtendSelectionToDocumentBoundaryIntent,
+      ExtendSelectionToNextWordBoundaryOrCaretLocationIntent,
+      ExpandSelectionToLineBreakIntent,
+      ExpandSelectionToDocumentBoundaryIntent,
+      ScrollToDocumentBoundaryIntent,
+      SelectAllTextIntent,
+      CopySelectionTextIntent,
+      PasteTextIntent,
+      TransposeCharactersIntent,
+      UndoTextIntent,
+      RedoTextIntent,
+      EditableTextTapOutsideIntent,
+      EditableTextTapUpOutsideIntent,
+    ])
+      type: _CellPassthroughAction<Intent>(),
+  };
+
   @override
   void initState() {
     super.initState();
@@ -137,27 +173,64 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
   }
 
   KeyEventResult _handleCellKey(int row, int column, KeyEvent event) {
-    if (event is KeyUpEvent || event.logicalKey != LogicalKeyboardKey.tab) {
+    if (event is KeyUpEvent) {
       return KeyEventResult.ignored;
     }
-    final table = _table;
-    if (table == null) {
-      return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.tab) {
+      final table = _table;
+      if (table == null) {
+        return KeyEventResult.ignored;
+      }
+      final currentIndex = row * table.columnCount + column;
+      final total = table.rowCount * table.columnCount;
+      final step = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
+      final nextIndex = (currentIndex + step + total) % total;
+      final nextRow = nextIndex ~/ table.columnCount;
+      final nextColumn = nextIndex % table.columnCount;
+      final nextNode = _focusNodes[nextRow][nextColumn];
+      nextNode.requestFocus();
+      final text = _controllers[nextRow][nextColumn].text;
+      _controllers[nextRow][nextColumn].selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: text.length,
+      );
+      return KeyEventResult.handled;
     }
-    final currentIndex = row * table.columnCount + column;
-    final total = table.rowCount * table.columnCount;
-    final step = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
-    final nextIndex = (currentIndex + step + total) % total;
-    final nextRow = nextIndex ~/ table.columnCount;
-    final nextColumn = nextIndex % table.columnCount;
-    final nextNode = _focusNodes[nextRow][nextColumn];
-    nextNode.requestFocus();
-    final text = _controllers[nextRow][nextColumn].text;
-    _controllers[nextRow][nextColumn].selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: text.length,
-    );
-    return KeyEventResult.handled;
+    if (_blocksEditorShortcut(event)) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// Prevents Quill formatting shortcuts (bold, headings, lists, ...) from
+  /// acting on the note while the user types in a table cell, without blocking
+  /// the standard text-editing shortcuts handled by the cell itself.
+  bool _blocksEditorShortcut(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final primaryModifier = keyboard.isMetaPressed || keyboard.isControlPressed;
+    if (!primaryModifier || keyboard.isAltPressed) {
+      return false;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.keyA:
+      case LogicalKeyboardKey.keyC:
+      case LogicalKeyboardKey.keyV:
+      case LogicalKeyboardKey.keyX:
+      case LogicalKeyboardKey.keyY:
+      case LogicalKeyboardKey.keyZ:
+      case LogicalKeyboardKey.arrowLeft:
+      case LogicalKeyboardKey.arrowRight:
+      case LogicalKeyboardKey.arrowUp:
+      case LogicalKeyboardKey.arrowDown:
+      case LogicalKeyboardKey.home:
+      case LogicalKeyboardKey.end:
+      case LogicalKeyboardKey.pageUp:
+      case LogicalKeyboardKey.pageDown:
+      case LogicalKeyboardKey.backspace:
+      case LogicalKeyboardKey.delete:
+        return false;
+    }
+    return true;
   }
 
   void _persist(String encoded) {
@@ -282,66 +355,70 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
     final readOnly = widget.embedContext.readOnly;
     final actionWidth = readOnly ? 0.0 : 34.0;
 
-    return FocusTraversalGroup(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Container(
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: palette.divider),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final available = constraints.maxWidth.isFinite
-                      ? constraints.maxWidth
-                      : 520.0;
-                  final cellWidth =
-                      ((available - actionWidth) / table.columnCount)
-                          .clamp(120.0, 260.0)
-                          .toDouble();
-                  final gridWidth = cellWidth * table.columnCount + actionWidth;
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: gridWidth,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (!readOnly)
-                            _buildColumnControls(
-                              context,
-                              table,
-                              cellWidth,
-                              actionWidth,
-                            ),
-                          for (
-                            var rowIndex = 0;
-                            rowIndex < table.rowCount;
-                            rowIndex++
-                          )
-                            _buildRow(
-                              context,
-                              table,
-                              rowIndex,
-                              cellWidth,
-                              actionWidth,
-                              readOnly,
-                            ),
-                        ],
+    return Actions(
+      actions: _cellActions,
+      child: FocusTraversalGroup(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Container(
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: palette.divider),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final available = constraints.maxWidth.isFinite
+                        ? constraints.maxWidth
+                        : 520.0;
+                    final cellWidth =
+                        ((available - actionWidth) / table.columnCount)
+                            .clamp(120.0, 260.0)
+                            .toDouble();
+                    final gridWidth =
+                        cellWidth * table.columnCount + actionWidth;
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: gridWidth,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!readOnly)
+                              _buildColumnControls(
+                                context,
+                                table,
+                                cellWidth,
+                                actionWidth,
+                              ),
+                            for (
+                              var rowIndex = 0;
+                              rowIndex < table.rowCount;
+                              rowIndex++
+                            )
+                              _buildRow(
+                                context,
+                                table,
+                                rowIndex,
+                                cellWidth,
+                                actionWidth,
+                                readOnly,
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
-              ),
-              if (!readOnly) _buildTableControls(context),
-            ],
+                    );
+                  },
+                ),
+                if (!readOnly) _buildTableControls(context),
+              ],
+            ),
           ),
         ),
       ),
@@ -524,24 +601,43 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
             ),
             style: compactStyle(palette.ink),
           ),
-          TextButton.icon(
-            key: const ValueKey('table-toggle-header'),
-            onPressed: _toggleHeaderRow,
-            icon: Icon(
-              _table?.headerRow ?? false
-                  ? Icons.table_rows_rounded
-                  : Icons.table_rows_outlined,
-              size: 15,
-            ),
-            label: Text(
-              context.tr('Cabeçalho'),
-              style: const TextStyle(fontSize: 11.5),
-            ),
-            style: compactStyle(
-              _table?.headerRow ?? false
-                  ? Theme.of(context).colorScheme.primary
-                  : palette.ink,
-            ),
+          Builder(
+            builder: (context) {
+              final headerEnabled = _table?.headerRow ?? false;
+              final primary = Theme.of(context).colorScheme.primary;
+              return Tooltip(
+                message: headerEnabled
+                    ? context.tr('Desativar linha de cabeçalho')
+                    : context.tr('Ativar linha de cabeçalho'),
+                child: Semantics(
+                  button: true,
+                  toggled: headerEnabled,
+                  label: context.tr('Linha de cabeçalho'),
+                  child: TextButton.icon(
+                    key: const ValueKey('table-toggle-header'),
+                    onPressed: _toggleHeaderRow,
+                    icon: Icon(
+                      headerEnabled
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded,
+                      size: 15,
+                    ),
+                    label: Text(
+                      context.tr('Cabeçalho'),
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    style: compactStyle(headerEnabled ? primary : palette.ink)
+                        .copyWith(
+                          backgroundColor: headerEnabled
+                              ? WidgetStatePropertyAll(
+                                  primary.withValues(alpha: 0.12),
+                                )
+                              : null,
+                        ),
+                  ),
+                ),
+              );
+            },
           ),
           TextButton.icon(
             key: const ValueKey('table-delete'),
@@ -806,4 +902,18 @@ class _CountRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Delegates an intent back to the editable text's default action so a table
+/// cell keeps normal text-editing behavior instead of being overridden by the
+/// surrounding Quill editor.
+class _CellPassthroughAction<T extends Intent> extends Action<T> {
+  @override
+  bool get isActionEnabled => callingAction?.isActionEnabled ?? false;
+
+  @override
+  bool consumesKey(T intent) => callingAction?.consumesKey(intent) ?? true;
+
+  @override
+  Object? invoke(T intent) => callingAction?.invoke(intent);
 }

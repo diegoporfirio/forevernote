@@ -169,6 +169,7 @@ class NoteTable {
   String toMarkdown() {
     String escapeCell(String cell) => cell
         .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
         .replaceAll('\n', '<br>')
         .replaceAll('|', r'\|');
     final header = headerRow
@@ -186,13 +187,16 @@ class NoteTable {
 
   String toHtml() {
     const escape = HtmlEscape();
+    String htmlCell(String cell) => escape
+        .convert(cell.replaceAll('\r\n', '\n').replaceAll('\r', '\n'))
+        .replaceAll('\n', '<br>');
     final buffer = StringBuffer(
       '<table border="1" cellpadding="6" cellspacing="0">',
     );
     if (headerRow) {
       buffer.write('<thead><tr>');
       for (final cell in rows.first) {
-        buffer.write('<th>${escape.convert(cell)}</th>');
+        buffer.write('<th>${htmlCell(cell)}</th>');
       }
       buffer.write('</tr></thead>');
     }
@@ -201,7 +205,7 @@ class NoteTable {
     for (final row in body) {
       buffer.write('<tr>');
       for (final cell in row) {
-        buffer.write('<td>${escape.convert(cell)}</td>');
+        buffer.write('<td>${htmlCell(cell)}</td>');
       }
       buffer.write('</tr>');
     }
@@ -211,12 +215,55 @@ class NoteTable {
 }
 
 /// Replaces placeholder tokens inserted in converted Markdown/HTML with table
-/// embeds, preserving the surrounding Delta ops.
+/// embeds, preserving the surrounding Delta ops. Tables are block embeds, so a
+/// line break is ensured before and after every table even when the converter
+/// produced surrounding text inline.
 List<Map<String, dynamic>> replaceTablePlaceholdersInDelta(
   List<dynamic> rawOps,
   Map<String, NoteTable> tables,
 ) {
   final result = <Map<String, dynamic>>[];
+  var needsNewlineAfterEmbed = false;
+
+  void addText(String text, Map<String, dynamic>? attributes) {
+    if (text.isEmpty) {
+      return;
+    }
+    if (needsNewlineAfterEmbed) {
+      needsNewlineAfterEmbed = false;
+      if (!text.startsWith('\n')) {
+        result.add({'insert': '\n'});
+      }
+    }
+    result.add({
+      'insert': text,
+      if (attributes != null)
+        'attributes': Map<String, dynamic>.from(attributes),
+    });
+  }
+
+  void addTable(NoteTable table) {
+    if (result.isNotEmpty) {
+      final last = result.last;
+      final lastInsert = last['insert'];
+      if (lastInsert is String) {
+        if (!lastInsert.endsWith('\n')) {
+          if (last['attributes'] == null) {
+            result[result.length - 1] = {...last, 'insert': '$lastInsert\n'};
+          } else {
+            result.add({'insert': '\n'});
+          }
+        }
+      } else if (lastInsert is Map) {
+        result.add({'insert': '\n'});
+      }
+    }
+    result.add({
+      'insert': {tableEmbedType: table.encode()},
+    });
+    needsNewlineAfterEmbed = true;
+  }
+
   for (final raw in rawOps) {
     if (raw is! Map) {
       continue;
@@ -224,10 +271,17 @@ List<Map<String, dynamic>> replaceTablePlaceholdersInDelta(
     final op = raw.cast<String, dynamic>();
     final insert = op['insert'];
     if (tables.isEmpty || insert is! String) {
+      if (insert is Map && needsNewlineAfterEmbed) {
+        result.add({'insert': '\n'});
+        needsNewlineAfterEmbed = false;
+      }
       result.add(op);
       continue;
     }
-    final attributes = op['attributes'];
+    final rawAttributes = op['attributes'];
+    final attributes = rawAttributes is Map
+        ? Map<String, dynamic>.from(rawAttributes)
+        : null;
     var cursor = 0;
     var matched = false;
     for (final match in _tableTokenPattern.allMatches(insert)) {
@@ -237,28 +291,21 @@ List<Map<String, dynamic>> replaceTablePlaceholdersInDelta(
       }
       matched = true;
       if (match.start > cursor) {
-        result.add({
-          'insert': insert.substring(cursor, match.start),
-          if (attributes != null)
-            'attributes': Map<String, dynamic>.from(attributes as Map),
-        });
+        addText(insert.substring(cursor, match.start), attributes);
       }
-      result.add({
-        'insert': {tableEmbedType: table.encode()},
-      });
+      addTable(table);
       cursor = match.end;
     }
     if (!matched) {
-      result.add(op);
+      addText(insert, attributes);
       continue;
     }
     if (cursor < insert.length) {
-      result.add({
-        'insert': insert.substring(cursor),
-        if (attributes != null)
-          'attributes': Map<String, dynamic>.from(attributes as Map),
-      });
+      addText(insert.substring(cursor), attributes);
     }
+  }
+  if (needsNewlineAfterEmbed) {
+    result.add({'insert': '\n'});
   }
   return result;
 }

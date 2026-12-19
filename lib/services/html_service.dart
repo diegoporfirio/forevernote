@@ -128,10 +128,7 @@ $body
       if (rows.isEmpty) {
         headerRow = cells.any((cell) => cell.localName == 'th');
       }
-      rows.add([
-        for (final cell in cells)
-          cell.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
-      ]);
+      rows.add([for (final cell in cells) _cellText(cell)]);
     }
     if (rows.isEmpty) {
       return null;
@@ -141,6 +138,37 @@ $body
     } on ArgumentError {
       return null;
     }
+  }
+
+  String _cellText(dom.Element cell) {
+    final buffer = StringBuffer();
+    void visit(dom.Node node) {
+      if (node is dom.Text) {
+        buffer.write(node.data);
+        return;
+      }
+      if (node is dom.Element) {
+        if (node.localName == 'br') {
+          buffer.write('\n');
+          return;
+        }
+        for (final child in node.nodes) {
+          visit(child);
+        }
+      }
+    }
+
+    for (final child in cell.nodes) {
+      visit(child);
+    }
+    return buffer
+        .toString()
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .split('\n')
+        .map((line) => line.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
+        .join('\n')
+        .trim();
   }
 
   Iterable<dom.Element> _tableRows(dom.Element table) sync* {

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -26,6 +28,50 @@ String? _tableEmbedData(QuillController controller) {
     }
   }
   return null;
+}
+
+List<NoteTable> _tablesIn(QuillController controller) {
+  final tables = <NoteTable>[];
+  for (final raw in controller.document.toDelta().toJson()) {
+    final insert = raw['insert'];
+    if (insert is Map && insert[tableEmbedType] is String) {
+      final table = NoteTable.tryDecode(insert[tableEmbedType]);
+      if (table != null) {
+        tables.add(table);
+      }
+    }
+  }
+  return tables;
+}
+
+QuillController _noteAroundTable(NoteTable table) {
+  return QuillController(
+    document: Document.fromJson([
+      {'insert': 'Antes da tabela\n'},
+      {
+        'insert': {tableEmbedType: table.encode()},
+      },
+      {'insert': '\n'},
+      {'insert': 'Depois da tabela\n'},
+    ]),
+    selection: const TextSelection.collapsed(offset: 0),
+  );
+}
+
+LogicalKeyboardKey _primaryModifier() {
+  return defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.iOS
+      ? LogicalKeyboardKey.metaLeft
+      : LogicalKeyboardKey.controlLeft;
+}
+
+EditableText _cellEditable(WidgetTester tester, int row, int column) {
+  return tester.widget<EditableText>(
+    find.descendant(
+      of: find.byKey(ValueKey('table-cell-$row-$column')),
+      matching: find.byType(EditableText),
+    ),
+  );
 }
 
 Future<void> _pumpTableEditor(
@@ -151,9 +197,31 @@ void main() {
       {token: table},
     );
     expect(ops, hasLength(3));
-    expect(ops[0]['insert'], 'antes ');
+    expect(ops[0]['insert'], 'antes \n');
     expect(ops[1]['insert'], contains(tableEmbedType));
     expect(ops[2]['insert'], '\n');
+
+    final inline = replaceTablePlaceholdersInDelta(
+      [
+        {'insert': 'antes $token depois\n'},
+      ],
+      {token: table},
+    );
+    expect(inline, hasLength(4));
+    expect(inline[0]['insert'], 'antes \n');
+    expect(inline[1]['insert'], contains(tableEmbedType));
+    expect(inline[2]['insert'], '\n');
+    expect(inline[3]['insert'], ' depois\n');
+
+    final tableOnly = replaceTablePlaceholdersInDelta(
+      [
+        {'insert': token},
+      ],
+      {token: table},
+    );
+    expect(tableOnly, hasLength(2));
+    expect(tableOnly[0]['insert'], contains(tableEmbedType));
+    expect(tableOnly[1]['insert'], '\n');
   });
 
   test('plain text extraction includes table cells', () {
@@ -266,5 +334,188 @@ void main() {
     expect(find.byType(TableEmbedWidget), findsNothing);
     expect(_tableEmbedData(controller), isNull);
     await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('deleting text in a cell stays inside the cell', (tester) async {
+    final controller = _noteAroundTable(_sampleTable());
+    await _pumpTableEditor(tester, controller);
+
+    final cell = find.byKey(const ValueKey('table-cell-1-0'));
+    await tester.tap(cell);
+    await tester.pumpAndSettle();
+    await tester.enterText(cell, 'abc');
+    await tester.pump();
+    expect(_tablesIn(controller).single.rows[1][0], 'abc');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    expect(_tablesIn(controller).single.rows[1][0], 'ab');
+    expect(_cellEditable(tester, 1, 0).controller.text, 'ab');
+    expect(
+      controller.document.toPlainText(),
+      'Antes da tabela\n\uFFFC\nDepois da tabela\n',
+    );
+
+    final modifier = _primaryModifier();
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(modifier);
+    await tester.pump();
+    expect(
+      _cellEditable(tester, 1, 0).controller.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 2),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    expect(_tablesIn(controller).single.rows[1][0], '');
+    expect(
+      controller.document.toPlainText(),
+      'Antes da tabela\n\uFFFC\nDepois da tabela\n',
+    );
+
+    // Backspace in an already empty cell must not delete the table or note text.
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    expect(_tablesIn(controller), hasLength(1));
+    expect(
+      controller.document.toPlainText(),
+      'Antes da tabela\n\uFFFC\nDepois da tabela\n',
+    );
+  });
+
+  testWidgets('editing header cells does not leak note text into the table', (
+    tester,
+  ) async {
+    final controller = _noteAroundTable(_sampleTable());
+    await _pumpTableEditor(tester, controller);
+
+    final headerCell = find.byKey(const ValueKey('table-cell-0-0'));
+    await tester.tap(headerCell);
+    await tester.pumpAndSettle();
+    await tester.enterText(headerCell, 'Título');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+
+    final table = _tablesIn(controller).single;
+    expect(table.headerRow, isTrue);
+    expect(table.rows[0][0], 'Títul');
+    expect(table.rows[1][0], 'A');
+    expect(_cellEditable(tester, 0, 0).controller.text, 'Títul');
+    expect(
+      controller.document.toPlainText(),
+      'Antes da tabela\n\uFFFC\nDepois da tabela\n',
+    );
+  });
+
+  testWidgets('toggles the header row and updates its styling', (tester) async {
+    final controller = _noteAroundTable(_sampleTable());
+    await _pumpTableEditor(tester, controller);
+
+    FontWeight? weightAt(int row, int column) {
+      return tester
+          .widget<TextField>(find.byKey(ValueKey('table-cell-$row-$column')))
+          .style
+          ?.fontWeight;
+    }
+
+    expect(weightAt(0, 0), FontWeight.w600);
+    expect(weightAt(1, 0), FontWeight.w400);
+    expect(find.byTooltip('Desativar linha de cabeçalho'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('table-toggle-header')));
+    await tester.pump();
+    expect(_tablesIn(controller).single.headerRow, isFalse);
+    expect(weightAt(0, 0), FontWeight.w400);
+    expect(weightAt(1, 0), FontWeight.w400);
+    expect(find.byTooltip('Ativar linha de cabeçalho'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('table-toggle-header')));
+    await tester.pump();
+    final table = _tablesIn(controller).single;
+    expect(table.headerRow, isTrue);
+    expect(weightAt(0, 0), FontWeight.w600);
+    expect(table.rows[0][0], 'Nome');
+    expect(
+      controller.document.toPlainText(),
+      'Antes da tabela\n\uFFFC\nDepois da tabela\n',
+    );
+  });
+
+  testWidgets('cell keyboard shortcuts do not act on the note behind it', (
+    tester,
+  ) async {
+    final controller = _noteAroundTable(_sampleTable());
+    await _pumpTableEditor(tester, controller);
+
+    final cell = find.byKey(const ValueKey('table-cell-1-0'));
+    await tester.tap(cell);
+    await tester.pumpAndSettle();
+    await tester.enterText(cell, 'abc');
+    await tester.pump();
+    final quillSelection = controller.selection;
+    final before = jsonEncode(controller.document.toDelta().toJson());
+
+    final modifier = _primaryModifier();
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await tester.sendKeyUpEvent(modifier);
+    await tester.pump();
+    expect(jsonEncode(controller.document.toDelta().toJson()), before);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(_cellEditable(tester, 1, 0).controller.selection.baseOffset, 2);
+    expect(controller.selection, quillSelection);
+  });
+
+  testWidgets('edits the intended table when a note has multiple tables', (
+    tester,
+  ) async {
+    final first = _sampleTable();
+    final second = NoteTable.empty(rows: 2, columns: 2)
+        .withCell(0, 0, 'C1')
+        .withCell(0, 1, 'C2')
+        .withCell(1, 0, 'X')
+        .withCell(1, 1, 'Y');
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'Início\n'},
+        {
+          'insert': {tableEmbedType: first.encode()},
+        },
+        {'insert': '\nMeio\n'},
+        {
+          'insert': {tableEmbedType: second.encode()},
+        },
+        {'insert': '\nFim\n'},
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    await _pumpTableEditor(tester, controller);
+
+    final firstCell = find.byKey(const ValueKey('table-cell-1-0')).first;
+    await tester.tap(firstCell);
+    await tester.pumpAndSettle();
+    await tester.enterText(firstCell, 'Novo');
+    await tester.pump();
+
+    final secondCell = find.byKey(const ValueKey('table-cell-1-1')).last;
+    await tester.tap(secondCell);
+    await tester.pumpAndSettle();
+    await tester.enterText(secondCell, 'Outro');
+    await tester.pump();
+
+    final tables = _tablesIn(controller);
+    expect(tables, hasLength(2));
+    expect(tables[0].rows[1][0], 'Novo');
+    expect(tables[0].rows[1][1], 'B');
+    expect(tables[1].rows[1][0], 'X');
+    expect(tables[1].rows[1][1], 'Outro');
+    expect(
+      controller.document.toPlainText(),
+      'Início\n\uFFFC\nMeio\n\uFFFC\nFim\n',
+    );
   });
 }

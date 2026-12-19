@@ -234,6 +234,34 @@ void main() {
     expect(line.children.length, 1);
   });
 
+  testWidgets('inserts a table without a header row when disabled', (
+    tester,
+  ) async {
+    final controller = _controllerWithSelection('texto');
+    await _pumpToolbar(tester, controller: controller, width: 820);
+
+    await tester.tap(find.byKey(const ValueKey('editor-toolbar-table')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('table-header-switch')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('table-dialog-confirm')));
+    await tester.pumpAndSettle();
+
+    final ops = controller.document.toDelta().toJson();
+    final embedOp = ops.cast<Map>().firstWhere(
+      (op) =>
+          op['insert'] is Map &&
+          (op['insert'] as Map).containsKey(tableEmbedType),
+    );
+    final table = NoteTable.tryDecode(
+      (embedOp['insert'] as Map)[tableEmbedType],
+    );
+    expect(table, isNotNull);
+    expect(table!.headerRow, isFalse);
+    expect(table.rowCount, 3);
+    expect(table.columnCount, 3);
+  });
+
   testWidgets('selects heading styles and resets to normal', (tester) async {
     final controller = _controllerWithSelection('texto');
     await _pumpToolbar(tester, controller: controller, width: 820);

@@ -1042,8 +1042,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   // flutter_quill offers no stable alternative to intercept a
                   // hardware backspace at the very start of the document.
                   // ignore: experimental_member_use
-                  onKeyPressed: (event, node) =>
-                      handleChecklistKeyEvent(quill, event),
+                  onKeyPressed: (event, node) => _focusNode.hasPrimaryFocus
+                      ? handleChecklistKeyEvent(quill, event)
+                      : null,
                   customActions: {
                     _OpenNoteSearchIntent:
                         CallbackAction<_OpenNoteSearchIntent>(
