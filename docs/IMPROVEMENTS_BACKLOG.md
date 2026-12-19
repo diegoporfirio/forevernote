@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 15 | 4 |
+| P2 | 19 | 16 | 3 |
 | P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-10/P2-17/P2-18/P2-19 done; 382 tests passing; P1-11c, P1-15b, P3-04 and remaining P2 items open).
+Last updated: 2026-12-19 (P2-06/P2-10/P2-17/P2-18/P2-19 done; P1-11c, P1-15b, P3-04 and remaining P2 items open).
 
 ---
 
@@ -315,7 +315,7 @@ Last updated: 2026-12-19 (P2-10/P2-17/P2-18/P2-19 done; 382 tests passing; P1-11
 - [x] **P2-05 — Web vault: `DatabaseKeyGate` keeps completed future with keys after lock**
   - Evidence: `lib/data/database_key_gate_web.dart:29-59`.
   - Invalidate/clear the cached future and keys on lock.
-- [ ] **P2-06 — Metadata read errors/corruption become `VaultStatus.absent`**
+- [x] **P2-06 — Metadata read errors/corruption become `VaultStatus.absent`**
   - Evidence: `lib/security/vault_controller.dart:131-135`.
   - Can open vault-creation flow instead of error state. Distinguish absent
     from read failure/corruption.
@@ -517,3 +517,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-19 | Added `web/_headers` (`frame-ancestors 'none'`, `X-Frame-Options`, referrer/permissions policies) and `docs/WEB_HOSTING.md` with nginx and verification instructions. | `web_security_test` hosting header assertion | Stage 3 partial commit |
 | 2026-12-19 | P2-17 | Added iOS simulator job, Android emulator + Windows integration jobs, vendored OCR Gradle Java tests, included `third_party/tesseract_ocr` in analyzer scope (fixed vendored lints/format), added signing/notarization-verified iOS release job, and changed Windows device OCR test to `WindowsOcrService`. | `release_pipeline_test` workflow/plugin assertions; `fvm flutter analyze` clean; local `:tesseract_ocr:testDebugUnitTest` build passed | Stage 3 partial commit |
 | 2026-12-19 | P2-10 | Table normalization records truncation (`truncated`, original counts), table embed shows a localized warning with original dimensions and disables add-row/add-column at limits; `addRow`/`addColumn` are no-ops at max. | `table_embed_test` truncated data + widget warning; `app_strings_test`; analyzer/tests | Stage 3 partial commit |
+| 2026-12-19 | P2-06 | `VaultStorage.readMetadata` now throws typed `VaultStorageException`/`VaultMetadataCorruptedException` on read failure/corrupt JSON; `VaultController` maps it to `VaultStatus.error` with recoverable retry; `VaultGate` shows an error screen instead of vault creation. | `vault_storage_test` corrupt/read failure/fallback; `vault_controller_test` error-and-retry; `vault_gate_test` error UI; delete-all tests use fake secure storage | Stage 3 partial commit |

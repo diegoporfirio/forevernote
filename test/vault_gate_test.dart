@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_theme.dart';
@@ -47,6 +48,21 @@ VaultState _unlockedState() {
 class _UnlockedVaultController extends VaultController {
   @override
   VaultState build() => _unlockedState();
+}
+
+class _ErrorVaultController extends VaultController {
+  int retries = 0;
+
+  @override
+  VaultState build() => const VaultState(
+    status: VaultStatus.error,
+    errorMessage: 'Falha ao ler o armazenamento seguro',
+  );
+
+  @override
+  Future<void> reload() async {
+    retries++;
+  }
 }
 
 class _SwitchableVaultController extends VaultController {
@@ -108,5 +124,39 @@ void main() {
     controller.lockNow();
     await tester.pump();
     expect(find.text('conteúdo liberado'), findsNothing);
+  });
+
+  testWidgets('shows a recoverable error instead of vault creation', (
+    tester,
+  ) async {
+    final controller = _ErrorVaultController();
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(() => controller),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          home: const VaultGate(child: Text('conteúdo')),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Falha ao ler o armazenamento seguro'), findsOneWidget);
+    expect(find.text('Proteja suas notas'), findsNothing);
+    await tester.tap(find.text('Tentar novamente'));
+    await tester.pump();
+    expect(controller.retries, 1);
   });
 }

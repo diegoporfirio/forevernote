@@ -10,7 +10,7 @@ import 'vault_crypto.dart';
 import 'vault_models.dart';
 import 'vault_storage.dart';
 
-enum VaultStatus { loading, absent, locked, unlocked }
+enum VaultStatus { loading, absent, error, locked, unlocked }
 
 class VaultSession {
   const VaultSession({required this.metadata, required this.masterKey});
@@ -36,6 +36,7 @@ class VaultState {
     this.biometricsEnabled = false,
     this.hasCachedKey = false,
     this.biometricType,
+    this.errorMessage,
   });
 
   final VaultStatus status;
@@ -45,6 +46,7 @@ class VaultState {
   final bool biometricsEnabled;
   final bool hasCachedKey;
   final BiometricType? biometricType;
+  final String? errorMessage;
 
   bool get isUnlocked => status == VaultStatus.unlocked;
 
@@ -138,9 +140,26 @@ class VaultController extends Notifier<VaultState> {
       );
     } catch (error) {
       if (ref.mounted) {
-        state = const VaultState(status: VaultStatus.absent);
+        state = VaultState(
+          status: VaultStatus.error,
+          errorMessage: error is VaultStorageException
+              ? error.message
+              : AppStrings.tr(
+                  'Não foi possível ler os dados do cofre: {error}',
+                  args: {'error': error},
+                ),
+        );
       }
     }
+  }
+
+  /// Retries loading the vault metadata after a storage read failure.
+  Future<void> reload() async {
+    if (!ref.mounted) {
+      return;
+    }
+    state = const VaultState(status: VaultStatus.loading);
+    await _load();
   }
 
   /// Creates the vault in memory, but only adopts it after the user confirms

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:forevernote/data/app_database.dart';
@@ -13,6 +14,54 @@ import 'package:forevernote/services/maintenance/delete_all_data_service.dart';
 import 'package:forevernote/services/maintenance/vault_operation_coordinator.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:http/http.dart' as http;
+
+class _MemorySecureStorage extends FlutterSecureStorage {
+  _MemorySecureStorage();
+
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => values[key];
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    values.remove(key);
+  }
+}
 
 class _FakeAuth implements GoogleAuthService {
   @override
@@ -125,7 +174,10 @@ void main() {
     () async {
       final database = AppDatabase(NativeDatabase.memory());
       final drive = _FakeDrive();
-      final storage = VaultStorage(namespace: 'forevernote.test.delete.all');
+      final storage = VaultStorage(
+        storage: _MemorySecureStorage(),
+        namespace: 'forevernote.test.delete.all',
+      );
       final coordinator = VaultOperationCoordinator();
       final scheduler = _FakeScheduler();
       addTearDown(database.close);

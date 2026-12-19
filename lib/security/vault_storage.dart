@@ -7,6 +7,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/app_strings.dart';
 import 'vault_models.dart';
 
+/// Failure reading the vault metadata from secure storage.
+class VaultStorageException implements Exception {
+  const VaultStorageException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// The stored vault metadata is present but cannot be decoded.
+class VaultMetadataCorruptedException extends VaultStorageException {
+  const VaultMetadataCorruptedException(super.message);
+}
+
 /// Local persistence of vault metadata and the cached key.
 ///
 /// The cached master key is stored separately from the public vault metadata
@@ -108,21 +123,45 @@ class VaultStorage {
 
   Future<VaultMetadata?> readMetadata() async {
     String? raw;
+    Object? secureError;
     try {
       raw = await _storage.read(key: _metadataKey);
-    } catch (_) {
-      raw = null;
+    } catch (error) {
+      secureError = error;
+    }
+    Object? fallbackError;
+    if (raw == null || raw.isEmpty) {
+      try {
+        raw = await _readFallbackMetadata();
+      } catch (error) {
+        fallbackError = error;
+      }
     }
     if (raw == null || raw.isEmpty) {
-      raw = await _readFallbackMetadata();
-    }
-    if (raw == null || raw.isEmpty) {
+      final failure = secureError ?? fallbackError;
+      if (failure != null) {
+        throw VaultStorageException(
+          AppStrings.tr(
+            'Não foi possível acessar o armazenamento seguro do cofre: {error}',
+            args: {'error': failure},
+          ),
+        );
+      }
       return null;
     }
     try {
-      return VaultMetadata.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-    } on FormatException {
-      return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('metadata is not an object');
+      }
+      return VaultMetadata.fromJson(decoded);
+    } catch (error) {
+      throw VaultMetadataCorruptedException(
+        AppStrings.tr(
+          'Os metadados do cofre estão corrompidos: {error}',
+          args: {'error': error},
+        ),
+      );
     }
   }
 

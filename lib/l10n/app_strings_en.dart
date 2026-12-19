@@ -815,7 +815,6 @@ const Map<String, String> englishStrings = <String, String>{
       '{count} note(s) imported from "{notebook}".',
 
   'Não foi possível abrir o cofre local': 'Could not open the local vault',
-  'Tentar novamente': 'Try again',
 
   'Nenhum dado foi apagado. Verifique a senha do cofre ou restaure um backup criptografado.': 'No data was deleted. Check the vault password or restore an encrypted backup.',
 
@@ -1361,6 +1360,17 @@ const Map<String, String> englishStrings = <String, String>{
   'Não foi possível criar o backup.': 'Could not create the backup.',
   'Não foi possível sincronizar.': 'Could not sync.',
   'Arquivo inválido.': 'Invalid file.',
+  'Não foi possível acessar o armazenamento seguro do cofre: {error}':
+      'Could not access the vault secure storage: {error}',
+  'Os metadados do cofre estão corrompidos: {error}':
+      'Vault metadata is corrupted: {error}',
+  'Não foi possível ler os dados do cofre: {error}':
+      'Could not read vault data: {error}',
+  'Não foi possível ler os dados do cofre': 'Could not read vault data',
+  'Não foi possível ler os dados do cofre.': 'Could not read vault data.',
+  'Nenhum dado foi apagado. Verifique o armazenamento seguro ou restaure um backup.':
+      'No data was erased. Check secure storage or restore a backup.',
+  'Tentar novamente': 'Try again',
   'Senha incorreta.': 'Incorrect password.',
   'A senha não pode ficar vazia.': 'The password cannot be empty.',
   'As senhas não coincidem.': 'The passwords do not match.',

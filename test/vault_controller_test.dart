@@ -27,13 +27,20 @@ class _FakeVaultStorage extends VaultStorage {
   bool biometrics = false;
   bool writeCachedKeySucceeds = true;
   Object? readError;
+  Object? metadataReadError;
   int readCalls = 0;
   int writeCalls = 0;
   int clearLegacyCalls = 0;
   int invalidateCalls = 0;
 
   @override
-  Future<VaultMetadata?> readMetadata() async => metadata;
+  Future<VaultMetadata?> readMetadata() async {
+    final failure = metadataReadError;
+    if (failure != null) {
+      throw failure;
+    }
+    return metadata;
+  }
 
   @override
   Future<void> writeMetadata(VaultMetadata value) async => metadata = value;
@@ -613,5 +620,20 @@ void main() {
     expect(storage.cachedKey, isNull);
     expect(storage.biometrics, isFalse);
     expect(container.read(vaultControllerProvider).biometricsEnabled, isFalse);
+  });
+
+  test('distinguishes a metadata read error from an absent vault', () async {
+    final storage = _FakeVaultStorage()
+      ..metadataReadError = StateError('keychain denied');
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.error);
+    final failed = container.read(vaultControllerProvider);
+    expect(failed.metadata, isNull);
+    expect(failed.errorMessage, contains('keychain denied'));
+
+    storage.metadataReadError = null;
+    await container.read(vaultControllerProvider.notifier).reload();
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
   });
 }
