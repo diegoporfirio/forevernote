@@ -530,4 +530,62 @@ void main() {
       'Início\n\uFFFC\nMeio\n\uFFFC\nFim\n',
     );
   });
+
+  test('marks and surfaces tables truncated to the limits', () {
+    final rows = List.generate(205, (row) => List.generate(25, (col) => ''));
+    rows[0][0] = 'Mantido';
+    final table = NoteTable(rows: rows);
+    expect(table.rowCount, maxTableRows);
+    expect(table.columnCount, maxTableColumns);
+    expect(table.truncated, isTrue);
+    expect(table.originalRowCount, 205);
+    expect(table.originalColumnCount, 25);
+    expect(table.rows.first.first, 'Mantido');
+
+    final within = NoteTable(
+      rows: const [
+        ['a'],
+      ],
+    );
+    expect(within.truncated, isFalse);
+    expect(
+      NoteTable.empty(rows: maxTableRows, columns: maxTableColumns).addRow(),
+      isNot(same(within)),
+    );
+    final maxed = NoteTable.empty(rows: maxTableRows, columns: maxTableColumns);
+    expect(maxed.addRow().rowCount, maxTableRows);
+    expect(maxed.addColumn().columnCount, maxTableColumns);
+  });
+
+  testWidgets('shows a warning when a table was truncated at insertion', (
+    tester,
+  ) async {
+    final encoded = jsonEncode({
+      'headerRow': true,
+      'rows': [List.generate(25, (column) => 'C$column')],
+    });
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'Antes da tabela\n'},
+        {
+          'insert': {tableEmbedType: encoded},
+        },
+        {'insert': '\n'},
+        {'insert': 'Depois da tabela\n'},
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    addTearDown(controller.dispose);
+    await _pumpTableEditor(tester, controller);
+
+    expect(
+      find.byKey(const ValueKey('table-truncated-warning')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Tabela reduzida'), findsOneWidget);
+    final addColumn = tester.widget<TextButton>(
+      find.byKey(const ValueKey('table-add-column')),
+    );
+    expect(addColumn.onPressed, isNull);
+  });
 }

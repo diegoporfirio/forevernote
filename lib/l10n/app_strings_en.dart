@@ -92,6 +92,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Remover tabela': 'Remove table',
   'Tabela inválida': 'Invalid table',
   '[tabela inválida]': '[invalid table]',
+  'Tabela reduzida para {rows} linhas e {columns} colunas (original: {originalRows} x {originalColumns}).': 'Table reduced to {rows} rows and {columns} columns (original: {originalRows} x {originalColumns}).',
   'Linhas': 'Rows',
   'Colunas': 'Columns',
   'Linha de cabeçalho': 'Header row',

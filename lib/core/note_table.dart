@@ -15,7 +15,13 @@ String tableToken(int index) => '$_tableTokenPrefix$index$_tableTokenSuffix';
 
 /// Structured data stored inside the `table` block embed.
 class NoteTable {
-  NoteTable._(this.rows, this.headerRow);
+  NoteTable._(
+    this.rows,
+    this.headerRow, {
+    this.truncated = false,
+    this.originalRowCount = 0,
+    this.originalColumnCount = 0,
+  });
 
   factory NoteTable({required List<List<String>> rows, bool headerRow = true}) {
     if (rows.isEmpty) {
@@ -29,6 +35,8 @@ class NoteTable {
       throw ArgumentError.value(rows, 'rows', 'must have at least one cell');
     }
     final columnCount = math.min(rawColumns, maxTableColumns);
+    final truncated =
+        rows.length > maxTableRows || rawColumns > maxTableColumns;
     final normalized = <List<String>>[];
     for (final row in rows.take(maxTableRows)) {
       normalized.add(
@@ -40,7 +48,13 @@ class NoteTable {
         ),
       );
     }
-    return NoteTable._(List<List<String>>.unmodifiable(normalized), headerRow);
+    return NoteTable._(
+      List<List<String>>.unmodifiable(normalized),
+      headerRow,
+      truncated: truncated,
+      originalRowCount: rows.length,
+      originalColumnCount: rawColumns,
+    );
   }
 
   factory NoteTable.empty({
@@ -61,6 +75,13 @@ class NoteTable {
 
   final List<List<String>> rows;
   final bool headerRow;
+
+  /// Whether rows or columns beyond the supported limits were dropped.
+  final bool truncated;
+
+  /// Row/column counts before any truncation, for user-facing warnings.
+  final int originalRowCount;
+  final int originalColumnCount;
 
   int get rowCount => rows.length;
   int get columnCount => rows.isEmpty ? 0 : rows.first.length;
@@ -124,6 +145,9 @@ class NoteTable {
   }
 
   NoteTable addRow() {
+    if (rowCount >= maxTableRows) {
+      return this;
+    }
     return NoteTable(
       rows: [...rows, List<String>.filled(columnCount, '')],
       headerRow: headerRow,
@@ -140,6 +164,9 @@ class NoteTable {
   }
 
   NoteTable addColumn() {
+    if (columnCount >= maxTableColumns) {
+      return this;
+    }
     return NoteTable(
       rows: [
         for (final cells in rows) [...cells, ''],

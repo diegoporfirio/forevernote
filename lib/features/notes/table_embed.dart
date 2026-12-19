@@ -371,6 +371,30 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (table.truncated)
+                  Container(
+                    key: const ValueKey('table-truncated-warning'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    color: Theme.of(context).colorScheme.errorContainer
+                        .withValues(alpha: 0.5),
+                    child: Text(
+                      context.tr(
+                        'Tabela reduzida para {rows} linhas e {columns} colunas (original: {originalRows} x {originalColumns}).',
+                        args: {
+                          'rows': maxTableRows,
+                          'columns': maxTableColumns,
+                          'originalRows': table.originalRowCount,
+                          'originalColumns': table.originalColumnCount,
+                        },
+                      ),
+                      style: context.texts.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final available = constraints.maxWidth.isFinite
@@ -583,7 +607,7 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
         children: [
           TextButton.icon(
             key: const ValueKey('table-add-row'),
-            onPressed: _addRow,
+            onPressed: _table!.rowCount < maxTableRows ? _addRow : null,
             icon: const Icon(Icons.add_rounded, size: 15),
             label: Text(
               context.tr('Adicionar linha'),
@@ -593,7 +617,9 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
           ),
           TextButton.icon(
             key: const ValueKey('table-add-column'),
-            onPressed: _addColumn,
+            onPressed: _table!.columnCount < maxTableColumns
+                ? _addColumn
+                : null,
             icon: const Icon(Icons.add_rounded, size: 15),
             label: Text(
               context.tr('Adicionar coluna'),
