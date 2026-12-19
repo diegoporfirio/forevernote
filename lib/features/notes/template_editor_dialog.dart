@@ -79,6 +79,10 @@ class _TemplateEditorDialogState extends ConsumerState<_TemplateEditorDialog> {
       setState(() => _error = context.tr('Informe um nome.'));
       return;
     }
+    if (name.length > 80) {
+      setState(() => _error = context.tr('Use no máximo 80 caracteres.'));
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -124,6 +128,7 @@ class _TemplateEditorDialogState extends ConsumerState<_TemplateEditorDialog> {
             TextField(
               key: const ValueKey('template-editor-name'),
               controller: _name,
+              maxLength: 80,
               enabled: !_saving,
               decoration: InputDecoration(
                 labelText: context.tr('Nome do modelo'),

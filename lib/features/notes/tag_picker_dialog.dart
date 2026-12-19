@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import '../../widgets/dialogs.dart';
 import 'notes_providers.dart';
 
 Future<void> showTagPickerDialog(
@@ -51,6 +52,16 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
   Future<void> _addTag() async {
     final name = _newTagController.text.trim();
     if (name.isEmpty) {
+      return;
+    }
+    if (name.length > 60) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Use no máximo 60 caracteres.'),
+          error: true,
+        );
+      }
       return;
     }
     final tag = await ref.read(databaseProvider).ensureTag(name);
@@ -118,6 +129,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
                 Expanded(
                   child: TextField(
                     controller: _newTagController,
+                    maxLength: 60,
                     decoration: InputDecoration(
                       labelText: context.tr('Criar tag'),
                       isDense: true,

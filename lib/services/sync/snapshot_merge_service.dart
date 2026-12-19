@@ -162,6 +162,17 @@ class SnapshotMergeService {
         }
         final localId = local.tagIdBySyncId[tag.syncId];
         if (localId == null) {
+          // Two devices may create the same tag name before the first sync.
+          // Reuse the existing local tag instead of violating UNIQUE(name).
+          final existing = await (_db.select(
+            _db.tags,
+          )..where((row) => row.name.equals(tag.name))).getSingleOrNull();
+          if (existing != null) {
+            await _writeMapping('tag', existing.id, tag.syncId);
+            local.tagIdBySyncId[tag.syncId] = existing.id;
+            local.tagSyncIdByLocalId.putIfAbsent(existing.id, () => tag.syncId);
+            continue;
+          }
           final newId = await _db
               .into(_db.tags)
               .insert(
@@ -169,6 +180,7 @@ class SnapshotMergeService {
               );
           await _writeMapping('tag', newId, tag.syncId);
           local.tagIdBySyncId[tag.syncId] = newId;
+          local.tagSyncIdByLocalId[newId] = tag.syncId;
           result.tagsAdded++;
         }
       }

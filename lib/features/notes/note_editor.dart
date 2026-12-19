@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_theme.dart';
+import '../../core/delta_utils.dart';
 import '../../core/formatting.dart';
 import '../../services/service_providers.dart';
 import '../backup/sync_status_widgets.dart';
@@ -71,7 +72,13 @@ class NoteEditorPage extends StatelessWidget {
         titleSpacing: compact ? 0 : null,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, size: compact ? 20 : 24),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/');
+            }
+          },
         ),
         title: Text(
           context.tr('Nota'),
@@ -664,7 +671,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           .read(shareServiceProvider)
           .shareNote(
             title: _titleController.text,
-            body: controller.document.toPlainText(),
+            body: plainTextFromDeltaJson(
+              jsonEncode(controller.document.toDelta().toJson()),
+            ),
           );
     } catch (error) {
       if (mounted) {
@@ -845,8 +854,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   Future<void> _deleteNote(Note note) async {
-    await deleteNotePermanently(ref, context, note);
-    if (!mounted) {
+    final deleted = await deleteNotePermanently(ref, context, note);
+    if (!mounted || !deleted) {
       return;
     }
     if (widget.isPage && context.canPop()) {

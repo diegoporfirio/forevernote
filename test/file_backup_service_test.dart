@@ -20,5 +20,7 @@ void main() {
 
     expect(path, endsWith('backup.fnec'));
     expect(await File(path).readAsBytes(), [1, 2, 3, 4]);
+    expect(await File('$path.tmp').exists(), isFalse);
+    expect(directory.listSync().map((entry) => entry.path), [path]);
   });
 }

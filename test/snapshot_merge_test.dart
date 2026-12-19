@@ -567,6 +567,32 @@ void main() {
     );
   });
 
+  test('reuses an existing local tag with the same name', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final tag = await a.ensureTag('trabalho');
+    final noteId = await a.createNote(
+      title: 'Nota marcada',
+      content: _delta('texto'),
+    );
+    await a.setNoteTags(noteId, [tag.id]);
+    final localTag = await b.ensureTag('trabalho');
+
+    final result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.conflicts, 0);
+    final bNote = await _noteByTitle(b, 'Nota marcada');
+    final bTags = await b.watchNoteTags(bNote.id).first;
+    expect(bTags.map((row) => row.id), contains(localTag.id));
+    expect(
+      (await b.allTags()).where((row) => row.name == 'trabalho'),
+      hasLength(1),
+    );
+  });
+
   test('propagates permanent deletion through a tombstone', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());

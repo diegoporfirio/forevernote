@@ -164,12 +164,18 @@ void main() {
     );
     await service.initialize();
 
-    expect(SearchFtsQuery.build('Bem-vindo'), 'Bem* AND vindo*');
+    expect(SearchFtsQuery.build('Bem-vindo'), '"Bem"* AND "vindo"*');
     expect(SearchFtsQuery.build('  ---  '), equals(null));
     expect(SearchFtsQuery.build('"alpha beta"'), '"alpha beta"');
     expect(
       SearchFtsQuery.build('alpha "beta gamma" delta'),
-      'alpha* AND "beta gamma" AND delta*',
+      '"alpha"* AND "beta gamma" AND "delta"*',
+    );
+    expect(SearchFtsQuery.build('AND OR NOT'), '"AND"* AND "OR"* AND "NOT"*');
+    expect(SearchFtsQuery.build('OR* NOT*'), '"OR"* AND "NOT"*');
+    expect(
+      await database.watchNotes(query: 'AND OR NOT').first,
+      isA<List<Note>>(),
     );
     expect(SearchFtsQuery.likeTerms('alpha "beta gamma"'), [
       'alpha',

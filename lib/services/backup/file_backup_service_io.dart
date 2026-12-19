@@ -26,7 +26,16 @@ class FileBackupService {
     required Uint8List bytes,
   }) async {
     final file = File(p.join(folder, fileName));
-    await file.writeAsBytes(bytes, flush: true);
+    final temp = File('${file.path}.tmp');
+    try {
+      await temp.writeAsBytes(bytes, flush: true);
+      await temp.rename(file.path);
+    } catch (_) {
+      if (await temp.exists()) {
+        await temp.delete();
+      }
+      rethrow;
+    }
     return file.path;
   }
 }

@@ -10,13 +10,15 @@ class SearchFtsQuery {
     if (terms.isEmpty) {
       return null;
     }
-    return terms
-        .map(
-          (term) => term.phrase
-              ? '"${term.value.replaceAll('"', '""')}"'
-              : '${term.value}*',
-        )
-        .join(' AND ');
+    final quotedValues = <String>[];
+    for (final term in terms) {
+      if (term.phrase) {
+        quotedValues.add('"${term.value.replaceAll('"', '""')}"');
+      } else {
+        quotedValues.add('"${term.value.replaceAll('"', '""')}"*');
+      }
+    }
+    return quotedValues.join(' AND ');
   }
 
   /// Terms used by the non-FTS LIKE fallback. Quoted phrases stay together.

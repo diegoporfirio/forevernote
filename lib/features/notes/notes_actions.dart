@@ -148,7 +148,7 @@ Future<void> toggleNoteTrash(
   );
 }
 
-Future<void> deleteNotePermanently(
+Future<bool> deleteNotePermanently(
   WidgetRef ref,
   BuildContext context,
   Note note,
@@ -179,10 +179,11 @@ Future<void> deleteNotePermanently(
     ),
   );
   if (confirmed != true) {
-    return;
+    return false;
   }
   await ref.read(databaseProvider).deleteNotePermanently(note.id);
   if (ref.read(selectedNoteIdProvider) == note.id) {
     ref.read(selectedNoteIdProvider.notifier).clear();
   }
+  return true;
 }

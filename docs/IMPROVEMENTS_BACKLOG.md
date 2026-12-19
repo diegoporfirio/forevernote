@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 0 | 19 |
-| P3 | 6 | 0 | 6 |
+| P2 | 19 | 3 | 16 |
+| P3 | 6 | 3 | 3 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and early size limits done; content-addressed media/history dedup pending. P1-15 OCR CSP/SRI pending; 374 tests passing).
+Last updated: 2026-12-19 (P2-02/P2-07/P2-11, P3-01/P3-02/P3-03 done; P3-06 partial; P1-11c and P1-15b still pending; 375 tests passing).
 
 ---
 
@@ -302,7 +302,7 @@ Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and e
   - Evidence: `lib/features/sync/auto_sync_scope.dart:158-168,209-233`.
   - Chip can show "synced" with no immediate follow-up. Use a change generation
     instead of time-based suppression and schedule a follow-up sync.
-- [ ] **P2-02 — Tags: concurrent creation causes `UNIQUE(name)` and reverts merge**
+- [x] **P2-02 — Tags: concurrent creation causes `UNIQUE(name)` and reverts merge**
   - Evidence: `lib/services/sync/snapshot_merge_service.dart:157-174`.
   - Two devices creating a tag before first sync. Resolve/deduplicate by name
     within the merge.
@@ -319,7 +319,7 @@ Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and e
   - Evidence: `lib/security/vault_controller.dart:131-135`.
   - Can open vault-creation flow instead of error state. Distinguish absent
     from read failure/corruption.
-- [ ] **P2-07 — FTS: unquoted tokens make `AND*`, `OR*`, `NOT*` throw FTS5 errors**
+- [x] **P2-07 — FTS: unquoted tokens make `AND*`, `OR*`, `NOT*` throw FTS5 errors**
   - Evidence: `lib/services/search/search_fts_query.dart:13-19`; confirmed in
     in-memory SQLite. Escape/quote user tokens correctly.
 - [ ] **P2-08 — Search: no debounce and multiple queries per item**
@@ -335,7 +335,7 @@ Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and e
   - `FNTABLEPLACEHOLDER0Z` can collide with real text and be replaced by a
     table; tables over 200 rows/20 columns silently truncated. Use
     collision-proof placeholders and surface/warn limits.
-- [ ] **P2-11 — Navigation: canceling permanent delete closes editor; unsafe pop**
+- [x] **P2-11 — Navigation: canceling permanent delete closes editor; unsafe pop**
   - Evidence: `lib/features/notes/note_editor.dart:785-792`.
   - Cancel still closes editor; `pop()` without `canPop()` fails in deep links
     / web reload on main screens.
@@ -372,13 +372,13 @@ Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and e
 
 ## P3 — Low priority
 
-- [ ] **P3-01 — Validation mismatch for tags**
+- [x] **P3-01 — Validation mismatch for tags**
   - UI accepts tags up to 120 chars vs 60 in DB, models allow 80+; error occurs
     after dialog closes. Align validation limits and timing.
-- [ ] **P3-02 — Share plain text omits tables/YouTube/placeholders**
+- [x] **P3-02 — Share plain text omits tables/YouTube/placeholders**
   - Uses `document.toPlainText()` instead of `plainTextFromDeltaJson`, dropping
     handled constructs. Use the Delta-aware helper.
-- [ ] **P3-03 — Local backup writes directly to destination**
+- [x] **P3-03 — Local backup writes directly to destination**
   - Evidence: `lib/services/backup/file_backup_service_io.dart:23-30`.
   - Write to temp file + atomic rename.
 - [ ] **P3-04 — `note_editor.dart` is 1916 lines and over-concentrated**
@@ -387,7 +387,7 @@ Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and e
 - [ ] **P3-05 — Documentation drift**
   - `CONTRIBUTING.md` mentions ARB/gen-l10n but implementation uses Dart maps;
     some test names referenced are outdated. Update docs.
-- [ ] **P3-06 — CI/dependency hygiene**
+- [~] **P3-06 — CI/dependency hygiene**
   - AGP one patch below notifications plugin recommendation; workflows lack
     timeout/concurrency; Dependabot misses Gradle/CocoaPods. Fix all.
 
@@ -472,8 +472,8 @@ Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and e
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after P1-11 partial/P1-15 partial: formatter clean,
-  analyzer clean, 374 tests passing.)
+  (Re-run on 2026-12-19 after P2/P3 batch: formatter clean, analyzer clean,
+  375 tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
   on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
@@ -509,3 +509,5 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P1-14 | Android release now fails without `android/key.properties` (no debug fallback); CI artifacts renamed smoke/debug/no-OAuth; added official release workflow requiring signing/notarization/OAuth secrets and validating `apksigner`, Developer ID `codesign`/hardened runtime/no `get-task-allow`, notarization/staple/`spctl` and Authenticode `signtool verify`; macOS Release config switched to Developer ID Application + hardened runtime + no base entitlement injection; README updated. | `android_release_config_test`, `macos_entitlements_test`, `release_pipeline_test`; actual signed CI run pending secrets | Stage 3 commit |
 | 2026-12-19 | P1-15 partial | Web YouTube now uses a direct `youtube-nocookie.com/embed` iframe via `HtmlElementView` (no srcdoc/iframe_api); scheduler/UI explicitly expose that web reminders cannot run with app closed and skip unsupported `zonedSchedule`; Web Clipper exposes `canClipExternalPages` and disables with clear CORS/CSP message on web. OCR CSP/Trusted Types/SRI remains pending. | `youtube_embed_test` source check, `reminders_test` capability, `web_clipper_service_test` capability; full suite 373 passing | Stage 3 partial commit |
 | 2026-12-19 | P1-11 partial | Added `AttachmentMetadata` and blob-free queries (`watchAttachmentMetadata`, `allAttachmentMetadata`, `attachmentsMetadataForNote`); editor chips/sync baselines/merge no longer load attachment bytes until open/save/delete-undo; attachment/file/image limits check `length()` before buffering; backup restore rejects oversized local files and Drive downloads stream with early size/expected checks; Web Clipper streams body with early max-bytes cutoff; search pending attachments queries only pending blobs. Content-addressed media/history checkpoints remain pending. | `database_crud_test` metadata assertions, `attachment_service_test` oversized file not read; full suite 374 passing | Stage 3 partial commit |
+| 2026-12-19 | P2-02 / P2-07 / P2-11 | Tag merge reuses existing local tag by name and maps sync id instead of violating UNIQUE; FTS query always quotes tokens/phrases so AND/OR/NOT no longer throw; permanent-delete cancel no longer pops the editor and back buttons fall back to `/` when there is no route to pop. | `snapshot_merge_test` concurrent tag; `search_index_test` operator queries; existing navigation tests; full suite 375 passing | Stage 3 partial commit |
+| 2026-12-19 | P3-01 / P3-02 / P3-03 / P3-06 partial | Tag/template length validation aligned (60/80) before DB error; share uses `plainTextFromDeltaJson` for tables/YouTube/placeholders; local folder backup writes temp then atomic rename; workflows get timeouts + concurrency and Dependabot covers Gradle/CocoaPods. AGP version update left pending. | `template_ui_test`, `notes_ui_test`, `file_backup_service_test` atomic cleanup, formatter/analyzer/suite | Stage 3 partial commit |

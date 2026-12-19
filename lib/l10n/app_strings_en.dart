@@ -965,6 +965,8 @@ const Map<String, String> englishStrings = <String, String>{
       'The recovery point exceeds the allowed size limit ({size} bytes).',
   'Arquivo .enex muito grande (limite de {size} bytes).':
       'ENEX file is too large (limit {size} bytes).',
+  'Use no máximo 60 caracteres.': 'Use at most 60 characters.',
+  'Use no máximo 80 caracteres.': 'Use at most 80 characters.',
   '[imagem bloqueada]': '[blocked image]',
   'Imagem externa bloqueada': 'External image blocked',
   'Imagem local bloqueada': 'Local image blocked',
