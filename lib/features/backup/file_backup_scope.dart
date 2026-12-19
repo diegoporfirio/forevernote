@@ -90,10 +90,9 @@ class _FileBackupScopeState extends ConsumerState<FileBackupScope> {
     }
     _running = true;
     try {
-      final bytes = await ref
-          .read(backupControllerProvider.notifier)
-          .buildBackupBytes(session);
-      await service.save(
+      final controller = ref.read(backupControllerProvider.notifier);
+      final bytes = controller.buildBackupStream(session);
+      await service.saveStream(
         folder: settings.folder!,
         fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
         bytes: bytes,

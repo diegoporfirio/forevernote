@@ -34,7 +34,10 @@ Additional validation layers added for the audit backlog:
   multi-chunk AES-256-GCM framing, tamper/truncation/reordering rejection, and
   `test/snapshot_streaming_test.dart` verifies streaming JSON byte parity,
   `sealToSink`, large attachment round-trips, v2 tamper detection, raw blob
-  capture/restore and streaming recovery points.
+  capture/restore, selective delta blob loading and streaming recovery points.
+  `test/file_backup_service_test.dart` covers incremental `saveStream` writes
+  and cleanup after stream failures; `backup_controller_test.dart` verifies
+  `buildBackupStream` decrypts to the local snapshot.
 - **Dependency audits:** `python3 tool/osv_audit.py` queries OSV for every hosted
   package in `pubspec.lock`; `python3 tool/license_audit.py` reads cached license
   files and generates the license table found in `docs/LICENSE_AUDIT.md`.

@@ -378,6 +378,47 @@ void main() {
     expect(document.noteCount, 1);
   });
 
+  test(
+    'builds a streaming backup that decrypts to the local snapshot',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+      await database.createNote(title: 'Stream', content: _delta('conteúdo'));
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-stream');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+      final builder = BytesBuilder(copy: false);
+      var chunks = 0;
+      await for (final chunk in controller.buildBackupStream(session)) {
+        chunks++;
+        builder.add(chunk);
+      }
+      expect(chunks, greaterThan(1));
+
+      final parsed = SnapshotFile.parse(builder.takeBytes());
+      final document = await parsed.decrypt(creation.masterKey);
+      expect(document.notes.map((row) => row['title']), contains('Stream'));
+    },
+  );
+
   test('syncs and merges a remote snapshot', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final remoteDatabase = AppDatabase(NativeDatabase.memory());

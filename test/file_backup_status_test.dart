@@ -106,6 +106,11 @@ class _FailingBackupController extends BackupController {
   Future<Uint8List> buildBackupBytes(VaultSession session) async {
     throw StateError('sem espaço');
   }
+
+  @override
+  Stream<List<int>> buildBackupStream(VaultSession session) async* {
+    throw StateError('sem espaço');
+  }
 }
 
 class _RecordingSettingsController extends FileBackupSettingsController {
@@ -127,6 +132,17 @@ class _FolderService extends FileBackupService {
 
   @override
   bool get supportsFolder => true;
+
+  @override
+  Future<String> saveStream({
+    required String folder,
+    required String fileName,
+    required Stream<List<int>> bytes,
+    String? bookmark,
+  }) async {
+    await bytes.drain<void>();
+    return '$folder/$fileName';
+  }
 }
 
 class _StaticSettingsController extends FileBackupSettingsController {

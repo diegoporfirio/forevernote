@@ -36,6 +36,51 @@ void main() {
     expect(directory.listSync().map((entry) => entry.path), [path]);
   });
 
+  test('streams chunked bytes to a temporary file before renaming', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'forevernote-file-stream-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+
+    final path = await const FileBackupService().saveStream(
+      folder: directory.path,
+      fileName: 'streamed.fnec',
+      bytes: Stream<List<int>>.fromIterable([
+        [1, 2],
+        const <int>[],
+        [3, 4],
+        [5],
+      ]),
+    );
+
+    expect(path, endsWith('streamed.fnec'));
+    expect(await File(path).readAsBytes(), [1, 2, 3, 4, 5]);
+    expect(await File('$path.tmp').exists(), isFalse);
+    expect(directory.listSync().map((entry) => entry.path), [path]);
+  });
+
+  test('deletes the temporary file when the input stream fails', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'forevernote-file-stream-error-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+
+    Stream<List<int>> failing() async* {
+      yield [1, 2, 3];
+      throw StateError('falha no stream');
+    }
+
+    await expectLater(
+      const FileBackupService().saveStream(
+        folder: directory.path,
+        fileName: 'broken.fnec',
+        bytes: failing(),
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(await directory.list().toList(), isEmpty);
+  });
+
   test(
     'creates, resolves, and releases a macOS security-scoped bookmark',
     () async {

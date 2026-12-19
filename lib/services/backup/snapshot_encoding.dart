@@ -14,27 +14,31 @@ Stream<List<int>> jsonUtf8ChunkStream(
   int? maxBytes,
   FormatException Function()? tooLarge,
 }) {
-  late StreamController<List<int>> controller;
-  controller = StreamController<List<int>>(
-    sync: true,
-    onListen: () {
-      final writer = _ChunkedJsonWriter(
-        controller,
-        bufferSize,
-        maxBytes: maxBytes,
-        tooLarge: tooLarge,
-      );
-      try {
-        writer.writeValue(value);
-        writer.flush();
-      } catch (error, stackTrace) {
-        controller.addError(error, stackTrace);
-      } finally {
-        controller.close();
-      }
-    },
+  return Stream.fromIterable(
+    _jsonUtf8Chunks(
+      value,
+      bufferSize: bufferSize,
+      maxBytes: maxBytes,
+      tooLarge:
+          tooLarge ??
+          (() => const FormatException('JSON payload exceeds size limit.')),
+    ),
   );
-  return controller.stream;
+}
+
+Iterable<List<int>> _jsonUtf8Chunks(
+  Object? value, {
+  required int bufferSize,
+  required int? maxBytes,
+  required FormatException Function() tooLarge,
+}) sync* {
+  final writer = _ChunkedJsonWriter(
+    bufferSize,
+    maxBytes: maxBytes,
+    tooLarge: tooLarge,
+  );
+  yield* writer.writeValue(value);
+  yield* writer.flush();
 }
 
 /// Streams the snapshot JSON bytes while enforcing [maxDecodedBytes].
@@ -74,75 +78,76 @@ Future<Uint8List> gzipSnapshotDocument(
 }
 
 class _ChunkedJsonWriter {
-  _ChunkedJsonWriter(
-    this._controller,
-    this._bufferSize, {
-    this.maxBytes,
-    FormatException Function()? tooLarge,
-  }) : _tooLarge =
-           tooLarge ??
-           (() => const FormatException('JSON payload exceeds size limit.'));
+  _ChunkedJsonWriter(this._bufferSize, {this.maxBytes, required this.tooLarge});
 
-  final StreamController<List<int>> _controller;
   final int _bufferSize;
   final int? maxBytes;
-  final FormatException Function() _tooLarge;
+  final FormatException Function() tooLarge;
   final StringBuffer _buffer = StringBuffer();
   var _length = 0;
   var _totalBytes = 0;
 
-  void writeValue(Object? value) {
-    if (value == null || value is bool || value is num) {
-      _writeRaw(jsonEncode(value));
-      return;
-    }
-    if (value is String) {
-      _writeRaw(jsonEncode(value));
+  Iterable<List<int>> writeValue(Object? value) sync* {
+    if (value == null || value is bool || value is num || value is String) {
+      _append(jsonEncode(value));
+      yield* _flushIfNeeded();
       return;
     }
     if (value is Uint8List) {
-      _writeBase64(value);
+      yield* _writeBase64(value);
       return;
     }
     if (value is List) {
-      _writeRaw('[');
+      _append('[');
+      yield* _flushIfNeeded();
       for (var index = 0; index < value.length; index++) {
         if (index > 0) {
-          _writeRaw(',');
+          _append(',');
+          yield* _flushIfNeeded();
         }
-        writeValue(value[index]);
+        yield* writeValue(value[index]);
       }
-      _writeRaw(']');
+      _append(']');
+      yield* _flushIfNeeded();
       return;
     }
     if (value is Map) {
-      _writeRaw('{');
+      _append('{');
+      yield* _flushIfNeeded();
       var first = true;
       for (final entry in value.entries) {
         if (!first) {
-          _writeRaw(',');
+          _append(',');
+          yield* _flushIfNeeded();
         }
         first = false;
-        _writeRaw(jsonEncode(entry.key.toString()));
-        _writeRaw(':');
-        writeValue(entry.value);
+        _append(jsonEncode(entry.key.toString()));
+        _append(':');
+        yield* _flushIfNeeded();
+        yield* writeValue(entry.value);
       }
-      _writeRaw('}');
+      _append('}');
+      yield* _flushIfNeeded();
       return;
     }
-    _writeRaw(jsonEncode(value.toString()));
+    _append(jsonEncode(value.toString()));
+    yield* _flushIfNeeded();
   }
 
-  void _writeRaw(String text) {
+  void _append(String text) {
     _buffer.write(text);
     _length += text.length;
+  }
+
+  Iterable<List<int>> _flushIfNeeded() sync* {
     if (_length >= _bufferSize) {
-      flush();
+      yield _flush();
     }
   }
 
-  void _writeBase64(Uint8List bytes) {
-    _writeRaw('"');
+  Iterable<List<int>> _writeBase64(Uint8List bytes) sync* {
+    _append('"');
+    yield* _flushIfNeeded();
     // Keep chunks aligned to 3 bytes so each chunk encodes independently.
     const chunkSize = 3 * 1024;
     for (var offset = 0; offset < bytes.length; offset += chunkSize) {
@@ -150,14 +155,16 @@ class _ChunkedJsonWriter {
           ? offset + chunkSize
           : bytes.length;
       final chunk = Uint8List.sublistView(bytes, offset, end);
-      _writeRaw(base64Encode(chunk));
+      _append(base64Encode(chunk));
+      yield* _flushIfNeeded();
     }
-    _writeRaw('"');
+    _append('"');
+    yield* _flushIfNeeded();
   }
 
-  void flush() {
+  List<int> _flush() {
     if (_length == 0) {
-      return;
+      return const <int>[];
     }
     final text = _buffer.toString();
     _buffer.clear();
@@ -166,8 +173,14 @@ class _ChunkedJsonWriter {
     _totalBytes += bytes.length;
     final limit = maxBytes;
     if (limit != null && _totalBytes > limit) {
-      throw _tooLarge();
+      throw tooLarge();
     }
-    _controller.add(bytes);
+    return bytes;
+  }
+
+  Iterable<List<int>> flush() sync* {
+    if (_length > 0) {
+      yield _flush();
+    }
   }
 }

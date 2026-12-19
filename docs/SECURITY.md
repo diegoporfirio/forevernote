@@ -113,8 +113,10 @@ payload: base nonce (12)
   readable for backward compatibility.
 - The snapshot JSON is streamed in bounded chunks and gzip-compressed; raw
   attachment/media bytes are Base64-encoded directly into the JSON stream, so
-  sealing does not hold full Base64 copies. `SnapshotFile.sealToSink` streams
-  the final `.fnec` bytes to a sink.
+  sealing does not hold full Base64 copies. `SnapshotFile.sealStream` produces
+  the final `.fnec` chunks lazily with backpressure (`sealToSink` and folder
+  backups consume it; folder backups write chunks incrementally to a temporary
+  file before renaming).
 - Version 2 frames are sealed with AES-256-GCM using the master key. The frame
   nonce is the base nonce with the frame index XORed into its final 4 bytes;
   each frame AAD extends the file AAD with its index and final-frame marker.

@@ -13,6 +13,20 @@ class FileBackupService {
     required String fileName,
     required Uint8List bytes,
     String? bookmark,
+  }) {
+    return saveStream(
+      folder: folder,
+      fileName: fileName,
+      bytes: Stream<List<int>>.value(bytes),
+      bookmark: bookmark,
+    );
+  }
+
+  Future<String> saveStream({
+    required String folder,
+    required String fileName,
+    required Stream<List<int>> bytes,
+    String? bookmark,
   }) async {
     throw UnsupportedError('Folder backups are not available on the web.');
   }

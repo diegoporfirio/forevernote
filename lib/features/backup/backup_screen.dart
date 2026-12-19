@@ -171,11 +171,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     }
     setState(() => _exporting = true);
     try {
-      final bytes = await ref
-          .read(backupControllerProvider.notifier)
-          .buildBackupBytes(session);
+      final controller = ref.read(backupControllerProvider.notifier);
+      final bytes = controller.buildBackupStream(session);
       final now = DateTime.now();
-      final path = await service.save(
+      final path = await service.saveStream(
         folder: folder,
         fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
         bytes: bytes,

@@ -984,6 +984,16 @@ class BackupController extends Notifier<BackupState> {
     return _sealSnapshot(document, session);
   }
 
+  /// Streams a sealed backup file with bounded memory for folder backups.
+  Stream<List<int>> buildBackupStream(VaultSession session) async* {
+    final document = await SnapshotDocument.capture(_db);
+    yield* SnapshotFile.sealStream(
+      document: document,
+      metadata: session.metadata,
+      masterKey: session.masterKey,
+    );
+  }
+
   Future<void> markLocalBackup(int bytes) async {
     final now = DateTime.now();
     await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());

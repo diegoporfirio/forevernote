@@ -26,15 +26,45 @@ class FileBackupService {
     required String fileName,
     required Uint8List bytes,
     String? bookmark,
+  }) {
+    return saveStream(
+      folder: folder,
+      fileName: fileName,
+      bytes: Stream<List<int>>.value(bytes),
+      bookmark: bookmark,
+    );
+  }
+
+  /// Writes [bytes] to a temporary file incrementally and atomically renames it
+  /// to [fileName], so streaming backups do not buffer the whole file first.
+  Future<String> saveStream({
+    required String folder,
+    required String fileName,
+    required Stream<List<int>> bytes,
+    String? bookmark,
   }) async {
     final access = await const FolderBookmarkService().startAccess(bookmark);
     final targetFolder = access?.path ?? folder;
     final file = File(p.join(targetFolder, fileName));
     final temp = File('${file.path}.tmp');
+    RandomAccessFile? output;
     try {
-      await temp.writeAsBytes(bytes, flush: true);
+      output = await temp.open(mode: FileMode.write);
+      await for (final chunk in bytes) {
+        if (chunk.isNotEmpty) {
+          await output.writeFrom(chunk);
+        }
+      }
+      await output.flush();
+      await output.close();
+      output = null;
       await temp.rename(file.path);
     } catch (_) {
+      try {
+        await output?.close();
+      } catch (_) {
+        // The temporary file is deleted below even if closing it fails.
+      }
       if (await temp.exists()) {
         await temp.delete();
       }

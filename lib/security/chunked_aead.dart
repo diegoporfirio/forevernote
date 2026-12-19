@@ -29,6 +29,26 @@ class ChunkedAead {
     int chunkSize = defaultChunkSize,
     Uint8List? nonce,
   }) async {
+    await for (final chunk in encryptToStream(
+      input: input,
+      keyBytes: keyBytes,
+      baseAad: baseAad,
+      chunkSize: chunkSize,
+      nonce: nonce,
+    )) {
+      output.add(chunk);
+    }
+  }
+
+  /// Emits the base nonce followed by authenticated frames as the input is
+  /// consumed. The generator respects listener backpressure.
+  static Stream<List<int>> encryptToStream({
+    required Stream<List<int>> input,
+    required Uint8List keyBytes,
+    required List<int> baseAad,
+    int chunkSize = defaultChunkSize,
+    Uint8List? nonce,
+  }) async* {
     if (chunkSize <= 0) {
       throw ArgumentError.value(chunkSize, 'chunkSize', 'must be positive');
     }
@@ -42,25 +62,25 @@ class ChunkedAead {
         'must have $nonceBytes bytes',
       );
     }
-    output.add(Uint8List.fromList(baseNonce));
+    yield Uint8List.fromList(baseNonce);
 
     var index = 0;
     var pending = <int>[];
 
-    Future<void> emit(Uint8List chunk, bool isFinal) async {
+    Future<Uint8List> buildFrame(Uint8List chunk, bool isFinal) async {
+      final frameIndex = index++;
       final box = await algorithm.encrypt(
         chunk,
         secretKey: secretKey,
-        nonce: _nonceFor(baseNonce, index),
-        aad: _aadForChunk(baseAad, index, isFinal),
+        nonce: _nonceFor(baseNonce, frameIndex),
+        aad: _aadForChunk(baseAad, frameIndex, isFinal),
       );
       final length = ByteData(4)..setUint32(0, chunk.length, Endian.big);
       final frame = BytesBuilder(copy: false)
         ..add(length.buffer.asUint8List())
         ..add(box.cipherText)
         ..add(box.mac.bytes);
-      output.add(frame.takeBytes());
-      index++;
+      return frame.takeBytes();
     }
 
     await for (final incoming in input) {
@@ -74,13 +94,13 @@ class ChunkedAead {
           pending.sublist(offset, offset + chunkSize),
         );
         offset += chunkSize;
-        await emit(chunk, false);
+        yield await buildFrame(chunk, false);
       }
       if (offset > 0) {
         pending = pending.sublist(offset);
       }
     }
-    await emit(Uint8List.fromList(pending), true);
+    yield await buildFrame(Uint8List.fromList(pending), true);
   }
 
   static Stream<List<int>> decryptStream({

@@ -64,16 +64,18 @@ class SnapshotFile {
         '-${two(local.hour)}${two(local.minute)}${two(local.second)}.fnec';
   }
 
-  /// Streams a sealed backup into [sink] without buffering the complete
-  /// snapshot JSON, gzip payload or sealed payload in memory.
-  static Future<void> sealToSink({
+  /// Streams a sealed `.fnec` file, respecting listener backpressure.
+  ///
+  /// The snapshot JSON, gzip payload and chunked AES-256-GCM frames are
+  /// produced lazily, so callers writing to a file or transport can keep memory
+  /// bounded without buffering the complete encrypted backup.
+  static Stream<List<int>> sealStream({
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
-    required Sink<List<int>> sink,
     int maxDecodedBytes = defaultMaxDecodedBytes,
     int chunkSize = streamChunkSize,
-  }) async {
+  }) async* {
     final kind = document.documentKind;
     final headerJson = jsonEncode(<String, dynamic>{
       'kind': kind == SnapshotDocumentKind.delta
@@ -93,7 +95,7 @@ class SnapshotFile {
     prefix
       ..add(lengthBytes.buffer.asUint8List())
       ..add(headerBytes);
-    sink.add(prefix.takeBytes());
+    yield prefix.takeBytes();
 
     final jsonStream = snapshotJsonChunkStream(
       document,
@@ -105,13 +107,33 @@ class SnapshotFile {
         ),
       ),
     );
-    await ChunkedAead.encryptStream(
+    yield* ChunkedAead.encryptToStream(
       input: gzipCompressStream(jsonStream),
       keyBytes: masterKey,
       baseAad: aad,
-      output: sink,
       chunkSize: chunkSize,
     );
+  }
+
+  /// Streams a sealed backup into [sink] without buffering the complete
+  /// snapshot JSON, gzip payload or sealed payload in memory.
+  static Future<void> sealToSink({
+    required SnapshotDocument document,
+    required VaultMetadata metadata,
+    required Uint8List masterKey,
+    required Sink<List<int>> sink,
+    int maxDecodedBytes = defaultMaxDecodedBytes,
+    int chunkSize = streamChunkSize,
+  }) async {
+    await for (final chunk in sealStream(
+      document: document,
+      metadata: metadata,
+      masterKey: masterKey,
+      maxDecodedBytes: maxDecodedBytes,
+      chunkSize: chunkSize,
+    )) {
+      sink.add(chunk);
+    }
   }
 
   static Future<Uint8List> seal({
@@ -121,13 +143,14 @@ class SnapshotFile {
     int maxDecodedBytes = defaultMaxDecodedBytes,
   }) async {
     final builder = BytesBuilder(copy: false);
-    await sealToSink(
+    await for (final chunk in sealStream(
       document: document,
       metadata: metadata,
       masterKey: masterKey,
-      sink: _BytesBuilderSink(builder),
       maxDecodedBytes: maxDecodedBytes,
-    );
+    )) {
+      builder.add(chunk);
+    }
     return builder.takeBytes();
   }
 
@@ -248,16 +271,4 @@ class SnapshotFile {
         : 'forevernote:snapshot:v1';
     return utf8.encode('$prefix:${base64Encode(headerHash)}');
   }
-}
-
-class _BytesBuilderSink implements Sink<List<int>> {
-  _BytesBuilderSink(this._builder);
-
-  final BytesBuilder _builder;
-
-  @override
-  void add(List<int> data) => _builder.add(data);
-
-  @override
-  void close() {}
 }

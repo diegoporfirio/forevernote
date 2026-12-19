@@ -200,22 +200,90 @@ class SnapshotDocument {
       hydrateMediaReferences(content, mediaDataUris());
 
   static Future<SnapshotDocument> capture(AppDatabase database) async {
+    final document = await _capture(database, delta: false);
+    return document!;
+  }
+
+  static Future<SnapshotDocument?> _capture(
+    AppDatabase database, {
+    required bool delta,
+    DateTime? since,
+    Set<int> extraNoteIds = const <int>{},
+  }) {
     return database.transaction(() async {
       await database.ensureAllSyncIds();
       final deviceId = await database.getOrCreateDeviceId();
       final notebooks = await database.allNotebooks();
-      final notes = await database.allNotes();
+      final allNotes = await database.allNotes();
       final tags = await database.allTags();
       final noteTags = await database.allNoteTags();
-      final attachments = await database.allAttachments();
-      final settings = await database.allSettings();
+      final settings = delta ? const <Setting>[] : await database.allSettings();
       final syncIds = await database.allSyncIds();
       final tombstones = await database.allTombstones();
       final templates = await database.allTemplates();
-      final noteVersions = await database.allNoteVersions();
+      final noteVersions = delta
+          ? const <NoteVersion>[]
+          : await database.allNoteVersions();
       final reminders = await database.allReminders();
+
+      final liveSyncIds = <String>{
+        for (final row in syncIds)
+          if ((row.entity == 'notebook' &&
+                  notebooks.any((item) => item.id == row.localId)) ||
+              (row.entity == 'note' &&
+                  allNotes.any(
+                    (item) => item.id == row.localId && !item.isTrashed,
+                  )) ||
+              (row.entity == 'tag' &&
+                  tags.any((item) => item.id == row.localId)))
+            '${row.entity}:${row.syncId}',
+      };
+      final liveTombstones = tombstones
+          .where((row) => !liveSyncIds.contains('${row.entity}:${row.syncId}'))
+          .toList();
+
+      bool isAfterSince(DateTime value) {
+        final cutoff = since;
+        return cutoff == null || value.isAfter(cutoff);
+      }
+
+      var selectedNotes = allNotes;
+      var selectedNoteTags = noteTags;
+      var selectedReminders = reminders;
+      var selectedTombstones = liveTombstones;
+
+      if (delta) {
+        selectedNotes = allNotes.where((note) {
+          return extraNoteIds.contains(note.id) || isAfterSince(note.updatedAt);
+        }).toList();
+        final changedNoteIds = selectedNotes.map((note) => note.id).toSet();
+        final selectedTags = noteTags
+            .where((row) => changedNoteIds.contains(row.noteId))
+            .toList();
+        final changedNotebooks = notebooks.where(
+          (row) => isAfterSince(row.updatedAt),
+        );
+        selectedTombstones = liveTombstones
+            .where((row) => isAfterSince(row.deletedAt))
+            .toList();
+        selectedReminders = reminders.where((row) {
+          return isAfterSince(row.updatedAt ?? row.createdAt);
+        }).toList();
+
+        final hasChanges =
+            selectedNotes.isNotEmpty ||
+            selectedTombstones.isNotEmpty ||
+            changedNotebooks.isNotEmpty ||
+            selectedReminders.isNotEmpty;
+        if (!hasChanges) {
+          return null;
+        }
+        selectedNoteTags = selectedTags;
+      }
+
+      final selectedNoteIds = selectedNotes.map((note) => note.id).toSet();
       final noteContents = <int, String>{};
-      for (final note in notes) {
+      for (final note in selectedNotes) {
         noteContents[note.id] = await database.dehydrateContentMedia(
           note.content,
         );
@@ -232,23 +300,12 @@ class SnapshotDocument {
         for (final content in versionContents.values)
           ...mediaReferenceHashesInContent(content),
       };
+      final attachments = delta
+          ? (selectedNoteIds.isEmpty
+                ? const <Attachment>[]
+                : await database.attachmentsForNotes(selectedNoteIds))
+          : await database.allAttachments();
       final mediaRows = await database.mediaBlobsForHashes(mediaHashes);
-
-      final liveSyncIds = <String>{
-        for (final row in syncIds)
-          if ((row.entity == 'notebook' &&
-                  notebooks.any((item) => item.id == row.localId)) ||
-              (row.entity == 'note' &&
-                  notes.any(
-                    (item) => item.id == row.localId && !item.isTrashed,
-                  )) ||
-              (row.entity == 'tag' &&
-                  tags.any((item) => item.id == row.localId)))
-            '${row.entity}:${row.syncId}',
-      };
-      final liveTombstones = tombstones
-          .where((row) => !liveSyncIds.contains('${row.entity}:${row.syncId}'))
-          .toList();
 
       return SnapshotDocument(
         schemaVersion: currentSchemaVersion,
@@ -267,7 +324,7 @@ class SnapshotDocument {
               },
             )
             .toList(),
-        notes: notes
+        notes: selectedNotes
             .map(
               (row) => <String, dynamic>{
                 'id': row.id,
@@ -292,7 +349,7 @@ class SnapshotDocument {
               },
             )
             .toList(),
-        noteTags: noteTags
+        noteTags: selectedNoteTags
             .map(
               (row) => <String, dynamic>{
                 'noteId': row.noteId,
@@ -345,7 +402,7 @@ class SnapshotDocument {
               },
             )
             .toList(),
-        tombstones: liveTombstones
+        tombstones: selectedTombstones
             .map(
               (row) => <String, dynamic>{
                 'entity': row.entity,
@@ -391,7 +448,7 @@ class SnapshotDocument {
               },
             )
             .toList(),
-        reminders: reminders
+        reminders: selectedReminders
             .map(
               (row) => <String, dynamic>{
                 'id': row.id,
@@ -407,6 +464,9 @@ class SnapshotDocument {
               },
             )
             .toList(),
+        documentKind: delta
+            ? SnapshotDocumentKind.delta
+            : SnapshotDocumentKind.snapshot,
       );
     });
   }
@@ -414,92 +474,18 @@ class SnapshotDocument {
   /// Captures only what changed since [since], for incremental sync.
   ///
   /// The resulting document is a partial snapshot: it can be merged by
-  /// [SnapshotMergeService] without deleting what is not in it.
+  /// [SnapshotMergeService] without deleting what is not in it. Blobs and
+  /// media are loaded only for selected notes, never for the whole vault.
   static Future<SnapshotDocument?> captureDelta(
     AppDatabase database, {
     DateTime? since,
     Set<int> extraNoteIds = const <int>{},
-  }) async {
-    final full = await capture(database);
-    DateTime? dateOf(Object? value) {
-      if (value is! String) {
-        return null;
-      }
-      return DateTime.tryParse(value);
-    }
-
-    final changedNotes = full.notes.where((row) {
-      if (extraNoteIds.contains(row['id'])) {
-        return true;
-      }
-      if (since == null) {
-        return true;
-      }
-      final updatedAt = dateOf(row['updatedAt']);
-      return updatedAt != null && updatedAt.isAfter(since);
-    }).toList();
-    final changedNoteIds = changedNotes.map((row) => row['id'] as int).toSet();
-
-    final changedNotebooks = full.notebooks.where((row) {
-      if (since == null) {
-        return true;
-      }
-      final updatedAt = dateOf(row['updatedAt']);
-      return updatedAt != null && updatedAt.isAfter(since);
-    });
-    final changedTombstones = full.tombstones.where((row) {
-      if (since == null) {
-        return true;
-      }
-      final deletedAt = dateOf(row['deletedAt']);
-      return deletedAt != null && deletedAt.isAfter(since);
-    }).toList();
-    final changedReminders = full.reminders.where((row) {
-      if (since == null) {
-        return true;
-      }
-      final updatedAt = dateOf(row['updatedAt']);
-      return updatedAt != null && updatedAt.isAfter(since);
-    }).toList();
-
-    final hasChanges =
-        changedNotes.isNotEmpty ||
-        changedTombstones.isNotEmpty ||
-        changedNotebooks.isNotEmpty ||
-        changedReminders.isNotEmpty;
-    if (!hasChanges) {
-      return null;
-    }
-
-    final deltaMediaHashes = <String>{
-      for (final row in changedNotes)
-        ...mediaReferenceHashesInContent(row['content'] as String? ?? ''),
-    };
-    final deltaMedia = full.media
-        .where((row) => deltaMediaHashes.contains(row['sha256']))
-        .toList();
-
-    return SnapshotDocument(
-      schemaVersion: full.schemaVersion,
-      createdAt: DateTime.now().toUtc(),
-      deviceId: full.deviceId,
-      appVersion: full.appVersion,
-      notebooks: full.notebooks,
-      notes: changedNotes,
-      tags: full.tags,
-      noteTags: full.noteTags
-          .where((row) => changedNoteIds.contains(row['noteId']))
-          .toList(),
-      attachments: full.attachments
-          .where((row) => changedNoteIds.contains(row['noteId']))
-          .toList(),
-      settings: const [],
-      syncIds: full.syncIds,
-      tombstones: changedTombstones,
-      templates: full.templates,
-      reminders: changedReminders,
-      media: deltaMedia,
-      documentKind: SnapshotDocumentKind.delta,
+  }) {
+    return _capture(
+      database,
+      delta: true,
+      since: since,
+      extraNoteIds: extraNoteIds,
     );
   }
 

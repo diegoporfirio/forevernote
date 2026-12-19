@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/services/backup/recovery_point_service.dart';
@@ -68,6 +69,34 @@ SnapshotDocument _document({Uint8List? attachmentBytes}) {
       },
     ],
   );
+}
+
+class _TrackingDatabase extends AppDatabase {
+  _TrackingDatabase(super.executor);
+
+  bool allAttachmentsCalled = false;
+  final List<int> requestedAttachmentNoteIds = [];
+  final List<String> requestedMediaHashes = [];
+
+  @override
+  Future<List<Attachment>> allAttachments() {
+    allAttachmentsCalled = true;
+    return super.allAttachments();
+  }
+
+  @override
+  Future<List<Attachment>> attachmentsForNotes(Iterable<int> noteIds) {
+    final values = noteIds.toSet().toList();
+    requestedAttachmentNoteIds.addAll(values);
+    return super.attachmentsForNotes(values);
+  }
+
+  @override
+  Future<List<MediaBlob>> mediaBlobsForHashes(Iterable<String> hashes) {
+    final values = hashes.toSet().toList();
+    requestedMediaHashes.addAll(values);
+    return super.mediaBlobsForHashes(values);
+  }
 }
 
 class _RecordingSink implements Sink<List<int>> {
@@ -284,4 +313,77 @@ void main() {
       expect(snapshotBlobBytes(row['bytes']), bytes);
     },
   );
+
+  test('captureDelta loads blobs and media only for changed notes', () async {
+    final database = _TrackingDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final now = DateTime.now();
+    final since = now.add(const Duration(hours: 1));
+    const oldImage = 'data:image/png;base64,AQID';
+    const newImage = 'data:image/png;base64,BAUG';
+
+    final oldNoteId = await database.createNote(
+      title: 'Antiga',
+      content: jsonEncode([
+        {
+          'insert': {'image': oldImage},
+        },
+        {'insert': '\n'},
+      ]),
+      createdAt: now.subtract(const Duration(days: 1)),
+      updatedAt: now.subtract(const Duration(days: 1)),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-old',
+        noteId: oldNoteId,
+        name: 'antigo.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256: 'old',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+      touchNote: false,
+    );
+    final newNoteId = await database.createNote(
+      title: 'Recente',
+      content: jsonEncode([
+        {
+          'insert': {'image': newImage},
+        },
+        {'insert': '\n'},
+      ]),
+      createdAt: since.add(const Duration(minutes: 1)),
+      updatedAt: since.add(const Duration(minutes: 1)),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-new',
+        noteId: newNoteId,
+        name: 'novo.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256: 'new',
+        bytes: Uint8List.fromList([4, 5, 6]),
+      ),
+      touchNote: false,
+    );
+
+    final delta = await SnapshotDocument.captureDelta(database, since: since);
+
+    expect(delta, isNotNull);
+    expect(database.allAttachmentsCalled, isFalse);
+    expect(database.requestedAttachmentNoteIds, contains(newNoteId));
+    expect(database.requestedAttachmentNoteIds, isNot(contains(oldNoteId)));
+    expect(delta!.notes.map((row) => row['title']), contains('Recente'));
+    expect(delta.notes.map((row) => row['title']), isNot(contains('Antiga')));
+    expect(delta.attachments.map((row) => row['id']), ['att-new']);
+    expect(delta.media, hasLength(1));
+    expect(delta.media.single['sha256'], inlineImageHash(newImage));
+    expect(database.requestedMediaHashes, contains(inlineImageHash(newImage)));
+    expect(
+      database.requestedMediaHashes,
+      isNot(contains(inlineImageHash(oldImage))),
+    );
+  });
 }
