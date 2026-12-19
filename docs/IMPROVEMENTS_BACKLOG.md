@@ -35,11 +35,11 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
 | P2 | 19 | 19 | 0 |
-| P3 | 6 | 5 | 1 |
+| P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (all P2 complete; P1-11c, P1-15b and P3-04 remain).
+Last updated: 2026-12-19 (all P2 and P3 complete; only P1-11c and P1-15b remain).
 
 ---
 
@@ -381,7 +381,7 @@ Last updated: 2026-12-19 (all P2 complete; P1-11c, P1-15b and P3-04 remain).
 - [x] **P3-03 — Local backup writes directly to destination**
   - Evidence: `lib/services/backup/file_backup_service_io.dart:23-30`.
   - Write to temp file + atomic rename.
-- [ ] **P3-04 — `note_editor.dart` is 1916 lines and over-concentrated**
+- [x] **P3-04 — `note_editor.dart` is 1916 lines and over-concentrated**
   - State, persistence, media, export and conflicts in one widget. Extract a
     testable `NoteEditingController`.
 - [x] **P3-05 — Documentation drift**
@@ -521,3 +521,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-01 | Added zone-scoped `AppDatabase.runInternalWrite` + `localTableUpdates()` stream so sync/restore writes are excluded from local-change tracking; `AutoSyncChangeTracker` records writes during a sync and schedules a follow-up change sync instead of a 3-second time suppression; change syncs bypass the one-minute open/resume throttle. | `auto_sync_decision_test` tracker/throttle; `auto_sync_scope_test` internal-write filter + paused-sync follow-up widget test; formatter/analyzer | Stage 3 partial commit |
 | 2026-12-19 | P2-13 | Note editor shows every pending reminder; `ReminderScope` schedules a timer for the next future reminder and listens for reminder table updates; notification responses/launch payloads open `note:<id>`; schedule failures throw and roll back newly created reminders; web unsupported scheduling remains explicit capability. | `reminders_test` failure rollback/payload/delay; `reminder_scope_test` timed due dialog + notification tap navigation; `note_editor_save_test` all reminders visible; formatter/analyzer | Stage 3 partial commit |
 | 2026-12-19 | P2-14 | Added macOS security-scoped bookmark channel + Dart `FolderBookmarkService`, persisted bookmark in file settings, resolved bookmarks in folder saves, with rolled-back manual/auto failures and last backup/status shown in Backup screen; updated docs. | `file_backup_settings_test` bookmark/error persistence; `file_backup_service_test` bookmark channel + save via resolved path; `file_backup_status_test` automatic failure status + Backup UI error/last backup | Stage 3 partial commit |
+| 2026-12-19 | P3-04 | Extracted `NoteEditingController` (ChangeNotifier) for debounce, serialized saves, dirty tracking, failure stop/retry, encryption-secret batch persistence and conflict-save flush; widget delegates save state and safe disposal. | New `note_editing_controller_test` debounce/serialization/failure retry/conflict flush/dispose; existing editor/conflict/privacy tests; formatter/analyzer | Stage 3 partial commit |

@@ -18,13 +18,13 @@ import '../../services/service_providers.dart';
 import '../backup/sync_status_widgets.dart';
 import 'attachment_viewer.dart';
 import 'note_conflict_banner.dart';
+import 'note_editing_controller.dart';
 import 'youtube_embed.dart';
 import '../../widgets/dialogs.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
-import '../../services/security/snippet_privacy_service.dart';
 import '../../services/share_service.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
@@ -128,6 +128,7 @@ class NoteEditor extends ConsumerStatefulWidget {
 
 class _NoteEditorState extends ConsumerState<NoteEditor> {
   late final AppDatabase _database;
+  late final NoteEditingController _editing;
   final _titleController = TextEditingController();
   final _titleFocusNode = FocusNode();
   final _focusNode = FocusNode();
@@ -135,39 +136,61 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   final _searchBarKey = GlobalKey<NoteSearchBarState>();
   QuillController? _quill;
   bool _searchOpen = false;
-  Timer? _saveTimer;
   int? _loadedNoteId;
   bool _initializing = false;
-  String _lastSavedContent = '';
-  String _lastSavedTitle = '';
-  DateTime? _savedAt;
-  bool _saving = false;
-  bool _saveInFlight = false;
-  bool _pendingSave = false;
-  Future<void>? _activeSave;
-  String? _saveError;
   bool _busyMedia = false;
   bool _syncingFromNote = false;
   bool _disposed = false;
-  final List<String> _pendingEncryptionSecrets = [];
+
+  String _currentContent() {
+    final quill = _quill;
+    if (quill == null) {
+      return _editing.lastSavedContent;
+    }
+    return jsonEncode(quill.document.toDelta().toJson());
+  }
 
   @override
   void initState() {
     super.initState();
     _database = ref.read(databaseProvider);
+    _editing = NoteEditingController(
+      database: _database,
+      noteId: widget.noteId,
+      readContent: _currentContent,
+      readTitle: () => _titleController.text,
+      onSaved: () {
+        if (mounted && !_disposed) {
+          unawaited(
+            ref
+                .read(searchIndexServiceProvider)
+                .indexInlineImagesForNote(widget.noteId),
+          );
+        }
+      },
+    )..addListener(_onEditingChanged);
     _titleController.addListener(_scheduleSave);
+  }
+
+  void _onEditingChanged() {
+    if (mounted && !_disposed) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _saveTimer?.cancel();
-    _flushSave();
+    _editing.flushSave();
+    _editing.removeListener(_onEditingChanged);
+    _editing.dispose();
     _titleController.removeListener(_scheduleSave);
     _titleController.dispose();
     _titleFocusNode.dispose();
     _quill?.removeListener(_scheduleSave);
-    _quill?.dispose();
+    final quill = _quill;
+    _quill = null;
+    quill?.dispose();
     _focusNode.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -177,7 +200,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     if (!force && _loadedNoteId == note.id) {
       return;
     }
-    _saveTimer?.cancel();
+    _editing.cancelScheduledSave();
     _quill?.removeListener(_scheduleSave);
     _quill?.dispose();
     final document = _documentFromJson(note.content);
@@ -197,10 +220,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     _titleController.selection = TextSelection.collapsed(
       offset: note.title.length,
     );
-    _lastSavedContent = note.content;
-    _lastSavedTitle = note.title;
-    _savedAt = null;
-    _saveError = null;
+    _editing.loadSaved(content: note.content, title: note.title);
     _loadedNoteId = note.id;
     _initializing = false;
     _searchOpen = false;
@@ -257,99 +277,29 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     if (_loadedNoteId != widget.noteId) {
       return;
     }
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 650), _save);
-  }
-
-  void _flushSave() {
-    if (_quill == null) {
-      return;
-    }
-    unawaited(_save());
-  }
-
-  bool _editorDiffersFromSaved(QuillController controller) {
-    final content = jsonEncode(controller.document.toDelta().toJson());
-    return content != _lastSavedContent ||
-        _titleController.text != _lastSavedTitle;
+    _editing.scheduleSave();
   }
 
   Future<void> _save() async {
-    _saveTimer?.cancel();
-    _saveTimer = null;
-    _pendingSave = true;
-    if (_saveInFlight) {
-      await _activeSave;
-      final current = _quill;
-      if (!_disposed && current != null && _editorDiffersFromSaved(current)) {
-        await _save();
-      }
+    if (_quill == null) {
       return;
     }
-    final controller = _quill;
-    if (controller == null) {
-      return;
-    }
-    _saveInFlight = true;
-    final done = Completer<void>();
-    _activeSave = done.future;
-    try {
-      while (_pendingSave || _editorDiffersFromSaved(controller)) {
-        _pendingSave = false;
-        final content = jsonEncode(controller.document.toDelta().toJson());
-        final title = _titleController.text;
-        if (content == _lastSavedContent && title == _lastSavedTitle) {
-          break;
-        }
-        if (mounted && !_disposed) {
-          setState(() {
-            _saving = true;
-            _saveError = null;
-          });
-        }
-        final saved = await _persist(content, title);
-        if (!saved) {
-          break;
-        }
-        if (mounted && !_disposed) {
-          unawaited(
-            ref
-                .read(searchIndexServiceProvider)
-                .indexInlineImagesForNote(widget.noteId),
-          );
-        }
-      }
-    } finally {
-      _saveInFlight = false;
-      _activeSave = null;
-      if (mounted && !_disposed) {
-        setState(() => _saving = false);
-      }
-      done.complete();
-    }
+    await _editing.save();
   }
 
-  Future<void> _retrySave() async {
-    if (_saveInFlight) {
-      return;
-    }
-    _saveTimer?.cancel();
-    _saveTimer = null;
-    await _save();
+  bool _editorDiffersFromSaved(QuillController controller) {
+    return jsonEncode(controller.document.toDelta().toJson()) !=
+            _editing.lastSavedContent ||
+        _titleController.text != _editing.lastSavedTitle;
   }
+
+  Future<void> _retrySave() => _editing.retrySave();
 
   Future<bool> _saveBeforeConflict() async {
-    _saveTimer?.cancel();
-    _saveTimer = null;
-    await _save();
     if (_disposed) {
       return false;
     }
-    final controller = _quill;
-    if (controller != null && _editorDiffersFromSaved(controller)) {
-      return false;
-    }
-    return _saveError == null;
+    return _editing.saveBeforeConflict();
   }
 
   Future<void> _reloadNote() async {
@@ -406,8 +356,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       if (!mounted) {
         return;
       }
-      if (_saveError != null) {
-        showAppSnack(context, _saveError!, error: true);
+      if (_editing.saveError != null) {
+        showAppSnack(context, _editing.saveError!, error: true);
         return;
       }
       final ok = await ref
@@ -444,41 +394,6 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
-  Future<bool> _persist(String content, String title) async {
-    final previousContent = _lastSavedContent;
-    final previousTitle = _lastSavedTitle;
-    final encryptionSecrets = List<String>.of(_pendingEncryptionSecrets);
-    // Update the saved snapshot before awaiting the database write so the
-    // stream listener does not mistake our own save for an external sync.
-    _lastSavedContent = content;
-    _lastSavedTitle = title;
-    try {
-      if (encryptionSecrets.isNotEmpty) {
-        await SnippetPrivacyService(_database).persistEncryptedSnippet(
-          noteId: widget.noteId,
-          title: title,
-          content: content,
-          encryptedTexts: encryptionSecrets,
-        );
-        _pendingEncryptionSecrets.removeWhere(encryptionSecrets.contains);
-      } else if (content != previousContent || title != previousTitle) {
-        await _database.updateNoteFields(
-          widget.noteId,
-          title: title,
-          content: content,
-        );
-      }
-      _savedAt = DateTime.now();
-      _saveError = null;
-      return true;
-    } catch (error) {
-      _lastSavedContent = previousContent;
-      _lastSavedTitle = previousTitle;
-      _saveError = AppStrings.tr('Não foi possível salvar.');
-      return false;
-    }
-  }
-
   Future<void> _encryptSelection(QuillController controller) async {
     final encryptedText = await showEncryptSnippetDialog(
       context,
@@ -493,9 +408,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     if (encryptedText == null || !mounted) {
       return;
     }
-    _pendingEncryptionSecrets.add(encryptedText);
-    _saveTimer?.cancel();
-    await _save();
+    _editing.addEncryptionSecret(encryptedText);
+    _editing.cancelScheduledSave();
+    await _editing.save();
   }
 
   Future<void> _insertImage() async {
@@ -895,11 +810,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       // Unsaved local text is never discarded by a background sync.
       if (value != null &&
           _loadedNoteId == value.id &&
-          (value.content != _lastSavedContent ||
-              value.title != _lastSavedTitle)) {
+          (value.content != _editing.lastSavedContent ||
+              value.title != _editing.lastSavedTitle)) {
         final controller = _quill;
         if (controller != null &&
-            !_saveInFlight &&
+            !_editing.saveInFlight &&
             !_editorDiffersFromSaved(controller)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && !_disposed) {
@@ -973,9 +888,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               notebook: notebook,
               notebooks: notebooks,
               tags: noteTags,
-              saving: _saving,
-              saveError: _saveError,
-              savedAt: _savedAt,
+              saving: _editing.saving,
+              saveError: _editing.saveError,
+              savedAt: _editing.savedAt,
               onRetrySave: _retrySave,
               compact: compact,
               syncing: _syncingFromNote || syncBusy,
