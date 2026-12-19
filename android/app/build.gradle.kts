@@ -51,14 +51,24 @@ android {
 
     buildTypes {
         release {
-            // Use android/key.properties (gitignored) for distribution builds.
-            // Without it, keep the debug key so local release builds still work.
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Distribution builds require android/key.properties; debug-signed
+            // artifacts are never produced for release builds.
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val buildsRelease = allTasks.any {
+        it.name.contains("Release", ignoreCase = true)
+    }
+    if (buildsRelease && !keystorePropertiesFile.exists()) {
+        throw GradleException(
+            "Release builds require android/key.properties with release signing. " +
+                "Debug-signed artifacts are not allowed for distribution."
+        )
     }
 }
 

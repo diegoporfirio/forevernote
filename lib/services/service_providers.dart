@@ -11,6 +11,7 @@ import 'html_service.dart';
 import 'pdf_service.dart';
 import 'share_service.dart';
 import 'web_clipper_service.dart';
+import 'external_image_service.dart';
 import 'reminders/local_notification_scheduler.dart';
 import 'reminders/reminder_scheduler.dart';
 import 'reminders/reminder_service.dart';
@@ -106,6 +107,12 @@ final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
 
 final snippetCryptoProvider = Provider<SnippetCrypto>((ref) {
   return SnippetCrypto();
+});
+
+final externalImageServiceProvider = Provider<ExternalImageService>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return ExternalImageService(client: client);
 });
 
 final reminderServiceProvider = Provider<ReminderService>((ref) {

@@ -7,7 +7,6 @@ import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -35,6 +34,7 @@ import 'note_history_dialog.dart';
 import 'note_search_bar.dart';
 import 'reminder_dialog.dart';
 import 'notes_providers.dart';
+import 'safe_image_embed.dart';
 import 'table_embed.dart';
 import 'tag_picker_dialog.dart';
 
@@ -1078,8 +1078,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   maxContentWidth: 760,
                   expands: true,
                   embedBuilders: [
-                    ...FlutterQuillEmbeds.editorBuilders(
-                      videoEmbedConfig: null,
+                    SafeImageEmbedBuilder(
+                      downloadImage: (source) => ref
+                          .read(externalImageServiceProvider)
+                          .downloadAsDataUri(source),
                     ),
                     const EncryptedTextEmbedBuilder(),
                     const YoutubeEmbedBuilder(),

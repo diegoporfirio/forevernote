@@ -118,9 +118,15 @@ The Android application ID and the iOS/macOS bundle ID are `com.forevernote`.
 fvm flutter build apk --release
 ```
 
-Local release builds fall back to the debug signing key. For distribution,
-create `android/key.properties` (gitignored) with `storeFile`, `storePassword`,
+Local release builds require release signing: without `android/key.properties`
+the release Gradle build fails instead of falling back to the debug key. Create
+`android/key.properties` (gitignored) with `storeFile`, `storePassword`,
 `keyAlias`, and `keyPassword` so the release build uses your own keystore.
+The CI workflow builds only clearly labelled smoke/debug artifacts without OAuth.
+Official signed builds are produced by `.github/workflows/release.yml`, which
+requires the OAuth and platform signing/notarization secrets and validates
+`apksigner`, `codesign`, hardened runtime, notarization/`spctl` and Authenticode
+before uploading artifacts.
 
 ### Windows
 
@@ -142,7 +148,7 @@ CI also runs the web crypto test, the web Trusted Types browser check, the macOS
 
 ### macOS signing
 
-Unsigned development builds use a `SharedPreferences` fallback for public vault metadata and disable biometric quick unlock. For distribution, configure signing in Xcode, add your developer account, and re-enable the **Keychain Sharing** entitlement (`keychain-access-groups`) in `macos/Runner/*.entitlements`. Without it, macOS denies Keychain access with `-34018`. Release builds refuse to store the database key outside secure storage.
+Unsigned development builds use a `SharedPreferences` fallback for public vault metadata and disable biometric quick unlock. For distribution, configure signing in Xcode, add your developer account, and re-enable the **Keychain Sharing** entitlement (`keychain-access-groups`) in `macos/Runner/*.entitlements`. Without it, macOS denies Keychain access with `-34018`. Release builds refuse to store the database key outside secure storage. The Release build configuration uses `Developer ID Application`, hardened runtime, and no `get-task-allow`; the release workflow notarizes and staples the app and verifies it with `codesign`/`spctl`.
 
 ## Roadmap
 

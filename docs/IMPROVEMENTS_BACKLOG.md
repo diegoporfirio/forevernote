@@ -33,13 +33,13 @@ Definition of done for every checked item (see `AGENTS.md`):
 | Area | Total | Done | Pending |
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
-| P1 | 15 | 11 | 4 |
+| P1 | 15 | 13 | 2 |
 | P2 | 19 | 0 | 19 |
 | P3 | 6 | 0 | 6 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (Stage 2 complete; full Flutter suite passing with 361 tests).
+Last updated: 2026-12-19 (P1-12 and P1-14 completed; full Flutter suite passing with 371 tests).
 
 ---
 
@@ -225,7 +225,7 @@ Last updated: 2026-12-19 (Stage 2 complete; full Flutter suite passing with 361 
       deduplication, history checkpoints, streaming snapshots. Requires
       migration and compatibility tests for old backups.
 
-- [ ] **P1-12 — HTML/Web Clipper can trigger external requests and read local files**
+- [x] **P1-12 — HTML/Web Clipper can trigger external requests and read local files**
   - Evidence: `lib/services/html_service.dart:97-115`,
     `lib/services/web_clipper/web_clipper_service.dart:112-128`,
     `lib/features/notes/note_editor.dart:1014-1017`.
@@ -257,18 +257,18 @@ Last updated: 2026-12-19 (Stage 2 complete; full Flutter suite passing with 361 
     timestamp preservation, index imported IDs at end, enforce size limits
     before parsing.
 
-- [ ] **P1-14 — Release artifacts are not ready for distribution**
-  - [ ] **P1-14a — Android:** `android/app/build.gradle.kts:52-60` falls back to
+- [x] **P1-14 — Release artifacts are not ready for distribution**
+  - [x] **P1-14a — Android:** `android/app/build.gradle.kts:52-60` falls back to
     debug signing when `key.properties` is missing; CI builds APK without it
     (`.github/workflows/ci.yml:77-85`). Local artifact is debug-signed
     (`CN=Android Debug`). Distribution build must fail without release signing.
-  - [ ] **P1-14b — macOS:** `macos/Runner.xcodeproj/project.pbxproj:752-769`
+  - [x] **P1-14b — macOS:** `macos/Runner.xcodeproj/project.pbxproj:752-769`
     configures Release with Apple Development; app has `get-task-allow`, no
     hardened runtime, rejected by `spctl`. Use Developer ID + hardened
     runtime + notarization.
-  - [ ] **P1-14c — Windows:** workflows only compile/package; executable has no
+  - [x] **P1-14c — Windows:** workflows only compile/package; executable has no
     Authenticode signature.
-  - [ ] **P1-14d — Google Drive:** CI web, Android and Windows builds do not
+  - [x] **P1-14d — Google Drive:** CI web, Android and Windows builds do not
     receive OAuth dart-defines (`lib/core/app_config.dart:19-36`), leaving
     Drive disabled in "release" builds.
   - Fix across all: separate smoke/no-oauth artifacts from official releases;
@@ -472,8 +472,8 @@ Last updated: 2026-12-19 (Stage 2 complete; full Flutter suite passing with 361 
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after Stage 2: formatter clean, analyzer clean, 361
-  tests passing.)
+  (Re-run on 2026-12-19 after P1-12/P1-14: formatter clean, analyzer clean,
+  371 tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
   on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
@@ -505,3 +505,5 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P1-10 | Snapshot seal/parse/decrypt and recovery point capture/decode share an injectable decoded-size limit and reject oversized data before publish/insert/prune. | `snapshot_file_test` limit-1/=/+1; `recovery_point_service_test` oversized capture preserves existing points and decode limit | Stage 2 commit |
 | 2026-12-19 | P1-13 | ENEX import runs in one transaction (rollback on failure), preserves imported createdAt/updatedAt by disabling touchNote on tags/attachments, keeps unreferenced small inline images as attachments, enforces global file-size limit before parsing, and indexes imported notes immediately. | `enex_importer_test` rollback/retry, timestamps, orphan image, size limit, immediate indexing | Stage 2 commit |
 | 2026-12-19 | Stage 2 validation | `fvm dart format --set-exit-if-changed lib test integration_test`, `fvm flutter analyze --no-pub`, `fvm flutter test --no-pub` (361 passing). | All green | Stage 2 commit |
+| 2026-12-19 | P1-12 | Added `SafeImageEmbedBuilder` (only embedded `data:image` renders; remote/file placeholders with explicit bounded download action); removed default Quill image builder from notes/templates; added `ExternalImageService` with scheme/content-type/size/timeout limits; sanitized HTML import/export and Web Clipper against remote/file images, scripts/styles/forms/event handlers and unsafe link schemes. | `external_image_service_test`, `safe_image_embed_test`, `html_service_test` sanitization/export, `web_clipper_service_test` image blocking; full suite 371 passing | Stage 3 commit |
+| 2026-12-19 | P1-14 | Android release now fails without `android/key.properties` (no debug fallback); CI artifacts renamed smoke/debug/no-OAuth; added official release workflow requiring signing/notarization/OAuth secrets and validating `apksigner`, Developer ID `codesign`/hardened runtime/no `get-task-allow`, notarization/staple/`spctl` and Authenticode `signtool verify`; macOS Release config switched to Developer ID Application + hardened runtime + no base entitlement injection; README updated. | `android_release_config_test`, `macos_entitlements_test`, `release_pipeline_test`; actual signed CI run pending secrets | Stage 3 commit |

@@ -965,6 +965,20 @@ const Map<String, String> englishStrings = <String, String>{
       'The recovery point exceeds the allowed size limit ({size} bytes).',
   'Arquivo .enex muito grande (limite de {size} bytes).':
       'ENEX file is too large (limit {size} bytes).',
+  '[imagem bloqueada]': '[blocked image]',
+  'Imagem externa bloqueada': 'External image blocked',
+  'Imagem local bloqueada': 'Local image blocked',
+  'Imagem incorporada inválida': 'Invalid embedded image',
+  'Baixar imagem': 'Download image',
+  'Somente imagens http ou https podem ser baixadas.':
+      'Only http or https images can be downloaded.',
+  'Não foi possível baixar a imagem.': 'Could not download the image.',
+  'A imagem respondeu com o status {status}.':
+      'The image responded with status {status}.',
+  'A imagem está vazia.': 'The image is empty.',
+  'A imagem é muito grande (limite de {size} bytes).':
+      'The image is too large (limit {size} bytes).',
+  'O arquivo baixado não é uma imagem.': 'The downloaded file is not an image.',
 
   'Arquivo .enex inválido: {error}': 'Invalid .enex file: {error}',
 

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/note_table.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/services/html_service.dart';
 
 void main() {
@@ -69,6 +70,59 @@ void main() {
 
   test('does not break on invalid Delta', () {
     expect(service.exportDelta('não é json'), isEmpty);
+  });
+
+  test('sanitizes imported HTML and blocks remote or local images', () {
+    final png =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final imported = service.importHtml('''
+<html><head>
+<style>body { background: url(https://tracker.example/bg.png); }</style>
+<script>fetch('https://tracker.example/script')</script>
+</head><body>
+<p>Texto seguro</p>
+<img src="https://tracker.example/pixel.png" alt="foto">
+<img src="file:///etc/passwd">
+<img src="$png" alt="local">
+<a href="javascript:alert(1)">link ruim</a>
+<a href="https://example.com">link bom</a>
+<form action="https://evil.example"><input value="x"></form>
+</body></html>
+''');
+    expect(imported, isNot(contains('https://tracker.example')));
+    expect(imported, isNot(contains('file:///etc/passwd')));
+    expect(imported, isNot(contains('javascript:')));
+    expect(imported, isNot(contains('evil.example')));
+    expect(imported, contains(png));
+    expect(imported, contains('Texto seguro'));
+    expect(imported, contains(AppStrings.tr('Imagem externa bloqueada')));
+    expect(imported, contains('https://example.com'));
+  });
+
+  test('exported HTML is self-contained and replaces external images', () {
+    final png =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final html = service.exportDelta(
+      jsonEncode([
+        {'insert': 'Antes '},
+        {
+          'insert': {'image': 'https://tracker.example/pixel.png'},
+        },
+        {'insert': '\n'},
+        {
+          'insert': {'image': 'file:///etc/passwd'},
+        },
+        {'insert': '\n'},
+        {
+          'insert': {'image': png},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    expect(html, isNot(contains('https://tracker.example')));
+    expect(html, isNot(contains('file:///etc/passwd')));
+    expect(html, contains(png));
+    expect(html, contains(AppStrings.tr('Imagem externa bloqueada')));
   });
 
   test('exports and imports tables as HTML tables', () {

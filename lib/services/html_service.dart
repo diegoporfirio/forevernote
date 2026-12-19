@@ -8,6 +8,9 @@ import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
 import '../core/delta_utils.dart';
 import '../core/note_table.dart';
 import '../l10n/app_strings.dart';
+import '../services/external_image_service.dart';
+
+const String blockEmbedImageKey = 'image';
 
 class HtmlService {
   const HtmlService();
@@ -81,6 +84,18 @@ $body
           continue;
         }
       }
+      if (insert is Map && insert.containsKey(blockEmbedImageKey)) {
+        final source = insert[blockEmbedImageKey];
+        if (source is! String || !isEmbeddedImageData(source)) {
+          if (skipNextNewline) {
+            skipNextNewline = false;
+          }
+          pending.add(<String, dynamic>{
+            'insert': ' [${AppStrings.tr('Imagem externa bloqueada')}] ',
+          });
+          continue;
+        }
+      }
       if (skipNextNewline) {
         skipNextNewline = false;
         if (insert == '\n' && op['attributes'] == null) {
@@ -96,6 +111,7 @@ $body
   /// Converts an HTML document into a Quill Delta.
   String importHtml(String html) {
     final parsed = html_parser.parse(html);
+    _sanitizeDocument(parsed);
     final tables = <String, NoteTable>{};
     for (final element in parsed.querySelectorAll('table')) {
       final table = _noteTableFromElement(element);
@@ -106,13 +122,96 @@ $body
       tables[token] = table;
       element.replaceWith(dom.Element.tag('p')..text = token);
     }
-    final source = tables.isEmpty ? html : (parsed.body?.innerHtml ?? html);
+    final source = parsed.body?.innerHtml ?? html;
     final delta = HtmlToDelta().convert(source);
     if (tables.isEmpty) {
       return jsonEncode(delta.toJson());
     }
     final ops = replaceTablePlaceholdersInDelta(delta.toJson(), tables);
     return jsonEncode(ops);
+  }
+
+  void _sanitizeDocument(dom.Document parsed) {
+    for (final selector in const [
+      'script',
+      'style',
+      'iframe',
+      'frame',
+      'frameset',
+      'object',
+      'embed',
+      'link',
+      'meta',
+      'base',
+      'form',
+      'input',
+      'button',
+      'select',
+      'textarea',
+      'video',
+      'audio',
+      'source',
+      'track',
+      'svg',
+      'math',
+      'canvas',
+      'template',
+    ]) {
+      for (final element in parsed.querySelectorAll(selector)) {
+        element.remove();
+      }
+    }
+    for (final element in parsed.querySelectorAll('*')) {
+      final names = element.attributes.keys.toList();
+      for (final name in names) {
+        final lower = name.toString().toLowerCase();
+        if (lower.startsWith('on') ||
+            lower == 'style' ||
+            lower == 'srcset' ||
+            lower == 'poster' ||
+            lower == 'background' ||
+            lower == 'srcdoc' ||
+            lower == 'formaction') {
+          element.attributes.remove(name);
+        }
+      }
+    }
+    for (final image in parsed.querySelectorAll('img')) {
+      final source = image.attributes['src']?.trim() ?? '';
+      if (isEmbeddedImageData(source)) {
+        final alt = image.attributes['alt'];
+        image.attributes
+          ..clear()
+          ..['src'] = source;
+        if (alt != null && alt.isNotEmpty) {
+          image.attributes['alt'] = alt;
+        }
+        continue;
+      }
+      final alt = image.attributes['alt']?.trim();
+      final label = AppStrings.tr('Imagem externa bloqueada');
+      image.replaceWith(
+        dom.Text(
+          alt == null || alt.isEmpty ? ' [$label] ' : ' [$label: $alt] ',
+        ),
+      );
+    }
+    for (final link in parsed.querySelectorAll('a')) {
+      final href = link.attributes['href']?.trim();
+      if (href == null || href.isEmpty) {
+        link.attributes.remove('href');
+        continue;
+      }
+      final uri = Uri.tryParse(href);
+      final allowed =
+          uri != null &&
+          (uri.scheme == 'http' ||
+              uri.scheme == 'https' ||
+              uri.scheme == 'mailto');
+      if (!allowed) {
+        link.attributes.remove('href');
+      }
+    }
   }
 
   NoteTable? _noteTableFromElement(dom.Element element) {

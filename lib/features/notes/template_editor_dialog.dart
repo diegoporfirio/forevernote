@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
@@ -10,6 +9,7 @@ import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import 'encrypted_text_embed.dart';
+import 'safe_image_embed.dart';
 import 'table_embed.dart';
 import 'youtube_embed.dart';
 
@@ -174,13 +174,11 @@ class _TemplateEditorDialogState extends ConsumerState<_TemplateEditorDialog> {
                           placeholder: context.tr('Conteúdo do modelo…'),
                           padding: const EdgeInsets.all(12),
                           expands: true,
-                          embedBuilders: [
-                            ...FlutterQuillEmbeds.editorBuilders(
-                              videoEmbedConfig: null,
-                            ),
-                            const EncryptedTextEmbedBuilder(),
-                            const YoutubeEmbedBuilder(),
-                            const TableEmbedBuilder(),
+                          embedBuilders: const [
+                            SafeImageEmbedBuilder(),
+                            EncryptedTextEmbedBuilder(),
+                            YoutubeEmbedBuilder(),
+                            TableEmbedBuilder(),
                           ],
                         ),
                       ),

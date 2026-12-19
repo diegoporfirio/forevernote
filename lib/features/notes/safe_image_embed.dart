@@ -1,0 +1,175 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+
+import '../../core/app_theme.dart';
+import '../../l10n/app_strings.dart';
+import '../../services/external_image_service.dart';
+
+/// Image embed builder that only renders locally embedded `data:image/...`
+/// payloads. Remote URLs and local file paths are shown as safe placeholders;
+/// remote downloads require an explicit user action.
+class SafeImageEmbedBuilder extends EmbedBuilder {
+  const SafeImageEmbedBuilder({this.downloadImage});
+
+  final Future<String> Function(String source)? downloadImage;
+
+  @override
+  String get key => BlockEmbed.imageType;
+
+  @override
+  String toPlainText(dynamic node) => AppStrings.tr('[imagem bloqueada]');
+
+  @override
+  Widget build(BuildContext context, EmbedContext embedContext) {
+    final rawValue = embedContext.node.value.data;
+    final source = rawValue is String ? rawValue.trim() : '';
+    if (source.isNotEmpty) {
+      final bytes = decodeEmbeddedImageData(source);
+      if (bytes != null && bytes.isNotEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) =>
+                _BlockedImagePlaceholder(
+                  label: AppStrings.tr('Imagem incorporada inválida'),
+                ),
+          ),
+        );
+      }
+    }
+
+    final parsed = Uri.tryParse(source);
+    final isHttp =
+        parsed != null &&
+        (parsed.scheme == 'http' || parsed.scheme == 'https') &&
+        parsed.host.isNotEmpty;
+    final canDownload =
+        isHttp && !embedContext.readOnly && downloadImage != null;
+    final label = isHttp
+        ? AppStrings.tr('Imagem externa bloqueada')
+        : AppStrings.tr('Imagem local bloqueada');
+    return _BlockedImagePlaceholder(
+      label: label,
+      download: canDownload
+          ? () async {
+              final dataUri = await downloadImage!(source);
+              if (!isEmbeddedImageData(dataUri)) {
+                throw const ExternalImageException(
+                  'Formato de imagem inválido.',
+                );
+              }
+              final offset = embedContext.node.documentOffset;
+              embedContext.controller.replaceText(
+                offset,
+                1,
+                BlockEmbed.image(dataUri),
+                TextSelection.collapsed(offset: offset + 1),
+              );
+            }
+          : null,
+    );
+  }
+}
+
+class _BlockedImagePlaceholder extends StatefulWidget {
+  const _BlockedImagePlaceholder({required this.label, this.download});
+
+  final String label;
+  final Future<void> Function()? download;
+
+  @override
+  State<_BlockedImagePlaceholder> createState() =>
+      _BlockedImagePlaceholderState();
+}
+
+class _BlockedImagePlaceholderState extends State<_BlockedImagePlaceholder> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _download() async {
+    final action = widget.download;
+    if (action == null || _busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = error.toString();
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: palette.divider),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.image_not_supported_outlined,
+            size: 16,
+            color: palette.inkMuted,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.label,
+                  style: context.texts.bodySmall?.copyWith(
+                    color: palette.inkMuted,
+                  ),
+                ),
+                if (_error != null)
+                  Text(
+                    _error!,
+                    style: context.texts.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (widget.download != null) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              key: const ValueKey('blocked-image-download'),
+              onPressed: _busy ? null : _download,
+              child: _busy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(context.tr('Baixar imagem')),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

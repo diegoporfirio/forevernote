@@ -19,6 +19,10 @@ void main() {
       ),
     );
     expect(source, contains('signingConfigs.getByName("release")'));
+    expect(source, isNot(contains('signingConfigs.getByName("debug")')));
+    expect(source, contains('gradle.taskGraph.whenReady'));
+    expect(source, contains('GradleException'));
+    expect(source, contains('android/key.properties'));
     expect(source, isNot(contains('appcompat:1.2.0')));
   });
 

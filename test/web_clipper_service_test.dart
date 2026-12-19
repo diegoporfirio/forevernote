@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_config.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/services/html_service.dart';
 import 'package:forevernote/services/web_clipper_service.dart';
 import 'package:http/http.dart' as http;
@@ -87,6 +88,32 @@ void main() {
       service(client, maxBytes: 100).clip('https://example.com/big'),
       throwsA(isA<WebClipException>()),
     );
+  });
+
+  test('blocks remote and local images while keeping embedded data images', () async {
+    final png =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final client = MockClient(
+      (_) async => http.Response(
+        '''
+<!doctype html><html><head><title>Imagens</title></head><body>
+<article>
+  <p>Conteúdo</p>
+  <img src="https://tracker.example/pixel.png">
+  <img src="file:///etc/passwd">
+  <img src="$png">
+</article>
+</body></html>
+''',
+        200,
+        headers: {'content-type': 'text/html; charset=utf-8'},
+      ),
+    );
+    final page = await service(client).clip('https://example.com/images');
+    expect(page.deltaJson, isNot(contains('tracker.example')));
+    expect(page.deltaJson, isNot(contains('file:///etc/passwd')));
+    expect(page.deltaJson, contains(png));
+    expect(page.deltaJson, contains(AppStrings.tr('Imagem externa bloqueada')));
   });
 
   test('identifies itself with the current app version', () async {
