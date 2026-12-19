@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 12 | 7 |
+| P2 | 19 | 13 | 6 |
 | P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-18 done; 381 tests passing; P1-11c, P1-15b, P3-04 and remaining P2 items open).
+Last updated: 2026-12-19 (P2-18/P2-19 done; 382 tests passing; P1-11c, P1-15b, P3-04 and remaining P2 items open).
 
 ---
 
@@ -367,7 +367,7 @@ Last updated: 2026-12-19 (P2-18 done; 381 tests passing; P1-11c, P1-15b, P3-04 a
   - Actions referenced by mutable tags and Gradle wrapper without
     `distributionSha256Sum`. Pin Actions by SHA/commit and add wrapper
     checksum.
-- [ ] **P2-19 — Web hosting lacks `frame-ancestors` HTTP header**
+- [x] **P2-19 — Web hosting lacks `frame-ancestors` HTTP header**
   - Cannot be solved by meta CSP alone; add header at hosting/server layer.
 
 ## P3 — Low priority
@@ -473,7 +473,7 @@ Last updated: 2026-12-19 (P2-18 done; 381 tests passing; P1-11c, P1-15b, P3-04 a
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
   (Re-run on 2026-12-19 after P2-18: formatter clean, analyzer clean,
-  381 tests passing.)
+  382 tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
   on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
@@ -514,3 +514,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-03 / P2-04 / P2-05 / P2-15 / P3-05 / P3-06 | Seeded welcome notebook yields to older remote rename; applied delta cursor no longer truncates at 1000; web `DatabaseKeyGate.lock()` clears the completed keys future and VaultController invokes it on lock/delete; restore onboarding shows `backup.error`; docs describe Dart string maps; AGP bumped to 9.1.1. | `snapshot_merge_test` rename; `backup_controller_test` 1001 applied names; `web_database_key_gate_test`; `restore_onboarding_test`; `android_release_config_test`; full suite 379 passing | Stage 3 partial commit |
 | 2026-12-19 | P2-08 / P2-09 / P2-10 partial / P2-12 / P2-16 | Search input debounced 250ms; PDF OCR attempt counter increments before recognition and is bounded by `maxOcrPages`; table placeholder uses a private-use prefix avoiding literal collisions (truncation surfacing pending); export success only shown when a path is returned; text scale up to 200%, toolbar buttons 44px and focusable, light accent darkened for contrast. | `pdf_text_extractor_test` blank six-page OCR limit; `table_embed_test` collision; `note_editor_layout_test`/`editor_toolbar_test`; full suite 381 passing | Stage 3 partial commit |
 | 2026-12-19 | P2-18 | Pinned all GitHub Actions by commit SHA; added Gradle wrapper SHA-256 checksum. | `release_pipeline_test` workflow pin/checksum test; full check pending next batch | Stage 3 partial commit |
+| 2026-12-19 | P2-19 | Added `web/_headers` (`frame-ancestors 'none'`, `X-Frame-Options`, referrer/permissions policies) and `docs/WEB_HOSTING.md` with nginx and verification instructions. | `web_security_test` hosting header assertion | Stage 3 partial commit |

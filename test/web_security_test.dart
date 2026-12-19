@@ -65,4 +65,13 @@ void main() {
     expect(source, contains("'flutter-tesseract'"));
     expect(source, contains("createScriptURL"));
   });
+
+  test('hosting layer denies framing via HTTP headers', () {
+    final headers = File('web/_headers').readAsStringSync();
+    expect(headers, contains("frame-ancestors 'none'"));
+    expect(headers, contains('X-Frame-Options: DENY'));
+    final docs = File('docs/WEB_HOSTING.md').readAsStringSync();
+    expect(docs, contains("frame-ancestors 'none'"));
+    expect(docs, contains('nginx'));
+  });
 }
