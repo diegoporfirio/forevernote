@@ -4,6 +4,91 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.6] - 2026-12-19
+
+### Added
+
+- Backup health center with persisted last attempt/success/error, Drive space
+  usage, and a safe restore test in a disposable database.
+- Reminder center with overdue/upcoming sections, snooze, editing, recurrence
+  (daily/weekly/monthly with month-end clamping), notification taps that open
+  the note, and local notification rescheduling.
+- Saved searches, structural filters (no notebook/tag, attachments, overdue
+  reminders, updated within 7/30 days) and configurable note sorting.
+- Selective encrypted `.fnec` export by notebook/selection and portable ZIP
+  export with Markdown, HTML, attachments and manifest.
+- Multi-select notes with bulk pin/move/tag/trash/restore/export actions and a
+  single aggregated undo.
+- `Ctrl/Cmd+K` quick switcher, clickable `[[Note]]` internal links and locally
+  computed backlinks.
+- Storage manager with largest notes/attachments, SHA-256 duplicate groups,
+  orphan media cleanup and optional 30/90-day trash purge.
+- Quick capture shortcut/dialog, Android share target, iOS
+  `forevernote://capture` URL scheme and a Manifest V3 browser extension.
+- Named history checkpoints with a text diff preview before restoring; pruning
+  preserves checkpoints outside the regular 50-version retention.
+- Streaming `.fnec` v2 backups with chunked AES-256-GCM frames, bounded
+  Base64/JSON generation, streaming gzip/decompression, incremental folder
+  writes, resumable Google Drive upload streams with incremental SHA-256,
+  header-first streaming decryption and browser Compression/Decompression
+  Streams on web. Version 1 backups remain readable.
+- Content-addressed media blobs for history, snapshots, deltas and recovery
+  points, with `fnmedia:` references and migration of older inline versions.
+- Fuzz/property resilience tests, scale smoke benchmarks, and reproducible OSV
+  and license audit scripts/reports.
+
+### Fixed
+
+- Delete-all now serializes with sync/restore/backup through an operation
+  coordinator, cancels pending notifications and prevents a paused sync from
+  recreating deleted data.
+- Inline snippet encryption no longer leaves plaintext in history versions or
+  recovery points/backups, and history/backup management surfaces the warning.
+- Restoring another vault now validates the document in a staging database,
+  protects unrelated cloud manifests and installs the restored vault into its
+  own scoped web database before atomic adoption.
+- Snapshot and delta purposes are bound to the authenticated header and AAD;
+  manifests carry artifact IDs/names/kinds/hashes/sequences and sync rejects
+  replaced, unlisted or tampered remote files before local mutation.
+- Database key storage fails closed on secure-storage read failures and removes
+  legacy weak fallback copies after secure migration.
+- Autosave stops after a failed write with explicit retry, conflict resolution
+  flushes pending edits first, and sync/restore writes no longer trigger
+  spurious follow-up change syncs.
+- Recovery key regeneration is confirmed before metadata is written and blocks
+  accidental dismissal while pending.
+- Sync baselines cover notebook/pin/trash/tag/attachment changes and per-note
+  revisions; exact revisions are rejected, unknown tombstones are recorded,
+  permanent deletion/empty-trash are transactional, and a seeded welcome
+  notebook yields to an older remote rename.
+- ENEX import is transactional with rollback, preserves timestamps, keeps
+  orphan inline images and enforces file-size limits before parsing; search
+  queries quote tokens safely and long applied-delta lists are no longer
+  truncated.
+- Oversized attachment/clip/image handling streams and enforces limits before
+  buffering; HTML export/import and the web clipper sanitize remote/file media,
+  scripts and unsafe links; only embedded `data:image` content renders by
+  default with explicit bounded remote download.
+- Table truncation is surfaced to the user and add-row/add-column controls are
+  disabled at limits; search input is debounced and editor toolbar/accessibility
+  issues (text scale up to 200%, contrast, focus and 44px targets) were fixed.
+- Web YouTube embeds are CSP-safe without thumbnails before tap; web reminders
+  and clipping clearly expose unsupported background/CORS capabilities; macOS
+  folder access persists security-scoped bookmarks and automatic folder backup
+  errors surface in Settings.
+- Release hardening: Android release builds fail without
+  `android/key.properties`, official OAuth/signing workflows validate
+  artifacts, macOS Release uses Developer ID with hardened runtime, GitHub
+  Actions are SHA-pinned and Gradle wrapper checksum verified, self-hosted
+  Tesseract OCR runs under CSP + Trusted Types with SRI, and hosting headers
+  deny framing.
+- Removed duplicate JSON/base64 memory copies and fixed note editor navigation
+  when permanent deletion is cancelled or when there is no back route.
+
+### Changed
+
+- Version bumped to `0.22.6+32`.
+
 ## [0.22.5] - 2026-12-19
 
 ### Added
