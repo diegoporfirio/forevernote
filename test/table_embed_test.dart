@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -227,6 +228,28 @@ void main() {
       NoteTable.tryDecode(_tableEmbedData(controller))!.rows[0][0],
       'Novo',
     );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final nextEditable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('table-cell-0-1')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(nextEditable.focusNode.hasFocus, isTrue);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    final previousEditable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('table-cell-0-0')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(previousEditable.focusNode.hasFocus, isTrue);
 
     await tester.tap(find.byKey(const ValueKey('table-add-row')));
     await tester.pump();

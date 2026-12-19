@@ -141,7 +141,13 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
   }
 }
 
-void showAppSnack(BuildContext context, String message, {bool error = false}) {
+void showAppSnack(
+  BuildContext context,
+  String message, {
+  bool error = false,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) {
     return;
@@ -161,6 +167,9 @@ void showAppSnack(BuildContext context, String message, {bool error = false}) {
             Expanded(child: Text(message)),
           ],
         ),
+        action: actionLabel != null && onAction != null
+            ? SnackBarAction(label: actionLabel, onPressed: onAction)
+            : null,
       ),
     );
 }

@@ -465,12 +465,15 @@ class _SectionHeader extends StatelessWidget {
               ),
             ),
           ),
-          InkWell(
-            borderRadius: BorderRadius.circular(6),
-            onTap: onAdd,
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(Icons.add, size: 15, color: palette.inkMuted),
+          Tooltip(
+            message: context.tr('Adicionar'),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: onAdd,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Icon(Icons.add, size: 15, color: palette.inkMuted),
+              ),
             ),
           ),
         ],
@@ -616,9 +619,12 @@ class _TagChip extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            GestureDetector(
-              onTap: onDelete,
-              child: Icon(Icons.close, size: 12, color: palette.inkMuted),
+            Tooltip(
+              message: context.tr('Excluir tag'),
+              child: GestureDetector(
+                onTap: onDelete,
+                child: Icon(Icons.close, size: 12, color: palette.inkMuted),
+              ),
             ),
           ],
         ),

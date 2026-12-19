@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/app.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_storage.dart';
@@ -38,6 +39,7 @@ void main() {
   testWidgets('creates a vault, unlocks it, and creates a note', (
     tester,
   ) async {
+    AppStrings.updateLocale(const Locale('pt', 'BR'));
     final storage = VaultStorage(namespace: 'forevernote.test.vault');
     await storage.clearMetadata();
     await storage.clearCachedMasterKey();

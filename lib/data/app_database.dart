@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/delta_utils.dart';
+import '../l10n/app_strings.dart';
 import '../services/search/page_start.dart';
 import '../services/search/search_text.dart';
 import '../services/search/search_fts_query.dart';
@@ -105,8 +106,9 @@ class AppDatabase extends _$AppDatabase {
   );
 
   Future<void> _seed() async {
+    final welcomeTitle = AppStrings.tr('Bem-vindo ao ForeverNote');
     final notebookId = await into(notebooks)
-        .insert(NotebooksCompanion.insert(name: 'Minhas notas'));
+        .insert(NotebooksCompanion.insert(name: AppStrings.tr('Minhas notas')));
     await into(syncIds).insert(
       SyncIdsCompanion.insert(
         entity: 'notebook',
@@ -117,31 +119,26 @@ class AppDatabase extends _$AppDatabase {
     );
     final content = jsonEncode(<Map<String, dynamic>>[
       {
-        'insert': 'Bem-vindo ao ForeverNote\n',
+        'insert': '$welcomeTitle\n',
         'attributes': {'header': 1},
       },
       {
         'insert':
-            'Este é o seu espaço para guardar ideias, planos e memórias. '
-            'Tudo fica no seu aparelho e os backups no Google Drive são '
-            'criptografados antes de sair daqui.\n\n',
+            '${AppStrings.tr('Este é o seu espaço para guardar ideias, planos e memórias. Tudo fica no seu aparelho e os backups no Google Drive são criptografados antes de sair daqui.')}\n\n',
       },
       {
-        'insert': 'Comece por aqui\n',
+        'insert': '${AppStrings.tr('Comece por aqui')}\n',
         'attributes': {'header': 2},
       },
       {
         'insert':
-            '• Crie uma nota nova no botão acima\n'
-            '• Organize em cadernos e tags\n'
-            '• Use a busca para encontrar qualquer coisa\n'
-            '• Faça um backup criptografado em Configurações → Backup\n',
+            '${AppStrings.tr('• Crie uma nota nova no botão acima\n• Organize em cadernos e tags\n• Use a busca para encontrar qualquer coisa\n• Faça um backup criptografado em Configurações → Backup')}\n',
       },
     ]);
     final noteId = await into(notes).insert(
       NotesCompanion.insert(
         notebookId: Value(notebookId),
-        title: const Value('Bem-vindo ao ForeverNote'),
+        title: Value(welcomeTitle),
         content: content,
         plainText: Value(plainTextFromDeltaJson(content)),
       ),
@@ -205,14 +202,14 @@ class AppDatabase extends _$AppDatabase {
     String delta(List<Map<String, dynamic>> ops) => jsonEncode(ops);
     return [
       (
-        'Reunião',
-        'Reunião',
+        AppStrings.tr('Reunião'),
+        AppStrings.tr('Reunião'),
         delta([
-          {'insert': 'Data: '},
+          {'insert': AppStrings.tr('Data: ')},
           {'insert': '\n'},
-          {'insert': 'Participantes: '},
+          {'insert': AppStrings.tr('Participantes: ')},
           {'insert': '\n\n'},
-          {'insert': 'Pauta'},
+          {'insert': AppStrings.tr('Pauta')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
@@ -221,14 +218,14 @@ class AppDatabase extends _$AppDatabase {
           {'insert': '\n'},
           {'insert': '- '},
           {'insert': '\n\n'},
-          {'insert': 'Decisões'},
+          {'insert': AppStrings.tr('Decisões')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
           },
           {'insert': '- '},
           {'insert': '\n\n'},
-          {'insert': 'Próximos passos'},
+          {'insert': AppStrings.tr('Próximos passos')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
@@ -238,26 +235,26 @@ class AppDatabase extends _$AppDatabase {
         ]),
       ),
       (
-        'Diário',
-        'Diário de hoje',
+        AppStrings.tr('Diário'),
+        AppStrings.tr('Diário de hoje'),
         delta([
-          {'insert': 'Como foi o dia?'},
+          {'insert': AppStrings.tr('Como foi o dia?')},
           {'insert': '\n\n'},
-          {'insert': 'O que deu certo'},
+          {'insert': AppStrings.tr('O que deu certo')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
           },
           {'insert': '- '},
           {'insert': '\n\n'},
-          {'insert': 'O que pode melhorar'},
+          {'insert': AppStrings.tr('O que pode melhorar')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
           },
           {'insert': '- '},
           {'insert': '\n\n'},
-          {'insert': 'Gratidão'},
+          {'insert': AppStrings.tr('Gratidão')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
@@ -267,19 +264,19 @@ class AppDatabase extends _$AppDatabase {
         ]),
       ),
       (
-        'Ideia',
-        'Nova ideia',
+        AppStrings.tr('Ideia'),
+        AppStrings.tr('Nova ideia'),
         delta([
-          {'insert': 'Qual é a ideia?'},
+          {'insert': AppStrings.tr('Qual é a ideia?')},
           {'insert': '\n\n'},
-          {'insert': 'Por que importa'},
+          {'insert': AppStrings.tr('Por que importa')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
           },
           {'insert': '- '},
           {'insert': '\n\n'},
-          {'insert': 'Próximo passo'},
+          {'insert': AppStrings.tr('Próximo passo')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
@@ -289,20 +286,20 @@ class AppDatabase extends _$AppDatabase {
         ]),
       ),
       (
-        'Checklist',
-        'Checklist',
+        AppStrings.tr('Checklist'),
+        AppStrings.tr('Checklist'),
         delta([
-          {'insert': 'Para fazer'},
+          {'insert': AppStrings.tr('Para fazer')},
           {
             'insert': '\n',
             'attributes': {'header': 2},
           },
-          {'insert': 'Primeiro item'},
+          {'insert': AppStrings.tr('Primeiro item')},
           {
             'insert': '\n',
             'attributes': {'list': 'unchecked'},
           },
-          {'insert': 'Segundo item'},
+          {'insert': AppStrings.tr('Segundo item')},
           {
             'insert': '\n',
             'attributes': {'list': 'unchecked'},
@@ -319,9 +316,11 @@ class AppDatabase extends _$AppDatabase {
   /// Keeps the welcome notes/notebooks with the same identity on all
   /// devices, avoiding duplicates on the first sync of old installations.
   Future<void> assignSeedSyncIdsIfPossible() async {
-    final welcomeNotebook = await (select(
+    final notebookNames = {'Minhas notas', AppStrings.tr('Minhas notas')};
+    final welcomeNotebooks = await (select(
       notebooks,
-    )..where((row) => row.name.equals('Minhas notas'))).getSingleOrNull();
+    )..where((row) => row.name.isIn(notebookNames))).get();
+    final welcomeNotebook = welcomeNotebooks.firstOrNull;
     if (welcomeNotebook != null) {
       final existing =
           await (select(syncIds)..where(
@@ -342,10 +341,14 @@ class AppDatabase extends _$AppDatabase {
       }
     }
 
-    final welcomeNote =
-        await (select(notes)
-              ..where((row) => row.title.equals('Bem-vindo ao ForeverNote')))
-            .getSingleOrNull();
+    final noteTitles = {
+      'Bem-vindo ao ForeverNote',
+      AppStrings.tr('Bem-vindo ao ForeverNote'),
+    };
+    final welcomeNotes = await (select(
+      notes,
+    )..where((row) => row.title.isIn(noteTitles))).get();
+    final welcomeNote = welcomeNotes.firstOrNull;
     if (welcomeNote != null) {
       final existing =
           await (select(syncIds)..where(
@@ -557,20 +560,23 @@ class AppDatabase extends _$AppDatabase {
           );
         }
       }
-      final likePattern = '%${_escapeLikePattern(trimmed)}%';
-      final matchingAttachments = selectOnly(attachmentTexts)
-        ..addColumns([attachmentTexts.noteId])
-        ..where(attachmentTexts.content.like(likePattern, escapeChar: '\\'));
-      final matchingImages = selectOnly(noteImageTexts)
-        ..addColumns([noteImageTexts.noteId])
-        ..where(noteImageTexts.content.like(likePattern, escapeChar: '\\'));
-      statement.where(
-        (t) =>
-            t.title.like(likePattern, escapeChar: '\\') |
-            t.plainText.like(likePattern, escapeChar: '\\') |
-            t.id.isInQuery(matchingAttachments) |
-            t.id.isInQuery(matchingImages),
-      );
+      final likeTerms = SearchFtsQuery.likeTerms(trimmed);
+      for (final term in likeTerms.isEmpty ? [trimmed] : likeTerms) {
+        final likePattern = '%${_escapeLikePattern(term)}%';
+        final matchingAttachments = selectOnly(attachmentTexts)
+          ..addColumns([attachmentTexts.noteId])
+          ..where(attachmentTexts.content.like(likePattern, escapeChar: '\\'));
+        final matchingImages = selectOnly(noteImageTexts)
+          ..addColumns([noteImageTexts.noteId])
+          ..where(noteImageTexts.content.like(likePattern, escapeChar: '\\'));
+        statement.where(
+          (t) =>
+              t.title.like(likePattern, escapeChar: '\\') |
+              t.plainText.like(likePattern, escapeChar: '\\') |
+              t.id.isInQuery(matchingAttachments) |
+              t.id.isInQuery(matchingImages),
+        );
+      }
     }
     statement.orderBy([
       (t) => OrderingTerm(expression: t.isPinned, mode: OrderingMode.desc),

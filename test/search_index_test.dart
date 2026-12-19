@@ -166,6 +166,15 @@ void main() {
 
     expect(SearchFtsQuery.build('Bem-vindo'), 'Bem* AND vindo*');
     expect(SearchFtsQuery.build('  ---  '), equals(null));
+    expect(SearchFtsQuery.build('"alpha beta"'), '"alpha beta"');
+    expect(
+      SearchFtsQuery.build('alpha "beta gamma" delta'),
+      'alpha* AND "beta gamma" AND delta*',
+    );
+    expect(SearchFtsQuery.likeTerms('alpha "beta gamma"'), [
+      'alpha',
+      'beta gamma',
+    ]);
     expect(
       (await database.watchNotes(query: 'Bem-vindo').first).map((n) => n.id),
       contains(noteId),
@@ -228,6 +237,20 @@ void main() {
       (await database.watchNotes(query: 'alpha').first).map((note) => note.id),
       [alphaId],
     );
+    final spacedId = await database.createNote(
+      title: 'Outra',
+      content: _delta('alpha intermediário beta'),
+    );
+    expect(
+      (await database.watchNotes(query: 'alpha beta').first).map((n) => n.id),
+      containsAll([alphaId, spacedId]),
+    );
+    expect(
+      (await database.watchNotes(query: '"alpha intermediário"').first).map(
+        (n) => n.id,
+      ),
+      [spacedId],
+    );
 
     final percentId = await database.createNote(
       title: '100% certo',
@@ -236,6 +259,41 @@ void main() {
     expect(
       (await database.watchNotes(query: '100%').first).map((note) => note.id),
       [percentId],
+    );
+  });
+
+  test('supports quoted exact phrases with FTS', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final firstId = await database.createNote(
+      title: 'Primeira',
+      content: _delta('alpha beta gamma'),
+    );
+    final secondId = await database.createNote(
+      title: 'Segunda',
+      content: _delta('alpha x beta'),
+    );
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor(''),
+    );
+    await service.initialize();
+
+    expect(
+      (await database.watchNotes(query: '"alpha beta"').first).map(
+        (note) => note.id,
+      ),
+      [firstId],
+    );
+    expect(
+      (await database.watchNotes(query: '"beta alpha"').first).map(
+        (note) => note.id,
+      ),
+      isEmpty,
+    );
+    expect(
+      (await database.watchNotes(query: 'beta').first).map((note) => note.id),
+      containsAll([firstId, secondId]),
     );
   });
 

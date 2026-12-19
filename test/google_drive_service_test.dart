@@ -75,10 +75,22 @@ class _FakeDriveServer {
   final List<_FakeFile> files = [];
   int _nextId = 1;
   int createCalls = 0;
+  int requests = 0;
+  int transientFailures = 0;
+  int transientStatus = 503;
 
   http.Client get client => MockClient(_handle);
 
   Future<http.Response> _handle(http.Request request) async {
+    requests++;
+    if (transientFailures > 0) {
+      transientFailures--;
+      return http.Response(
+        '{"error":{"code":$transientStatus,"message":"transient"}}',
+        transientStatus,
+        headers: {'content-type': 'application/json'},
+      );
+    }
     final url = request.url;
     final query = Uri.decodeComponent(url.queryParameters['q'] ?? '');
     final method = request.method;
@@ -330,6 +342,31 @@ void main() {
       expect(await service.listDeltas(), isEmpty);
     },
   );
+
+  test('retries transient Drive failures with backoff', () async {
+    final server = _FakeDriveServer()..transientFailures = 2;
+    final service = GoogleDriveService(
+      _FakeAuth(server.client),
+      retryDelays: const [Duration.zero, Duration.zero],
+    );
+
+    expect(await service.listSnapshots(), isEmpty);
+    expect(server.transientFailures, 0);
+    expect(server.requests, greaterThanOrEqualTo(3));
+  });
+
+  test('does not retry permanent Drive errors', () async {
+    final server = _FakeDriveServer()
+      ..transientFailures = 5
+      ..transientStatus = 403;
+    final service = GoogleDriveService(
+      _FakeAuth(server.client),
+      retryDelays: const [Duration.zero, Duration.zero],
+    );
+
+    await expectLater(service.listSnapshots(), throwsA(isA<DriveException>()));
+    expect(server.transientFailures, 4);
+  });
 
   test('paginates through all snapshots and deltas', () async {
     final server = _FakeDriveServer()..maxPageSize = 2;

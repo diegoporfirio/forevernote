@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/notes/notes_area.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
 
@@ -16,6 +17,9 @@ class _FakeVault extends VaultController {
 }
 
 void main() {
+  setUp(() => AppStrings.updateLocale(const Locale('pt', 'BR')));
+  tearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
+
   testWidgets('creates a note from a template', (tester) async {
     final database = AppDatabase(NativeDatabase.memory());
     await tester.pumpWidget(

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 
 import '../../core/app_theme.dart';
@@ -135,6 +136,30 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
     });
   }
 
+  KeyEventResult _handleCellKey(int row, int column, KeyEvent event) {
+    if (event is KeyUpEvent || event.logicalKey != LogicalKeyboardKey.tab) {
+      return KeyEventResult.ignored;
+    }
+    final table = _table;
+    if (table == null) {
+      return KeyEventResult.ignored;
+    }
+    final currentIndex = row * table.columnCount + column;
+    final total = table.rowCount * table.columnCount;
+    final step = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
+    final nextIndex = (currentIndex + step + total) % total;
+    final nextRow = nextIndex ~/ table.columnCount;
+    final nextColumn = nextIndex % table.columnCount;
+    final nextNode = _focusNodes[nextRow][nextColumn];
+    nextNode.requestFocus();
+    final text = _controllers[nextRow][nextColumn].text;
+    _controllers[nextRow][nextColumn].selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: text.length,
+    );
+    return KeyEventResult.handled;
+  }
+
   void _persist(String encoded) {
     if (widget.embedContext.readOnly) {
       return;
@@ -257,65 +282,67 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
     final readOnly = widget.embedContext.readOnly;
     final actionWidth = readOnly ? 0.0 : 34.0;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Container(
-        decoration: BoxDecoration(
-          color: palette.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: palette.divider),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final available = constraints.maxWidth.isFinite
-                    ? constraints.maxWidth
-                    : 520.0;
-                final cellWidth =
-                    ((available - actionWidth) / table.columnCount)
-                        .clamp(120.0, 260.0)
-                        .toDouble();
-                final gridWidth = cellWidth * table.columnCount + actionWidth;
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(
-                    width: gridWidth,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!readOnly)
-                          _buildColumnControls(
-                            context,
-                            table,
-                            cellWidth,
-                            actionWidth,
-                          ),
-                        for (
-                          var rowIndex = 0;
-                          rowIndex < table.rowCount;
-                          rowIndex++
-                        )
-                          _buildRow(
-                            context,
-                            table,
-                            rowIndex,
-                            cellWidth,
-                            actionWidth,
-                            readOnly,
-                          ),
-                      ],
+    return FocusTraversalGroup(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Container(
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: palette.divider),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final available = constraints.maxWidth.isFinite
+                      ? constraints.maxWidth
+                      : 520.0;
+                  final cellWidth =
+                      ((available - actionWidth) / table.columnCount)
+                          .clamp(120.0, 260.0)
+                          .toDouble();
+                  final gridWidth = cellWidth * table.columnCount + actionWidth;
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: gridWidth,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!readOnly)
+                            _buildColumnControls(
+                              context,
+                              table,
+                              cellWidth,
+                              actionWidth,
+                            ),
+                          for (
+                            var rowIndex = 0;
+                            rowIndex < table.rowCount;
+                            rowIndex++
+                          )
+                            _buildRow(
+                              context,
+                              table,
+                              rowIndex,
+                              cellWidth,
+                              actionWidth,
+                              readOnly,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
-            if (!readOnly) _buildTableControls(context),
-          ],
+                  );
+                },
+              ),
+              if (!readOnly) _buildTableControls(context),
+            ],
+          ),
         ),
       ),
     );
@@ -390,34 +417,41 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
                     bottom: BorderSide(color: palette.divider),
                   ),
                 ),
-                child: TextField(
-                  key: ValueKey('table-cell-$rowIndex-$column'),
-                  controller: _controllers[rowIndex][column],
-                  focusNode: _focusNodes[rowIndex][column],
-                  readOnly: readOnly,
-                  maxLines: null,
-                  minLines: 1,
-                  keyboardType: TextInputType.multiline,
-                  style: context.texts.bodySmall?.copyWith(
-                    fontSize: 13,
-                    height: 1.35,
-                    fontWeight: isHeader ? FontWeight.w600 : FontWeight.w400,
-                    color: palette.ink,
-                  ),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 9,
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (node, event) =>
+                      _handleCellKey(rowIndex, column, event),
+                  child: TextField(
+                    key: ValueKey('table-cell-$rowIndex-$column'),
+                    controller: _controllers[rowIndex][column],
+                    focusNode: _focusNodes[rowIndex][column],
+                    readOnly: readOnly,
+                    maxLines: null,
+                    minLines: 1,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.next,
+                    style: context.texts.bodySmall?.copyWith(
+                      fontSize: 13,
+                      height: 1.35,
+                      fontWeight: isHeader ? FontWeight.w600 : FontWeight.w400,
+                      color: palette.ink,
                     ),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                    ),
+                    onChanged: readOnly
+                        ? null
+                        : (value) => _onCellChanged(rowIndex, column, value),
                   ),
-                  onChanged: readOnly
-                      ? null
-                      : (value) => _onCellChanged(rowIndex, column, value),
                 ),
               ),
             ),

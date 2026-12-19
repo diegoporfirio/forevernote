@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-18
+
+### Added
+
+- Localized first-run content: the welcome note, default notebook, and default
+  templates are seeded in the device language, and the app resolves the device
+  locale before opening the database.
+- Recovery point reasons are displayed in the active app language.
+- Table cells support keyboard navigation: Tab/Shift+Tab cycles through cells,
+  selecting the next cell, and the mobile Next action advances to the following
+  cell.
+- Moving a note to the trash now shows an Undo action in the snackbar.
+- Google Drive requests retry transient failures (429/500/502/503/504) with
+  configurable exponential backoff.
+- Search supports quoted exact phrases in FTS and multi-term/phrase matching in
+  the non-FTS fallback.
+- Tooltips on the sidebar add buttons and tag remove controls.
+- Permanent `Windows build artifact` workflow with manual dispatch and dynamic
+  artifact names from `pubspec.yaml`.
+
+### Changed
+
+- Version bumped to `0.21.0+25`.
+
 ## [0.20.0] - 2026-12-18
 
 ### Added

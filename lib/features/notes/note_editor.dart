@@ -1052,9 +1052,16 @@ class _EditorHeader extends StatelessWidget {
                     style: context.texts.bodySmall?.copyWith(fontSize: 11),
                   ),
                   const SizedBox(width: 2),
-                  GestureDetector(
-                    onTap: () => onRemoveTag(tag),
-                    child: Icon(Icons.close, size: 12, color: palette.inkMuted),
+                  Tooltip(
+                    message: context.tr('Remover tag'),
+                    child: GestureDetector(
+                      onTap: () => onRemoveTag(tag),
+                      child: Icon(
+                        Icons.close,
+                        size: 12,
+                        color: palette.inkMuted,
+                      ),
+                    ),
                   ),
                 ],
               ),

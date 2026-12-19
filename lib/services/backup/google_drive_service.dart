@@ -41,9 +41,16 @@ DriveException _driveError(
 ]) => DriveException(AppStrings.tr(message, args: args));
 
 class GoogleDriveService {
-  GoogleDriveService(this._auth);
+  GoogleDriveService(
+    this._auth, {
+    this.retryDelays = const [
+      Duration(milliseconds: 300),
+      Duration(milliseconds: 900),
+    ],
+  });
 
   final GoogleAuthService _auth;
+  final List<Duration> retryDelays;
   String? _rootFolderId;
   String? _snapshotsFolderId;
   String? _deltasFolderId;
@@ -75,22 +82,37 @@ class GoogleDriveService {
   Future<T> _withClient<T>(
     Future<T> Function(drive.DriveApi api) action,
   ) async {
-    final client = await _auth.client();
-    try {
-      final api = drive.DriveApi(client);
-      return await action(api);
-    } on drive.DetailedApiRequestError catch (error) {
-      throw _driveError(_describe(error));
-    } on GoogleAuthException {
-      rethrow;
-    } on Exception catch (error) {
-      throw _driveError('Falha ao falar com o Google Drive: {error}', {
-        'error': error,
-      });
-    } finally {
-      client.close();
+    for (var attempt = 0; ; attempt++) {
+      final client = await _auth.client();
+      var retryDelay = Duration.zero;
+      try {
+        final api = drive.DriveApi(client);
+        return await action(api);
+      } on drive.DetailedApiRequestError catch (error) {
+        if (_isRetryableStatus(error.status) && attempt < retryDelays.length) {
+          retryDelay = retryDelays[attempt];
+        } else {
+          throw _driveError(_describe(error));
+        }
+      } on GoogleAuthException {
+        rethrow;
+      } on Exception catch (error) {
+        throw _driveError('Falha ao falar com o Google Drive: {error}', {
+          'error': error,
+        });
+      } finally {
+        client.close();
+      }
+      await Future<void>.delayed(retryDelay);
     }
   }
+
+  static bool _isRetryableStatus(int? status) =>
+      status == 429 ||
+      status == 500 ||
+      status == 502 ||
+      status == 503 ||
+      status == 504;
 
   String _describe(drive.DetailedApiRequestError error) {
     return switch (error.status) {

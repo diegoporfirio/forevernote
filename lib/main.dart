@@ -11,6 +11,9 @@ typedef DatabaseOpener = Future<AppDatabase> Function();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppStrings.updateLocale(
+    resolveAppLocale(WidgetsBinding.instance.platformDispatcher.locales),
+  );
   runApp(const ForeverNoteBootstrap());
 }
 

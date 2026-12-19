@@ -10,6 +10,7 @@ import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/notes/notes_area.dart';
 import 'package:forevernote/features/notes/notes_providers.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_models.dart';
@@ -47,7 +48,11 @@ class _FakeVaultController extends VaultController {
 }
 
 void main() {
+  setUp(() => AppStrings.updateLocale(const Locale('en', 'US')));
+  tearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
+
   testWidgets('shows the welcome note and creates a note', (tester) async {
+    AppStrings.updateLocale(const Locale('pt', 'BR'));
     final database = AppDatabase(NativeDatabase.memory());
 
     await tester.pumpWidget(
@@ -143,6 +148,7 @@ void main() {
   testWidgets('emptying trash removes trashed notes without overflow', (
     tester,
   ) async {
+    AppStrings.updateLocale(const Locale('pt', 'BR'));
     final database = AppDatabase(NativeDatabase.memory());
     final ids = await tester.runAsync(() async {
       final activeId = await database.createNote(title: 'Ativa');

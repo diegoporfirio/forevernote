@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import '../../widgets/dialogs.dart';
 import 'notes_providers.dart';
 
 Future<int?> createNewNote(WidgetRef ref, BuildContext context) async {
@@ -124,13 +125,27 @@ Future<void> toggleNoteTrash(
   Note note,
 ) async {
   final database = ref.read(databaseProvider);
-  await database.setTrashed(note.id, !note.isTrashed);
-  if (!note.isTrashed) {
-    final selected = ref.read(selectedNoteIdProvider);
-    if (selected == note.id) {
-      ref.read(selectedNoteIdProvider.notifier).clear();
-    }
+  final trashing = !note.isTrashed;
+  await database.setTrashed(note.id, trashing);
+  if (!trashing) {
+    return;
   }
+  final selection = ref.read(selectedNoteIdProvider.notifier);
+  if (ref.read(selectedNoteIdProvider) == note.id) {
+    selection.clear();
+  }
+  if (!context.mounted) {
+    return;
+  }
+  showAppSnack(
+    context,
+    context.tr('Nota movida para a lixeira.'),
+    actionLabel: context.tr('Desfazer'),
+    onAction: () async {
+      await database.setTrashed(note.id, false);
+      selection.select(note.id);
+    },
+  );
 }
 
 Future<void> deleteNotePermanently(

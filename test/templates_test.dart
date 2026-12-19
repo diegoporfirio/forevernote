@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/sync/snapshot_merge_service.dart';
 
@@ -11,6 +13,9 @@ String _delta(String text) => jsonEncode([
 ]);
 
 void main() {
+  setUp(() => AppStrings.updateLocale(const Locale('pt', 'BR')));
+  tearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
+
   test(
     'creates default templates and allows creating and deleting them',
     () async {

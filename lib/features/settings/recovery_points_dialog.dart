@@ -52,7 +52,7 @@ class _RecoveryPointsDialog extends ConsumerWidget {
                     final point = points[index];
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(point.reason),
+                      title: Text(context.tr(point.reason)),
                       subtitle: Text(
                         '${formatFullDate(point.createdAt)} • '
                         '${context.tr('{notes} nota(s), {attachments} anexo(s)', args: {'notes': point.noteCount, 'attachments': point.attachmentCount})}',

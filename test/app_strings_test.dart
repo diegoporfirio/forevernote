@@ -101,6 +101,11 @@ void main() {
     expect(AppStrings.tr('Todas as notas'), 'All notes');
     expect(AppStrings.tr('{count} nota(s)', args: {'count': 3}), '3 note(s)');
     expect(AppStrings.tr('Texto sem tradução'), 'Texto sem tradução');
+    expect(AppStrings.tr('Antes de sincronizar'), 'Before syncing');
+    expect(
+      AppStrings.tr('Antes de restaurar um ponto de recuperação'),
+      'Before restoring a recovery point',
+    );
   });
 
   test('every literal UI string has an English translation', () {
