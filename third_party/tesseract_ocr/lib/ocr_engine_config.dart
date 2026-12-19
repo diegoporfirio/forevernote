@@ -2,8 +2,6 @@
 ///
 /// This file contains configuration options for the OCR engines
 /// supported by the tesseract_ocr plugin.
-library tesseract_ocr.config;
-
 /// OCR Engine type
 enum OCREngine {
   /// Apple Vision OCR engine (iOS only)

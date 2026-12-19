@@ -7,6 +7,7 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/data/database_bootstrap_io.dart';
 import 'package:forevernote/services/search/apple_vision_ocr_service.dart';
 import 'package:forevernote/services/search/ocr_service.dart';
+import 'package:forevernote/services/search/windows_ocr_service.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
@@ -105,7 +106,8 @@ void main() {
       TargetPlatform.android => const TesseractOcrService(),
       TargetPlatform.iOS ||
       TargetPlatform.macOS => const AppleVisionOcrService(),
-      _ => const NoopOcrService(),
+      TargetPlatform.windows => const WindowsOcrService(),
+      _ => throw UnsupportedError('OCR integration is not supported here'),
     };
     final text = await service.recognize(png);
     expect(text?.toUpperCase(), contains('HELLO'));

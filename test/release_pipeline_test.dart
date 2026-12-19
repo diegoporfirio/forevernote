@@ -68,4 +68,41 @@ void main() {
       ),
     );
   });
+
+  test('CI covers iOS, Android/Windows integration, and plugin checks', () {
+    final ci = File('.github/workflows/ci.yml').readAsStringSync();
+    expect(ci, contains('build-ios:'));
+    expect(ci, contains('flutter build ios --simulator --debug'));
+    expect(ci, contains('integration-android:'));
+    expect(
+      ci,
+      contains('integration_test/native_services_test.dart -d emulator-5554'),
+    );
+    expect(ci, contains(':tesseract_ocr:testDebugUnitTest'));
+    expect(ci, contains('Run Windows integration tests'));
+    final options = File('analysis_options.yaml').readAsStringSync();
+    expect(options, isNot(contains('third_party/**')));
+    final nativeTest = File('integration_test/native_services_test.dart')
+        .readAsStringSync();
+    expect(
+      nativeTest,
+      contains('TargetPlatform.windows => const WindowsOcrService()'),
+    );
+    expect(nativeTest, isNot(contains('NoopOcrService')));
+  });
+
+  test('official release workflow signs and checks an iOS IPA', () {
+    final release = File('.github/workflows/release.yml').readAsStringSync();
+    for (final required in const [
+      'ios-release:',
+      'IOS_CERTIFICATE_BASE64',
+      'IOS_PROVISIONING_PROFILE_BASE64',
+      'flutter build ipa --release',
+      'export-options-plist=ios/ExportOptions.plist',
+      'Authority=Apple Distribution',
+      'forevernote-ios-release',
+    ]) {
+      expect(release, contains(required), reason: 'Missing $required');
+    }
+  });
 }

@@ -256,3 +256,106 @@ jobs:
         run: |
           Remove-Item -Force "$env:RUNNER_TEMP\release.pfx" -ErrorAction SilentlyContinue
           Remove-Item -Force dart_defines.json -ErrorAction SilentlyContinue
+
+  ios-release:
+    name: iOS release (signed IPA)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - name: Require signing and OAuth secrets
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_PROVISIONING_PROFILE_SPECIFIER: ${{ secrets.IOS_PROVISIONING_PROFILE_SPECIFIER }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          test -n "$IOS_CERTIFICATE_BASE64"
+          test -n "$IOS_CERTIFICATE_PASSWORD"
+          test -n "$IOS_KEYCHAIN_PASSWORD"
+          test -n "$IOS_PROVISIONING_PROFILE_BASE64"
+          test -n "$IOS_PROVISIONING_PROFILE_SPECIFIER"
+          test -n "$IOS_TEAM_ID"
+          test -n "$GOOGLE_IOS_CLIENT_ID"
+          test -n "$GOOGLE_WEB_CLIENT_ID"
+      - name: Configure signing and OAuth
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_PROVISIONING_PROFILE_SPECIFIER: ${{ secrets.IOS_PROVISIONING_PROFILE_SPECIFIER }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          echo "$IOS_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/ios.p12"
+          security create-keychain -p "$IOS_KEYCHAIN_PASSWORD" ios-release.keychain
+          security default-keychain -s ios-release.keychain
+          security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" ios-release.keychain
+          security import "$RUNNER_TEMP/ios.p12" -k ios-release.keychain \
+            -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$IOS_KEYCHAIN_PASSWORD" ios-release.keychain
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode \
+            > "$HOME/Library/MobileDevice/Provisioning Profiles/forevernote.mobileprovision"
+          python3 - <<'PY'
+          import json, os
+          keys = [
+              'GOOGLE_IOS_CLIENT_ID',
+              'GOOGLE_WEB_CLIENT_ID',
+          ]
+          with open('dart_defines.json', 'w', encoding='utf-8') as handle:
+              json.dump({key: os.environ[key] for key in keys}, handle)
+          PY
+          cat > ios/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>teamID</key><string>$IOS_TEAM_ID</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.forevernote</key>
+              <string>$IOS_PROVISIONING_PROFILE_SPECIFIER</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+      - run: flutter pub get
+      - name: Build signed release IPA
+        run: flutter build ipa --release --dart-define-from-file=dart_defines.json --export-options-plist=ios/ExportOptions.plist
+      - name: Verify IPA code signature
+        run: |
+          IPA=$(ls build/ios/ipa/*.ipa | head -1)
+          test -n "$IPA"
+          unzip -q "$IPA" -d "$RUNNER_TEMP/ipa"
+          APP="$RUNNER_TEMP/ipa/Payload/ForeverNote.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2> codesign.txt
+          cat codesign.txt
+          grep -q "Authority=Apple Distribution" codesign.txt
+          if codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q "get-task-allow"; then
+            echo "Release app has get-task-allow" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-ios-release
+          path: build/ios/ipa/*.ipa
+          if-no-files-found: error
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/ios.p12" dart_defines.json ios/ExportOptions.plist
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/forevernote.mobileprovision"
+          security delete-keychain ios-release.keychain || true

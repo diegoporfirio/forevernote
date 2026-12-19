@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 13 | 6 |
+| P2 | 19 | 14 | 5 |
 | P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-18/P2-19 done; 382 tests passing; P1-11c, P1-15b, P3-04 and remaining P2 items open).
+Last updated: 2026-12-19 (P2-17/P2-18/P2-19 done; 382 tests passing; P1-11c, P1-15b, P3-04 and remaining P2 items open).
 
 ---
 
@@ -359,7 +359,7 @@ Last updated: 2026-12-19 (P2-18/P2-19 done; 382 tests passing; P1-11c, P1-15b, P
   - Font capped at 135%; toolbar outside Tab order; targets of 34–36 px;
     light accent contrast ~3.41:1. Fix scaling, focus order, target size and
     contrast.
-- [ ] **P2-17 — CI gaps**
+- [x] **P2-17 — CI gaps**
   - No iOS job, Android/Windows integration, or Apple release; vendored plugin
     outside analyzer; Java tests not run; native Windows test would select
     `NoopOcrService`. Add jobs and ensure real service selection.
@@ -515,3 +515,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-08 / P2-09 / P2-10 partial / P2-12 / P2-16 | Search input debounced 250ms; PDF OCR attempt counter increments before recognition and is bounded by `maxOcrPages`; table placeholder uses a private-use prefix avoiding literal collisions (truncation surfacing pending); export success only shown when a path is returned; text scale up to 200%, toolbar buttons 44px and focusable, light accent darkened for contrast. | `pdf_text_extractor_test` blank six-page OCR limit; `table_embed_test` collision; `note_editor_layout_test`/`editor_toolbar_test`; full suite 381 passing | Stage 3 partial commit |
 | 2026-12-19 | P2-18 | Pinned all GitHub Actions by commit SHA; added Gradle wrapper SHA-256 checksum. | `release_pipeline_test` workflow pin/checksum test; full check pending next batch | Stage 3 partial commit |
 | 2026-12-19 | P2-19 | Added `web/_headers` (`frame-ancestors 'none'`, `X-Frame-Options`, referrer/permissions policies) and `docs/WEB_HOSTING.md` with nginx and verification instructions. | `web_security_test` hosting header assertion | Stage 3 partial commit |
+| 2026-12-19 | P2-17 | Added iOS simulator job, Android emulator + Windows integration jobs, vendored OCR Gradle Java tests, included `third_party/tesseract_ocr` in analyzer scope (fixed vendored lints/format), added signing/notarization-verified iOS release job, and changed Windows device OCR test to `WindowsOcrService`. | `release_pipeline_test` workflow/plugin assertions; `fvm flutter analyze` clean; local `:tesseract_ocr:testDebugUnitTest` build passed | Stage 3 partial commit |
