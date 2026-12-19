@@ -61,6 +61,8 @@ class SettingsScreen extends ConsumerWidget {
     final backup = ref.watch(backupControllerProvider);
     final autoLock =
         ref.watch(autoLockSettingsProvider).value ?? const AutoLockSettings();
+    final privacy =
+        ref.watch(privacySettingsProvider).value ?? const PrivacySettings();
     final syncSettings =
         ref.watch(syncSettingsProvider).value ?? const SyncSettings();
 
@@ -124,6 +126,20 @@ class SettingsScreen extends ConsumerWidget {
                               ? (value) =>
                                     _toggleBiometrics(context, ref, value)
                               : null,
+                        ),
+                      ),
+                    if (supportsScreenCaptureBlocking)
+                      _SettingsTile(
+                        icon: Icons.no_photography_outlined,
+                        title: context.tr('Bloquear capturas de tela'),
+                        subtitle: context.tr(
+                          'Impede prints e miniaturas no seletor de apps no Android.',
+                        ),
+                        trailing: Switch(
+                          value: privacy.blockScreenshots,
+                          onChanged: (value) => ref
+                              .read(privacySettingsProvider.notifier)
+                              .setBlockScreenshots(value),
                         ),
                       ),
                     _SettingsTile(

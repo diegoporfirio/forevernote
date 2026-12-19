@@ -724,6 +724,36 @@ class BackupController extends Notifier<BackupState> {
       final document = await file.decrypt(masterKey);
       final adopted =
           session == null || session.metadata.vaultId != file.metadata.vaultId;
+      final installer = ref.read(vaultDatabaseInstallerProvider);
+      if (adopted && installer.requiresSeparateDatabase) {
+        // The open database belongs to the previous vault (with its own key on
+        // the web). The restored vault must be installed into its own scoped
+        // database; never write it through the current connection.
+        await installer.installRestoredVault(
+          document: document,
+          metadata: file.metadata,
+          masterKey: masterKey,
+        );
+        await ref
+            .read(vaultControllerProvider.notifier)
+            .adoptVault(metadata: file.metadata, masterKey: masterKey);
+        state = state.copyWith(
+          busy: false,
+          message: AppStrings.tr(
+            'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
+            args: {
+              'notes': document.noteCount,
+              'attachments': document.attachmentCount,
+            },
+          ),
+        );
+        await installer.reloadApp();
+        return RestoreOutcome(
+          document: document,
+          metadata: file.metadata,
+          adoptedVault: true,
+        );
+      }
       if (adopted) {
         // On the web the database only opens after the vault is adopted, so
         // adoption must happen before restoration.

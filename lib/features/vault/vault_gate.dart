@@ -34,11 +34,18 @@ class VaultGate extends ConsumerWidget {
         _ => ReminderScope(child: child),
       },
     };
+    final keyed = KeyedSubtree(key: ValueKey(vault.status), child: content);
+    // Never cross-fade out of the unlocked content: when the vault locks, the
+    // notes must disappear on the first frame instead of lingering during a
+    // fade transition over the unlock screen.
+    if (vault.status != VaultStatus.unlocked) {
+      return keyed;
+    }
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 260),
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
-      child: KeyedSubtree(key: ValueKey(vault.status), child: content),
+      child: keyed,
     );
   }
 }

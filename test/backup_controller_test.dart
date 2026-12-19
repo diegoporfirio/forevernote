@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/data/vault_database_installer.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/security/vault_models.dart';
+import 'package:forevernote/security/vault_storage.dart';
 import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
@@ -233,6 +235,56 @@ class _FakeDrive extends GoogleDriveService {
   }
 }
 
+class _FakeVaultStorage extends VaultStorage {
+  _FakeVaultStorage() : super(namespace: 'forevernote.test.backup.vault');
+
+  VaultMetadata? metadata;
+
+  @override
+  Future<VaultMetadata?> readMetadata() async => metadata;
+
+  @override
+  Future<void> writeMetadata(VaultMetadata value) async {
+    metadata = value;
+  }
+
+  @override
+  Future<void> clearCachedMasterKey() async {}
+
+  @override
+  Future<bool> setBiometricsEnabled(bool enabled) async => true;
+}
+
+class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
+  _FakeVaultDatabaseInstaller({required this.requiresSeparateDatabase});
+
+  @override
+  final bool requiresSeparateDatabase;
+
+  int installCalls = 0;
+  int reloadCalls = 0;
+  SnapshotDocument? installedDocument;
+  VaultMetadata? installedMetadata;
+  Uint8List? installedMasterKey;
+
+  @override
+  Future<void> installRestoredVault({
+    required SnapshotDocument document,
+    required VaultMetadata metadata,
+    required Uint8List masterKey,
+  }) async {
+    installCalls++;
+    installedDocument = document;
+    installedMetadata = metadata;
+    installedMasterKey = masterKey;
+  }
+
+  @override
+  Future<void> reloadApp() async {
+    reloadCalls++;
+  }
+}
+
 Future<void> _waitUntilReady(ProviderContainer container) async {
   for (var attempt = 0; attempt < 200; attempt++) {
     final state = container.read(backupControllerProvider);
@@ -379,6 +431,130 @@ void main() {
     expect(points, isNotEmpty);
     expect(points.first.reason, 'Antes de restaurar backup');
   });
+
+  test('restoring another vault into a separate database never touches the open vault database', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    final storage = _FakeVaultStorage();
+    final installer = _FakeVaultDatabaseInstaller(
+      requiresSeparateDatabase: true,
+    );
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+        vaultStorageProvider.overrideWithValue(storage),
+        vaultDatabaseInstallerProvider.overrideWithValue(installer),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+    final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+
+    await database.createNote(
+      title: 'Nota do cofre A',
+      content: '[{"insert":"local\\n"}]',
+    );
+    await remote.createNote(
+      title: 'Nota do cofre B',
+      content: '[{"insert":"restaurada\\n"}]',
+    );
+    final bytes = await SnapshotFile.seal(
+      document: await SnapshotDocument.capture(remote),
+      metadata: vaultB.metadata,
+      masterKey: vaultB.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    final outcome = await controller.restoreBytes(
+      bytes: bytes,
+      password: 'senha-cofre-b',
+    );
+
+    expect(outcome.adoptedVault, isTrue);
+    expect(outcome.metadata.vaultId, vaultB.metadata.vaultId);
+    expect(installer.installCalls, 1);
+    expect(installer.reloadCalls, 1);
+    expect(installer.installedMetadata?.vaultId, vaultB.metadata.vaultId);
+    expect(installer.installedMasterKey, vaultB.masterKey);
+    expect(
+      installer.installedDocument!.notes.map((row) => row['title']),
+      contains('Nota do cofre B'),
+    );
+    expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
+    expect(vaultA.metadata.vaultId, isNot(vaultB.metadata.vaultId));
+
+    // Vault A's open database is left untouched.
+    final titles = (await database.allNotes()).map((note) => note.title);
+    expect(titles, contains('Nota do cofre A'));
+    expect(titles, isNot(contains('Nota do cofre B')));
+    expect(await database.allRecoveryPoints(), isEmpty);
+  });
+
+  test(
+    'native cross-vault restore keeps writing into the current database',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      final installer = _FakeVaultDatabaseInstaller(
+        requiresSeparateDatabase: false,
+      );
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+          vaultDatabaseInstallerProvider.overrideWithValue(installer),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+      final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      await database.createNote(
+        title: 'Nota do cofre A',
+        content: '[{"insert":"local\\n"}]',
+      );
+      await remote.createNote(
+        title: 'Nota do cofre B',
+        content: '[{"insert":"restaurada\\n"}]',
+      );
+      final bytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+
+      await _waitUntilReady(container);
+      final outcome = await container
+          .read(backupControllerProvider.notifier)
+          .restoreBytes(bytes: bytes, password: 'senha-cofre-b');
+
+      expect(outcome.adoptedVault, isTrue);
+      expect(installer.installCalls, 0);
+      expect(installer.reloadCalls, 0);
+      expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
+      expect(vaultA.metadata.vaultId, isNot(vaultB.metadata.vaultId));
+      final titles = (await database.allNotes()).map((note) => note.title);
+      expect(titles, contains('Nota do cofre B'));
+      expect(titles, isNot(contains('Nota do cofre A')));
+    },
+  );
 
   test('a local backup does not delay the cloud snapshot after 24h', () async {
     final database = AppDatabase(NativeDatabase.memory());

@@ -11,35 +11,50 @@ import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_models.dart';
 
+VaultMetadata _testMetadata() {
+  return VaultMetadata(
+    version: 1,
+    vaultId: 'teste',
+    createdAt: DateTime.now(),
+    kdf: KdfParams(
+      salt: Uint8List(16),
+      memoryKib: 1024,
+      iterations: 1,
+      parallelism: 1,
+      hashLength: 32,
+    ),
+    passwordKey: WrappedKey(
+      nonce: Uint8List(12),
+      cipherText: Uint8List(32),
+      mac: Uint8List(16),
+    ),
+    recoveryKey: WrappedKey(
+      nonce: Uint8List(12),
+      cipherText: Uint8List(32),
+      mac: Uint8List(16),
+    ),
+  );
+}
+
+VaultState _unlockedState() {
+  return VaultState(
+    status: VaultStatus.unlocked,
+    metadata: _testMetadata(),
+    masterKey: Uint8List(32),
+  );
+}
+
 class _UnlockedVaultController extends VaultController {
   @override
-  VaultState build() {
-    return VaultState(
-      status: VaultStatus.unlocked,
-      metadata: VaultMetadata(
-        version: 1,
-        vaultId: 'teste',
-        createdAt: DateTime.now(),
-        kdf: KdfParams(
-          salt: Uint8List(16),
-          memoryKib: 1024,
-          iterations: 1,
-          parallelism: 1,
-          hashLength: 32,
-        ),
-        passwordKey: WrappedKey(
-          nonce: Uint8List(12),
-          cipherText: Uint8List(32),
-          mac: Uint8List(16),
-        ),
-        recoveryKey: WrappedKey(
-          nonce: Uint8List(12),
-          cipherText: Uint8List(32),
-          mac: Uint8List(16),
-        ),
-      ),
-      masterKey: Uint8List(32),
-    );
+  VaultState build() => _unlockedState();
+}
+
+class _SwitchableVaultController extends VaultController {
+  @override
+  VaultState build() => _unlockedState();
+
+  void lockNow() {
+    state = VaultState(status: VaultStatus.locked, metadata: state.metadata);
   }
 }
 
@@ -66,5 +81,32 @@ void main() {
 
     expect(find.text('conteúdo liberado'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('removes unlocked content on the first frame after locking', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final controller = _SwitchableVaultController();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(() => controller),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: VaultGate(child: const Text('conteúdo liberado')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('conteúdo liberado'), findsOneWidget);
+
+    controller.lockNow();
+    await tester.pump();
+    expect(find.text('conteúdo liberado'), findsNothing);
   });
 }

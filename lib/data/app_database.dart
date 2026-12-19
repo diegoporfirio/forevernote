@@ -68,8 +68,6 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) {
         await migrator.createTable(syncIds);
         await migrator.createTable(syncTombstones);
-        await assignSeedSyncIdsIfPossible();
-        await ensureAllSyncIds();
       }
       if (from < 3) {
         await migrator.createTable(noteTemplates);
@@ -93,11 +91,21 @@ class AppDatabase extends _$AppDatabase {
       if (from < 9) {
         await migrator.createTable(noteConflicts);
       }
-      if (from < 10) {
+      // Tables created during this upgrade already use the current schema
+      // (including columns added later), so only older databases that already
+      // had these tables need the ALTER TABLE steps.
+      if (from >= 7 && from < 10) {
         await migrator.addColumn(attachmentTexts, attachmentTexts.pageStarts);
       }
-      if (from < 11) {
+      if (from >= 6 && from < 11) {
         await migrator.addColumn(reminders, reminders.updatedAt);
+      }
+      // Sync identities are backfilled only after every table and column
+      // exists: ensureAllSyncIds also reads tables added in later migrations
+      // (such as reminders in v6), which would fail on a v1 -> current upgrade.
+      if (from < 2) {
+        await assignSeedSyncIdsIfPossible();
+        await ensureAllSyncIds();
       }
     },
     beforeOpen: (details) async {

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
+import '../data/vault_database_installer.dart';
 
 // -----------------------------------------------------------------------------
 // Local database
@@ -12,6 +13,12 @@ final databaseProvider = Provider<AppDatabase>((ref) {
     database.close();
   });
   return database;
+});
+
+/// Installs a restored vault into a separate database when the platform
+/// requires it (web) and reloads the app after switching vaults.
+final vaultDatabaseInstallerProvider = Provider<VaultDatabaseInstaller>((ref) {
+  return createVaultDatabaseInstaller();
 });
 
 /// Confirms that the local database really opened.

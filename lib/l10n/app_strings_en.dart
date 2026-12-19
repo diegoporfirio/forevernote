@@ -646,6 +646,10 @@ const Map<String, String> englishStrings = <String, String>{
       'Biometrics are unavailable on this device.',
 
   'Bloquear automaticamente': 'Auto-lock',
+  'Bloquear capturas de tela': 'Block screenshots',
+  'Impede prints e miniaturas no seletor de apps no Android.':
+      'Blocks screenshots and app-switcher thumbnails on Android.',
+  'Conteúdo protegido': 'Protected content',
 
   'Desativado. O cofre só tranca manualmente.':
       'Disabled. The vault only locks manually.',

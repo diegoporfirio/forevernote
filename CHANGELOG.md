@@ -4,6 +4,40 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.5] - 2026-12-19
+
+### Added
+
+- Privacy shield that always covers the app content when it leaves the
+  foreground, protecting notes from the OS app switcher and background
+  snapshots.
+- Android option to block screenshots and app-switcher thumbnails
+  (`FLAG_SECURE`), enabled by default and persisted in Settings.
+
+### Fixed
+
+- Legacy database upgrades from v1 now succeed: sync identities are backfilled
+  only after every table exists, and `ALTER TABLE` steps no longer try to add
+  columns already created by the current table schema.
+- Restoring another vault on the web while unlocked now installs the restored
+  document into that vault's own scoped encrypted database and reloads the app
+  instead of writing it into the previously unlocked vault's database.
+- The web bootstrap no longer deletes or overwrites another vault's
+  `forevernote.encrypted` database during a pending plaintext migration, and
+  only removes the legacy database when it is really plaintext.
+- Android scheduled reminders now fire and survive reboots: the notification
+  and boot receivers required by `flutter_local_notifications` are declared in
+  the manifest.
+- Locking the vault removes unlocked content on the first frame instead of
+  fading it out over the unlock screen, and the vault controller no longer
+  updates state after disposal.
+
+### Changed
+
+- YouTube embeds show a local placeholder until tapped; no thumbnail is
+  requested from Google when opening a note.
+- Version bumped to `0.22.5+31`.
+
 ## [0.22.4] - 2026-12-19
 
 ### Added

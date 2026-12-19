@@ -95,17 +95,17 @@ class _YoutubeCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
-                    'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => ColoredBox(
-                      color: palette.ink,
-                      child: Center(
-                        child: Icon(
-                          Icons.smart_display_outlined,
-                          size: 42,
-                          color: palette.surface,
-                        ),
+                  // No network thumbnail before the user opens the video:
+                  // requesting the external image host would reveal the video
+                  // id and the user's IP to Google just by opening a note. The
+                  // embedded player is only loaded after the card is tapped.
+                  ColoredBox(
+                    color: palette.ink,
+                    child: Center(
+                      child: Icon(
+                        Icons.smart_display_outlined,
+                        size: 42,
+                        color: palette.surface,
                       ),
                     ),
                   ),

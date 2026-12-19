@@ -14,6 +14,11 @@ bool get isDesktopPlatform {
 bool get isWindowsDesktop =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
+/// Whether the platform can block system screenshots and app-switcher
+/// thumbnails (Android FLAG_SECURE).
+bool get supportsScreenCaptureBlocking =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
 /// Platforms where the cached master key can be bound to OS biometric access
 /// control (Android Keystore or Apple Keychain). Other platforms stay
 /// password-only instead of falling back to an app-level biometric prompt.

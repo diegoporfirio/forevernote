@@ -108,6 +108,9 @@ class VaultController extends Notifier<VaultState> {
         }
       }
 
+      if (!ref.mounted) {
+        return;
+      }
       if (metadata == null) {
         state = VaultState(
           status: VaultStatus.absent,
@@ -126,7 +129,9 @@ class VaultController extends Notifier<VaultState> {
         biometricType: biometricType,
       );
     } catch (error) {
-      state = const VaultState(status: VaultStatus.absent);
+      if (ref.mounted) {
+        state = const VaultState(status: VaultStatus.absent);
+      }
     }
   }
 

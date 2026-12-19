@@ -127,6 +127,46 @@ final autoLockSettingsProvider =
       AutoLockSettingsController.new,
     );
 
+// -----------------------------------------------------------------------------
+// Privacy
+// -----------------------------------------------------------------------------
+
+class PrivacySettings {
+  const PrivacySettings({this.blockScreenshots = true});
+
+  final bool blockScreenshots;
+
+  PrivacySettings copyWith({bool? blockScreenshots}) {
+    return PrivacySettings(
+      blockScreenshots: blockScreenshots ?? this.blockScreenshots,
+    );
+  }
+}
+
+class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
+  static const String blockScreenshotsKey = 'privacyBlockScreenshots';
+
+  @override
+  Future<PrivacySettings> build() async {
+    final database = ref.watch(databaseProvider);
+    final raw = await database.getSetting(blockScreenshotsKey);
+    return PrivacySettings(blockScreenshots: (raw ?? 'true') != 'false');
+  }
+
+  Future<void> setBlockScreenshots(bool value) async {
+    final current = state.value ?? const PrivacySettings();
+    state = AsyncData(current.copyWith(blockScreenshots: value));
+    await ref
+        .read(databaseProvider)
+        .setSetting(blockScreenshotsKey, value ? 'true' : 'false');
+  }
+}
+
+final privacySettingsProvider =
+    AsyncNotifierProvider<PrivacySettingsController, PrivacySettings>(
+      PrivacySettingsController.new,
+    );
+
 class SyncSettings {
   const SyncSettings({
     this.autoSyncOnOpen = true,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -50,6 +51,15 @@ void main() {
       deltaJsonForExport(serialized),
       contains('https://youtu.be/dQw4w9WgXcQ'),
     );
+  });
+
+  test('uses a local placeholder instead of loading YouTube thumbnails', () {
+    final source = File('lib/features/notes/youtube_embed.dart')
+        .readAsStringSync();
+    expect(source, isNot(contains('i.ytimg.com')));
+    expect(source, isNot(contains('Image.network')));
+    expect(source, isNot(contains('NetworkImage')));
+    expect(source, contains('Icons.smart_display_outlined'));
   });
 
   testWidgets('inserts a YouTube embed through the dialog', (tester) async {
