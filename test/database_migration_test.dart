@@ -2,6 +2,10 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'dart:convert';
+
+import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:path/path.dart' as p;
 
@@ -84,7 +88,7 @@ void main() {
       final version = await upgraded
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, greaterThanOrEqualTo(11));
+      expect(version.data.values.first, greaterThanOrEqualTo(12));
     },
   );
 
@@ -129,5 +133,52 @@ void main() {
     final storedReminder = (await upgraded.allReminders()).single;
     expect(storedReminder.id, reminder.id);
     expect(storedReminder.updatedAt, isNotNull);
+  });
+
+  test('upgrades v11 inline history versions to content-addressed media', () async {
+    const tinyPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final directory = await Directory.systemTemp.createTemp(
+      'forevernote_migration_v11_',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'legacy_v11.sqlite'));
+
+    final seed = AppDatabase(NativeDatabase(file));
+    final noteId = await seed.createNote(
+      title: 'Nota v11',
+      content: '[{"insert":"texto\\n"}]',
+    );
+    final imageContent = jsonEncode([
+      {'insert': 'com imagem\n'},
+      {
+        'insert': {'image': tinyPng},
+      },
+      {'insert': '\n'},
+    ]);
+    await seed
+        .into(seed.noteVersions)
+        .insert(
+          NoteVersionsCompanion.insert(
+            noteId: noteId,
+            title: 'Nota v11',
+            content: imageContent,
+            plainText: 'com imagem',
+          ),
+        );
+    await seed.customStatement('DROP TABLE media_blobs');
+    await seed.customStatement('PRAGMA user_version = 11');
+    await seed.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final version = (await upgraded.allNoteVersions()).single;
+    expect(version.content, contains(mediaReferencePrefix));
+    expect(version.content, isNot(contains('data:image')));
+    final blobs = await upgraded.mediaBlobsForHashes([
+      inlineImageHash(tinyPng),
+    ]);
+    expect(blobs, hasLength(1));
+    expect(blobs.single.bytes, decodeDataUriBytes(tinyPng));
   });
 }

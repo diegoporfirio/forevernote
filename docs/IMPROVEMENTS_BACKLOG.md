@@ -33,13 +33,13 @@ Definition of done for every checked item (see `AGENTS.md`):
 | Area | Total | Done | Pending |
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
-| P1 | 15 | 14 | 1 |
+| P1 | 15 | 15 | 0 |
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P1-15 complete; all P2/P3 complete; only P1-11c remains).
+Last updated: 2026-12-19 (all P1, P2 and P3 items complete; 418 tests passing; real Chromium OCR check passed; structural/new-feature items remain tracked separately).
 
 ---
 
@@ -202,7 +202,7 @@ Last updated: 2026-12-19 (P1-15 complete; all P2/P3 complete; only P1-11c remain
     streaming/chunks. Make the limit injectable to test `limit-1`, `limit`,
     `limit+1` without allocating 512 MiB.
 
-- [~] **P1-11 — Media and attachments cause excessive memory/storage amplification**
+- [x] **P1-11 — Media and attachments cause excessive memory/storage amplification**
   - [x] **P1-11a — Bytes loaded when opening a note**
     - Evidence: `lib/data/app_database.dart:1075-1079` selects the whole
       `Attachments` row including bytes; editor always watches the list
@@ -217,7 +217,7 @@ Last updated: 2026-12-19 (P1-15 complete; all P2/P3 complete; only P1-11c remain
       `lib/services/web_clipper/web_clipper_service.dart:62-72,87-90`.
     - Files are fully buffered before size validation. Validate before reading
       or cap the stream while reading.
-  - [ ] **P1-11c — History duplicates inline images**
+  - [x] **P1-11c — History duplicates inline images**
     - Images stay as Base64 in the Delta and every edit stores the full Delta;
       a 12 MB image can be duplicated across up to 50 versions, backups,
       deltas and recovery points.
@@ -523,3 +523,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-14 | Added macOS security-scoped bookmark channel + Dart `FolderBookmarkService`, persisted bookmark in file settings, resolved bookmarks in folder saves, with rolled-back manual/auto failures and last backup/status shown in Backup screen; updated docs. | `file_backup_settings_test` bookmark/error persistence; `file_backup_service_test` bookmark channel + save via resolved path; `file_backup_status_test` automatic failure status + Backup UI error/last backup | Stage 3 partial commit |
 | 2026-12-19 | P3-04 | Extracted `NoteEditingController` (ChangeNotifier) for debounce, serialized saves, dirty tracking, failure stop/retry, encryption-secret batch persistence and conflict-save flush; widget delegates save state and safe disposal. | New `note_editing_controller_test` debounce/serialization/failure retry/conflict flush/dispose; existing editor/conflict/privacy tests; formatter/analyzer | Stage 3 partial commit |
 | 2026-12-19 | P1-15b | Self-hosted patched Tesseract.js loader/worker and SIMD core under `web/tesseract/` (SRI-pinned loader, Trusted Types-safe worker/core policies, no CDN in CSP), default web OCR uses LSTM assets, and the headless Chromium check runs real OCR under CSP + Trusted Types. | `web_security_test` policy/self-hosted/SRI/hash; `ocr_web_helper_test`; `node tool/check_web_trusted_types.mjs build/web` real OCR (`HELLO OCR 123`, no problems) | Stage 3 partial commit |
+| 2026-12-19 | P1-11c | Added content-addressed `media_blobs` table (DB v12) and `fnmedia:<hash>` image references; history versions, snapshots, deltas and recovery-point payloads store each image once, notes hydrate on restore/merge, version restore hydrates, and v11 inline versions migrate automatically. | `note_versions_test` shared-media history/snapshot/delta/restore/legacy; `database_migration_test` v11->v12; `snapshot_merge_test` media merge; full suite 418 passing; real browser OCR check unaffected | Stage 3 partial commit |

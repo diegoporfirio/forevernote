@@ -165,7 +165,10 @@ sync. Attachment IDs are UUIDs carried in the snapshot itself.
 - Restoring a backup rebuilds the local search index (PDF/OCR extraction runs
   again for restored attachments and inline images); a manual reindex is
   available if needed.
-- Old backups v1 remain restorable; merging requires snapshots v2+.
+- Old backups v1 remain restorable; merging requires snapshots v2+. Snapshots
+  and deltas from newer builds store inline images once in a `media` section
+  and reference them as `fnmedia:<sha256>`; legacy inline payloads remain
+  readable and are converted when restored or captured.
 
 ## Tests
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -52,6 +53,114 @@ bool isValidDeltaJson(String content) {
 String inlineImageHash(String dataUri) =>
     sha256.convert(utf8.encode(dataUri)).toString();
 
+const String mediaReferencePrefix = 'fnmedia:';
+
+String mediaReference(String sha256) => '$mediaReferencePrefix$sha256';
+
+String? mediaReferenceHash(Object? value) {
+  if (value is! String || !value.startsWith(mediaReferencePrefix)) {
+    return null;
+  }
+  final hash = value.substring(mediaReferencePrefix.length);
+  return hash.isEmpty ? null : hash;
+}
+
+/// Extracts the MIME type from an embedded `data:image/...;base64,` URI.
+String? dataUriMimeType(String value) {
+  if (!value.startsWith('data:image/')) {
+    return null;
+  }
+  final headerEnd = value.indexOf(',');
+  if (headerEnd <= 5) {
+    return null;
+  }
+  final header = value.substring(5, headerEnd);
+  final semi = header.indexOf(';base64');
+  if (semi <= 0) {
+    return null;
+  }
+  return header.substring(0, semi);
+}
+
+Uint8List? decodeDataUriBytes(String value) {
+  if (dataUriMimeType(value) == null) {
+    return null;
+  }
+  final comma = value.indexOf(',');
+  try {
+    return Uint8List.fromList(base64Decode(value.substring(comma + 1)));
+  } on FormatException {
+    return null;
+  }
+}
+
+String buildImageDataUri(String mimeType, Uint8List bytes) =>
+    'data:$mimeType;base64,${base64Encode(bytes)}';
+
+/// Replaces `fnmedia:<hash>` image references using [dataUrisByHash].
+String hydrateMediaReferences(
+  String content,
+  Map<String, String> dataUrisByHash,
+) {
+  if (dataUrisByHash.isEmpty || !content.contains(mediaReferencePrefix)) {
+    return content;
+  }
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return content;
+    }
+    var changed = false;
+    final ops = <dynamic>[];
+    for (final raw in decoded) {
+      if (raw is Map) {
+        final insert = raw['insert'];
+        if (insert is Map && insert['image'] is String) {
+          final hash = mediaReferenceHash(insert['image']);
+          final uri = hash == null ? null : dataUrisByHash[hash];
+          if (hash != null && uri != null) {
+            final nextInsert = Map<String, dynamic>.from(insert)
+              ..['image'] = uri;
+            ops.add({...raw.cast<String, dynamic>(), 'insert': nextInsert});
+            changed = true;
+            continue;
+          }
+        }
+      }
+      ops.add(raw);
+    }
+    return changed ? jsonEncode(ops) : content;
+  } catch (_) {
+    return content;
+  }
+}
+
+/// Returns the media hashes referenced by image embeds in [content].
+Set<String> mediaReferenceHashesInContent(String content) {
+  final hashes = <String>{};
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return hashes;
+    }
+    for (final raw in decoded) {
+      if (raw is! Map) {
+        continue;
+      }
+      final insert = raw['insert'];
+      if (insert is Map) {
+        final hash = mediaReferenceHash(insert['image']);
+        if (hash != null) {
+          hashes.add(hash);
+        }
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return hashes;
+}
+
 /// Returns the hashes of inline images embedded in a Quill Delta.
 Set<String> inlineImageHashes(String content) {
   final hashes = <String>{};
@@ -66,7 +175,8 @@ Set<String> inlineImageHashes(String content) {
       }
       final insert = operation['insert'];
       if (insert is Map && insert['image'] is String) {
-        hashes.add(inlineImageHash(insert['image'] as String));
+        final image = insert['image'] as String;
+        hashes.add(mediaReferenceHash(image) ?? inlineImageHash(image));
       }
     }
   } catch (_) {

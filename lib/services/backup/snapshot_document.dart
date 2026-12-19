@@ -30,11 +30,12 @@ class SnapshotDocument {
     this.templates = const [],
     this.noteVersions = const [],
     this.reminders = const [],
+    this.media = const [],
     this.documentKind = SnapshotDocumentKind.snapshot,
     this.legacyDocumentKind = false,
   });
 
-  static const int currentSchemaVersion = 6;
+  static const int currentSchemaVersion = 7;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -51,6 +52,7 @@ class SnapshotDocument {
   final List<Map<String, dynamic>> templates;
   final List<Map<String, dynamic>> noteVersions;
   final List<Map<String, dynamic>> reminders;
+  final List<Map<String, dynamic>> media;
   final SnapshotDocumentKind documentKind;
 
   /// True only for payloads produced before [documentKind] was serialized.
@@ -76,6 +78,7 @@ class SnapshotDocument {
     'templates': templates,
     'noteVersions': noteVersions,
     'reminders': reminders,
+    'media': media,
   };
 
   factory SnapshotDocument.fromJson(Map<String, dynamic> json) {
@@ -124,10 +127,34 @@ class SnapshotDocument {
       templates: list('templates'),
       noteVersions: list('noteVersions'),
       reminders: list('reminders'),
+      media: list('media'),
       documentKind: documentKind,
       legacyDocumentKind: legacyDocumentKind,
     );
   }
+
+  Map<String, String> mediaDataUris() {
+    final result = <String, String>{};
+    for (final row in media) {
+      final hash = row['sha256'] as String?;
+      final mime = row['mimeType'] as String?;
+      final encoded = row['bytes'] as String?;
+      if (hash == null || mime == null || encoded == null) {
+        continue;
+      }
+      try {
+        final bytes = base64Decode(encoded);
+        result[hash] = buildImageDataUri(mime, bytes);
+      } on FormatException {
+        continue;
+      }
+    }
+    return result;
+  }
+
+  /// Expands media references in note content for this snapshot's media map.
+  String hydrateContent(String content) =>
+      hydrateMediaReferences(content, mediaDataUris());
 
   static Future<SnapshotDocument> capture(AppDatabase database) async {
     return database.transaction(() async {
@@ -144,6 +171,25 @@ class SnapshotDocument {
       final templates = await database.allTemplates();
       final noteVersions = await database.allNoteVersions();
       final reminders = await database.allReminders();
+      final noteContents = <int, String>{};
+      for (final note in notes) {
+        noteContents[note.id] = await database.dehydrateContentMedia(
+          note.content,
+        );
+      }
+      final versionContents = <int, String>{};
+      for (final version in noteVersions) {
+        versionContents[version.id] = await database.dehydrateContentMedia(
+          version.content,
+        );
+      }
+      final mediaHashes = <String>{
+        for (final content in noteContents.values)
+          ...mediaReferenceHashesInContent(content),
+        for (final content in versionContents.values)
+          ...mediaReferenceHashesInContent(content),
+      };
+      final mediaRows = await database.mediaBlobsForHashes(mediaHashes);
 
       final liveSyncIds = <String>{
         for (final row in syncIds)
@@ -184,7 +230,7 @@ class SnapshotDocument {
                 'id': row.id,
                 'notebookId': row.notebookId,
                 'title': row.title,
-                'content': row.content,
+                'content': noteContents[row.id]!,
                 'plainText': row.plainText,
                 'isPinned': row.isPinned,
                 'isTrashed': row.isTrashed,
@@ -279,8 +325,19 @@ class SnapshotDocument {
                 'id': row.id,
                 'noteId': row.noteId,
                 'title': row.title,
-                'content': row.content,
+                'content': versionContents[row.id]!,
                 'plainText': row.plainText,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        media: mediaRows
+            .map(
+              (row) => <String, dynamic>{
+                'sha256': row.sha256,
+                'mimeType': row.mimeType,
+                'size': row.size,
+                'bytes': base64Encode(row.bytes),
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
               },
             )
@@ -364,6 +421,14 @@ class SnapshotDocument {
       return null;
     }
 
+    final deltaMediaHashes = <String>{
+      for (final row in changedNotes)
+        ...mediaReferenceHashesInContent(row['content'] as String? ?? ''),
+    };
+    final deltaMedia = full.media
+        .where((row) => deltaMediaHashes.contains(row['sha256']))
+        .toList();
+
     return SnapshotDocument(
       schemaVersion: full.schemaVersion,
       createdAt: DateTime.now().toUtc(),
@@ -383,6 +448,7 @@ class SnapshotDocument {
       tombstones: changedTombstones,
       templates: full.templates,
       reminders: changedReminders,
+      media: deltaMedia,
       documentKind: SnapshotDocumentKind.delta,
     );
   }
@@ -428,6 +494,7 @@ class SnapshotDocument {
       await database.delete(database.syncIds).go();
       await database.delete(database.noteTemplates).go();
       await database.delete(database.noteVersions).go();
+      await database.delete(database.mediaBlobs).go();
       await database.delete(database.reminders).go();
       await database.delete(database.attachments).go();
       await database.delete(database.noteTags).go();
@@ -437,6 +504,28 @@ class SnapshotDocument {
       await database.delete(database.settings).go();
       if (clearRecoveryPoints) {
         await database.delete(database.recoveryPoints).go();
+      }
+
+      final mediaUris = mediaDataUris();
+      for (final row in media) {
+        final hash = row['sha256'] as String?;
+        final mime = row['mimeType'] as String?;
+        final encoded = row['bytes'] as String?;
+        if (hash == null || mime == null || encoded == null) {
+          continue;
+        }
+        Uint8List bytes;
+        try {
+          bytes = base64Decode(encoded);
+        } on FormatException {
+          continue;
+        }
+        await database.storeMediaBlob(
+          sha256: hash,
+          mimeType: mime,
+          bytes: bytes,
+          createdAt: DateTime.tryParse(row['createdAt'] as String? ?? ''),
+        );
       }
 
       for (final row in notebooks) {
@@ -468,7 +557,8 @@ class SnapshotDocument {
 
       for (final row in notes) {
         final id = row['id'] as int;
-        final content = row['content'] as String? ?? emptyDeltaJson;
+        final rawContent = row['content'] as String? ?? emptyDeltaJson;
+        final content = hydrateMediaReferences(rawContent, mediaUris);
         final safeContent = isValidDeltaJson(content)
             ? content
             : emptyDeltaJson;
@@ -637,16 +727,17 @@ class SnapshotDocument {
         if (noteId == null || content == null) {
           continue;
         }
+        final storedContent = await database.dehydrateContentMedia(content);
         await database
             .into(database.noteVersions)
             .insert(
               NoteVersionsCompanion.insert(
                 noteId: noteId,
                 title: row['title'] as String? ?? '',
-                content: content,
+                content: storedContent,
                 plainText:
                     row['plainText'] as String? ??
-                    plainTextFromDeltaJson(content),
+                    plainTextFromDeltaJson(storedContent),
                 createdAt: Value(_date(row['createdAt'])),
               ),
             );

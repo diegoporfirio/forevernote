@@ -45,7 +45,8 @@ lib/
   - `database_bootstrap_web.dart` uses SQLite3MultipleCiphers and a key derived
     from the vault master key.
 - Services encapsulate integrations and algorithms:
-  - `services/backup` — `.fnec` sealing, Google Drive, snapshots.
+  - `services/backup` — `.fnec` sealing, Google Drive, snapshots (inline images
+    are content-addressed in `media_blobs` and referenced by hash).
   - `services/sync` — merge algorithm, sync manifest, rollback policy.
   - `services/reminders` — reminder scheduling behind an interface.
   - `services/search` — FTS index, PDF text extraction, OCR, attachment text.

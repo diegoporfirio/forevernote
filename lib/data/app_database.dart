@@ -48,6 +48,7 @@ class AttachmentMetadata {
     NoteVersions,
     RecoveryPoints,
     Reminders,
+    MediaBlobs,
     AttachmentTexts,
     NoteImageTexts,
     NoteConflicts,
@@ -73,7 +74,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -152,6 +153,18 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from >= 6 && from < 11) {
         await migrator.addColumn(reminders, reminders.updatedAt);
+      }
+      if (from < 12) {
+        await migrator.createTable(mediaBlobs);
+        final versions = await select(noteVersions).get();
+        for (final version in versions) {
+          final dehydrated = await dehydrateContentMedia(version.content);
+          if (dehydrated != version.content) {
+            await (update(noteVersions)
+                  ..where((row) => row.id.equals(version.id)))
+                .write(NoteVersionsCompanion(content: Value(dehydrated)));
+          }
+        }
       }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations
@@ -976,16 +989,17 @@ class AppDatabase extends _$AppDatabase {
               ])
               ..limit(1))
             .getSingleOrNull();
+    final storedContent = await dehydrateContentMedia(note.content);
     if (latest != null &&
         latest.title == note.title &&
-        latest.content == note.content) {
+        latest.content == storedContent) {
       return;
     }
     await into(noteVersions).insert(
       NoteVersionsCompanion.insert(
         noteId: noteId,
         title: note.title,
-        content: note.content,
+        content: storedContent,
         plainText: note.plainText,
       ),
     );
@@ -1008,6 +1022,129 @@ class AppDatabase extends _$AppDatabase {
         )..where((row) => row.id.equals(old.id))).go();
       }
     }
+  }
+
+  Future<void> restoreNoteVersion(NoteVersion version) async {
+    final hydrated = await hydrateContentMedia(version.content);
+    await updateNoteFields(
+      version.noteId,
+      title: version.title,
+      content: hydrated,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Content-addressed media
+  // ---------------------------------------------------------------------------
+
+  Future<String> storeMediaDataUri(String dataUri) async {
+    final hash = inlineImageHash(dataUri);
+    final existing = await (select(
+      mediaBlobs,
+    )..where((row) => row.sha256.equals(hash))).getSingleOrNull();
+    if (existing != null) {
+      return hash;
+    }
+    final mimeType = dataUriMimeType(dataUri);
+    final bytes = decodeDataUriBytes(dataUri);
+    if (mimeType == null || bytes == null) {
+      throw const FormatException('Imagem embutida inválida.');
+    }
+    await into(mediaBlobs).insert(
+      MediaBlobsCompanion.insert(
+        sha256: hash,
+        mimeType: mimeType,
+        size: bytes.length,
+        bytes: bytes,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+    return hash;
+  }
+
+  Future<void> storeMediaBlob({
+    required String sha256,
+    required String mimeType,
+    required Uint8List bytes,
+    DateTime? createdAt,
+  }) {
+    return into(mediaBlobs).insertOnConflictUpdate(
+      MediaBlobsCompanion.insert(
+        sha256: sha256,
+        mimeType: mimeType,
+        size: bytes.length,
+        bytes: bytes,
+        createdAt: createdAt == null ? const Value.absent() : Value(createdAt),
+      ),
+    );
+  }
+
+  Future<String?> getMediaDataUri(String sha256) async {
+    final row = await (select(
+      mediaBlobs,
+    )..where((item) => item.sha256.equals(sha256))).getSingleOrNull();
+    if (row == null) {
+      return null;
+    }
+    return buildImageDataUri(row.mimeType, row.bytes);
+  }
+
+  Future<List<MediaBlob>> mediaBlobsForHashes(Iterable<String> hashes) async {
+    final values = hashes.toSet().toList();
+    if (values.isEmpty) {
+      return const <MediaBlob>[];
+    }
+    return (select(mediaBlobs)..where((row) => row.sha256.isIn(values))).get();
+  }
+
+  /// Rewrites embedded `data:image/...;base64` embeds to `fnmedia:<hash>`
+  /// references, storing each blob once in [mediaBlobs].
+  Future<String> dehydrateContentMedia(String content) async {
+    if (!content.contains('data:image/')) {
+      return content;
+    }
+    try {
+      final decoded = jsonDecode(content);
+      if (decoded is! List) {
+        return content;
+      }
+      var changed = false;
+      final ops = <dynamic>[];
+      for (final raw in decoded) {
+        if (raw is Map) {
+          final insert = raw['insert'];
+          if (insert is Map && insert['image'] is String) {
+            final image = insert['image'] as String;
+            if (dataUriMimeType(image) != null) {
+              final hash = await storeMediaDataUri(image);
+              final nextInsert = Map<String, dynamic>.from(insert)
+                ..['image'] = mediaReference(hash);
+              ops.add({...raw.cast<String, dynamic>(), 'insert': nextInsert});
+              changed = true;
+              continue;
+            }
+          }
+        }
+        ops.add(raw);
+      }
+      return changed ? jsonEncode(ops) : content;
+    } catch (_) {
+      return content;
+    }
+  }
+
+  /// Replaces `fnmedia:<hash>` embeds with their stored data URIs.
+  Future<String> hydrateContentMedia(String content) async {
+    final hashes = mediaReferenceHashesInContent(content);
+    if (hashes.isEmpty) {
+      return content;
+    }
+    final rows = await mediaBlobsForHashes(hashes);
+    final dataUris = <String, String>{
+      for (final row in rows)
+        row.sha256: buildImageDataUri(row.mimeType, row.bytes),
+    };
+    return hydrateMediaReferences(content, dataUris);
   }
 
   Future<void> setNoteNotebook(int id, int? notebookId) {
@@ -1362,6 +1499,7 @@ class AppDatabase extends _$AppDatabase {
     await transaction(() async {
       await delete(attachments).go();
       await delete(noteVersions).go();
+      await delete(mediaBlobs).go();
       await delete(noteTags).go();
       await delete(notes).go();
       await delete(notebooks).go();

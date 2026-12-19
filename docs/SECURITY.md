@@ -214,7 +214,10 @@ payload: nonce (12) + ciphertext + GCM tag (16)
 - **Recovery points:** before sync/restore, the app stores the last five full
   snapshots inside the encrypted database. They are local-only and never synced.
 - **Note history:** each edit stores the previous title/content (up to 50
-  versions per note) inside the encrypted database.
+  versions per note) inside the encrypted database. Inline images are stored
+  once in the content-addressed `media_blobs` table and referenced by hash from
+  history versions, snapshots, deltas, and recovery points; older inline
+  history versions are migrated on database upgrade.
 - **Delete all data:** requires typing `DELETE` in uppercase. It deletes local
   rows, vault metadata, cached keys, and (when connected) the entire
   `ForeverNote` folder on Google Drive, including snapshots, deltas, and

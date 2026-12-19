@@ -199,10 +199,11 @@ class SnapshotMergeService {
       final templateNames = localTemplates.map((row) => row.name).toSet();
       for (final row in remote.templates) {
         final name = row['name'] as String?;
-        final content = row['content'] as String?;
-        if (name == null || name.isEmpty || content == null) {
+        final rawContent = row['content'] as String?;
+        if (name == null || name.isEmpty || rawContent == null) {
           continue;
         }
+        final content = remote.hydrateContent(rawContent);
         if (templateNames.contains(name)) {
           continue;
         }
@@ -1077,6 +1078,7 @@ class _RemoteSnapshotData {
   }
 
   static _RemoteSnapshotData parse(SnapshotDocument remote) {
+    final mediaUris = remote.mediaDataUris();
     final mappings = <String, Map<int, String>>{};
     for (final row in remote.syncIds) {
       final entity = row['entity'] as String?;
@@ -1167,7 +1169,10 @@ class _RemoteSnapshotData {
         _RemoteNote(
           syncId: syncId,
           title: row['title'] as String? ?? '',
-          content: row['content'] as String? ?? emptyDeltaJson,
+          content: hydrateMediaReferences(
+            row['content'] as String? ?? emptyDeltaJson,
+            mediaUris,
+          ),
           plainText: row['plainText'] as String? ?? '',
           isPinned: row['isPinned'] as bool? ?? false,
           isTrashed: row['isTrashed'] as bool? ?? false,

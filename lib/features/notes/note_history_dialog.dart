@@ -105,13 +105,7 @@ class _NoteHistoryDialog extends ConsumerWidget {
     if (!confirmed) {
       return;
     }
-    await ref
-        .read(databaseProvider)
-        .updateNoteFields(
-          version.noteId,
-          title: version.title,
-          content: version.content,
-        );
+    await ref.read(databaseProvider).restoreNoteVersion(version);
     if (context.mounted) {
       Navigator.of(context).pop(true);
     }

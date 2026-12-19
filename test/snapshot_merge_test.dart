@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/sync/snapshot_merge_service.dart';
 
@@ -655,5 +656,33 @@ void main() {
       (await a.allTombstones()).any((row) => row.entity == 'note'),
       isTrue,
     );
+  });
+
+  test('merges snapshots containing content-addressed media references', () async {
+    const tinyPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final remote = AppDatabase(NativeDatabase.memory());
+    final local = AppDatabase(NativeDatabase.memory());
+    addTearDown(remote.close);
+    addTearDown(local.close);
+    await remote.createNote(
+      title: 'Mídia remota',
+      content: jsonEncode([
+        {'insert': 'imagem\n'},
+        {
+          'insert': {'image': tinyPng},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    final captured = await SnapshotDocument.capture(remote);
+    expect(captured.media, hasLength(1));
+
+    await SnapshotMergeService(local).merge(captured);
+    final note = (await local.allNotes()).singleWhere(
+      (row) => row.title == 'Mídia remota',
+    );
+    expect(note.content, contains(tinyPng));
+    expect(note.content, isNot(contains(mediaReferencePrefix)));
   });
 }

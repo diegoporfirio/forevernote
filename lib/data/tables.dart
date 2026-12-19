@@ -57,6 +57,19 @@ class Attachments extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Content-addressed media blobs referenced from note history, snapshots and
+/// deltas instead of repeating inline Base64 images in every version.
+class MediaBlobs extends Table {
+  TextColumn get sha256 => text()();
+  TextColumn get mimeType => text()();
+  IntColumn get size => integer()();
+  BlobColumn get bytes => blob()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {sha256};
+}
+
 class Settings extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();
