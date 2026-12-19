@@ -1129,10 +1129,20 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
           if (attachments.isNotEmpty)
             _AttachmentsBar(
               attachments: attachments,
-              onOpen: (attachment) => showAttachmentViewer(context, attachment),
-              onSave: (attachment) => ref
-                  .read(attachmentServiceProvider)
-                  .saveAttachment(attachment),
+              onOpen: (attachment) async {
+                final full = await _database.getAttachment(attachment.id);
+                if (full != null && context.mounted) {
+                  await showAttachmentViewer(context, full);
+                }
+              },
+              onSave: (attachment) async {
+                final full = await _database.getAttachment(attachment.id);
+                if (full != null) {
+                  await ref
+                      .read(attachmentServiceProvider)
+                      .saveAttachment(full);
+                }
+              },
               onDelete: (attachment) async {
                 final confirmed = await showConfirmDialog(
                   context,
@@ -1143,6 +1153,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                 );
                 if (confirmed) {
                   final database = ref.read(databaseProvider);
+                  final full = await database.getAttachment(attachment.id);
                   await database.deleteAttachment(attachment.id);
                   if (context.mounted) {
                     showAppSnack(
@@ -1150,10 +1161,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                       context.tr('Anexo removido.'),
                       actionLabel: context.tr('Desfazer'),
                       onAction: () async {
-                        await database.restoreAttachment(attachment);
-                        await ref
-                            .read(searchIndexServiceProvider)
-                            .processPending();
+                        if (full != null) {
+                          await database.restoreAttachment(full);
+                          await ref
+                              .read(searchIndexServiceProvider)
+                              .processPending();
+                        }
                       },
                     );
                   }
@@ -1836,10 +1849,10 @@ class _AttachmentsBar extends StatelessWidget {
     required this.onDelete,
   });
 
-  final List<Attachment> attachments;
-  final ValueChanged<Attachment> onOpen;
-  final ValueChanged<Attachment> onSave;
-  final ValueChanged<Attachment> onDelete;
+  final List<AttachmentMetadata> attachments;
+  final ValueChanged<AttachmentMetadata> onOpen;
+  final ValueChanged<AttachmentMetadata> onSave;
+  final ValueChanged<AttachmentMetadata> onDelete;
 
   IconData _iconFor(String mime) {
     if (mime.startsWith('image/')) {

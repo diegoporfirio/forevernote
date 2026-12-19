@@ -11,6 +11,18 @@ import 'package:forevernote/services/attachment_service.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
+class _LargeXFile extends XFile {
+  _LargeXFile() : super('grande.bin');
+
+  @override
+  Future<int> length() async => AttachmentService.maxAttachmentBytes + 1;
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    throw StateError('must not buffer an oversized file');
+  }
+}
+
 void main() {
   late AppDatabase database;
   late AttachmentService service;
@@ -54,6 +66,14 @@ void main() {
     expect(second, isNotNull);
     expect(second!.name, 'nota.txt');
     expect((await database.watchAttachments(noteId).first).length, 2);
+  });
+
+  test('rejects oversized files by length before reading bytes', () async {
+    await expectLater(
+      service.addFile(noteId: noteId, file: _LargeXFile()),
+      throwsA(isA<AttachmentException>()),
+    );
+    expect(await database.allAttachments(), isEmpty);
   });
 
   test(

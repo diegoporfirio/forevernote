@@ -39,7 +39,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P1-15 partially complete: YouTube, reminders capability and Web Clipper capability done; OCR CSP/SRI pending; 373 tests passing).
+Last updated: 2026-12-19 (P1-11 partially complete: metadata without blobs and early size limits done; content-addressed media/history dedup pending. P1-15 OCR CSP/SRI pending; 374 tests passing).
 
 ---
 
@@ -202,15 +202,15 @@ Last updated: 2026-12-19 (P1-15 partially complete: YouTube, reminders capabilit
     streaming/chunks. Make the limit injectable to test `limit-1`, `limit`,
     `limit+1` without allocating 512 MiB.
 
-- [ ] **P1-11 — Media and attachments cause excessive memory/storage amplification**
-  - [ ] **P1-11a — Bytes loaded when opening a note**
+- [~] **P1-11 — Media and attachments cause excessive memory/storage amplification**
+  - [x] **P1-11a — Bytes loaded when opening a note**
     - Evidence: `lib/data/app_database.dart:1075-1079` selects the whole
       `Attachments` row including bytes; editor always watches the list
       (`lib/features/notes/note_editor.dart:878-883`). Five 80 MB attachments
       load 400 MB just to show chips.
     - Fix: stream/query metadata without blobs; load bytes by ID only on
       open/export.
-  - [ ] **P1-11b — Limits enforced too late**
+  - [x] **P1-11b — Limits enforced too late**
     - Evidence: `lib/services/attachments/attachment_service.dart:42-44,128-132`,
       `lib/features/backup/backup_screen.dart:168-179`,
       `lib/services/backup/google_drive_service.dart:494-511`,
@@ -472,8 +472,8 @@ Last updated: 2026-12-19 (P1-15 partially complete: YouTube, reminders capabilit
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after P1-12/P1-14 and P1-15 partial: formatter clean,
-  analyzer clean, 373 tests passing.)
+  (Re-run on 2026-12-19 after P1-11 partial/P1-15 partial: formatter clean,
+  analyzer clean, 374 tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
   on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
@@ -508,3 +508,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P1-12 | Added `SafeImageEmbedBuilder` (only embedded `data:image` renders; remote/file placeholders with explicit bounded download action); removed default Quill image builder from notes/templates; added `ExternalImageService` with scheme/content-type/size/timeout limits; sanitized HTML import/export and Web Clipper against remote/file images, scripts/styles/forms/event handlers and unsafe link schemes. | `external_image_service_test`, `safe_image_embed_test`, `html_service_test` sanitization/export, `web_clipper_service_test` image blocking; full suite 371 passing | Stage 3 commit |
 | 2026-12-19 | P1-14 | Android release now fails without `android/key.properties` (no debug fallback); CI artifacts renamed smoke/debug/no-OAuth; added official release workflow requiring signing/notarization/OAuth secrets and validating `apksigner`, Developer ID `codesign`/hardened runtime/no `get-task-allow`, notarization/staple/`spctl` and Authenticode `signtool verify`; macOS Release config switched to Developer ID Application + hardened runtime + no base entitlement injection; README updated. | `android_release_config_test`, `macos_entitlements_test`, `release_pipeline_test`; actual signed CI run pending secrets | Stage 3 commit |
 | 2026-12-19 | P1-15 partial | Web YouTube now uses a direct `youtube-nocookie.com/embed` iframe via `HtmlElementView` (no srcdoc/iframe_api); scheduler/UI explicitly expose that web reminders cannot run with app closed and skip unsupported `zonedSchedule`; Web Clipper exposes `canClipExternalPages` and disables with clear CORS/CSP message on web. OCR CSP/Trusted Types/SRI remains pending. | `youtube_embed_test` source check, `reminders_test` capability, `web_clipper_service_test` capability; full suite 373 passing | Stage 3 partial commit |
+| 2026-12-19 | P1-11 partial | Added `AttachmentMetadata` and blob-free queries (`watchAttachmentMetadata`, `allAttachmentMetadata`, `attachmentsMetadataForNote`); editor chips/sync baselines/merge no longer load attachment bytes until open/save/delete-undo; attachment/file/image limits check `length()` before buffering; backup restore rejects oversized local files and Drive downloads stream with early size/expected checks; Web Clipper streams body with early max-bytes cutoff; search pending attachments queries only pending blobs. Content-addressed media/history checkpoints remain pending. | `database_crud_test` metadata assertions, `attachment_service_test` oversized file not read; full suite 374 passing | Stage 3 partial commit |

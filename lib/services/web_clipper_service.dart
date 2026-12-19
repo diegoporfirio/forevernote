@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:html/dom.dart';
@@ -70,19 +71,16 @@ class WebClipperService {
       );
     }
 
-    http.Response response;
+    http.StreamedResponse response;
     try {
-      response = await client
-          .get(
-            uri,
-            headers: const {
-              'User-Agent':
-                  'ForeverNote/${AppConfig.appVersion} '
-                  '(+https://github.com/diegoporfirio/forevernote)',
-              'Accept': 'text/html,application/xhtml+xml',
-            },
-          )
-          .timeout(timeout);
+      final request = http.Request('GET', uri)
+        ..headers.addAll(const {
+          'User-Agent':
+              'ForeverNote/${AppConfig.appVersion} '
+              '(+https://github.com/diegoporfirio/forevernote)',
+          'Accept': 'text/html,application/xhtml+xml',
+        });
+      response = await client.send(request).timeout(timeout);
     } on Exception {
       throw WebClipException(
         AppStrings.tr('Não foi possível acessar esta página.'),
@@ -90,6 +88,7 @@ class WebClipperService {
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      await response.stream.drain<void>();
       throw WebClipException(
         AppStrings.tr(
           'A página respondeu com o status {status}.',
@@ -97,13 +96,30 @@ class WebClipperService {
         ),
       );
     }
-    if (response.bodyBytes.length > maxBytes) {
+    if (response.contentLength != null && response.contentLength! > maxBytes) {
+      await response.stream.drain<void>();
       throw WebClipException(
         AppStrings.tr('A página é muito grande para ser recortada.'),
       );
     }
-
-    final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+    final builder = BytesBuilder(copy: false);
+    try {
+      await for (final chunk in response.stream.timeout(timeout)) {
+        builder.add(chunk);
+        if (builder.length > maxBytes) {
+          throw WebClipException(
+            AppStrings.tr('A página é muito grande para ser recortada.'),
+          );
+        }
+      }
+    } on WebClipException {
+      rethrow;
+    } on Exception {
+      throw WebClipException(
+        AppStrings.tr('Não foi possível acessar esta página.'),
+      );
+    }
+    final html = utf8.decode(builder.takeBytes(), allowMalformed: true);
     final document = html_parser.parse(html);
     final title = _firstNonEmpty([
       _meta(document, 'og:title'),

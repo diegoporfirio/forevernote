@@ -13,6 +13,26 @@ import 'tables.dart';
 
 part 'app_database.g.dart';
 
+class AttachmentMetadata {
+  const AttachmentMetadata({
+    required this.id,
+    required this.noteId,
+    required this.name,
+    required this.mimeType,
+    required this.size,
+    required this.sha256,
+    required this.createdAt,
+  });
+
+  final String id;
+  final int noteId;
+  final String name;
+  final String mimeType;
+  final int size;
+  final String sha256;
+  final DateTime createdAt;
+}
+
 @DriftDatabase(
   tables: [
     Notebooks,
@@ -1116,6 +1136,70 @@ class AppDatabase extends _$AppDatabase {
         .watch();
   }
 
+  /// Streams attachment chips without loading the binary blobs.
+  Stream<List<AttachmentMetadata>> watchAttachmentMetadata(int noteId) {
+    final query = selectOnly(attachments)
+      ..addColumns([
+        attachments.id,
+        attachments.noteId,
+        attachments.name,
+        attachments.mimeType,
+        attachments.size,
+        attachments.sha256,
+        attachments.createdAt,
+      ])
+      ..where(attachments.noteId.equals(noteId))
+      ..orderBy([OrderingTerm(expression: attachments.createdAt)]);
+    return query.watch().map(
+      (rows) => rows.map(_readAttachmentMetadata).toList(),
+    );
+  }
+
+  Future<List<AttachmentMetadata>> allAttachmentMetadata() async {
+    final query = selectOnly(attachments)
+      ..addColumns([
+        attachments.id,
+        attachments.noteId,
+        attachments.name,
+        attachments.mimeType,
+        attachments.size,
+        attachments.sha256,
+        attachments.createdAt,
+      ])
+      ..orderBy([OrderingTerm(expression: attachments.createdAt)]);
+    return (await query.get()).map(_readAttachmentMetadata).toList();
+  }
+
+  Future<List<AttachmentMetadata>> attachmentsMetadataForNote(
+    int noteId,
+  ) async {
+    final query = selectOnly(attachments)
+      ..addColumns([
+        attachments.id,
+        attachments.noteId,
+        attachments.name,
+        attachments.mimeType,
+        attachments.size,
+        attachments.sha256,
+        attachments.createdAt,
+      ])
+      ..where(attachments.noteId.equals(noteId))
+      ..orderBy([OrderingTerm(expression: attachments.createdAt)]);
+    return (await query.get()).map(_readAttachmentMetadata).toList();
+  }
+
+  AttachmentMetadata _readAttachmentMetadata(TypedResult row) {
+    return AttachmentMetadata(
+      id: row.read(attachments.id)!,
+      noteId: row.read(attachments.noteId)!,
+      name: row.read(attachments.name)!,
+      mimeType: row.read(attachments.mimeType)!,
+      size: row.read(attachments.size)!,
+      sha256: row.read(attachments.sha256)!,
+      createdAt: row.read(attachments.createdAt)!,
+    );
+  }
+
   Future<List<Attachment>> allAttachments() => select(attachments).get();
 
   Future<Attachment?> getAttachment(String id) {
@@ -1173,12 +1257,19 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<Attachment>> attachmentsNeedingText() async {
-    final rows = await (select(
-      attachmentTexts,
-    )..where((row) => row.status.equals('pending'))).get();
-    final ids = rows.map((row) => row.attachmentId).toSet();
-    final all = await allAttachments();
-    return all.where((attachment) => ids.contains(attachment.id)).toList();
+    final rows =
+        await (selectOnly(attachmentTexts)
+              ..addColumns([attachmentTexts.attachmentId])
+              ..where(attachmentTexts.status.equals('pending')))
+            .get();
+    final ids = rows
+        .map((row) => row.read(attachmentTexts.attachmentId))
+        .whereType<String>()
+        .toSet();
+    if (ids.isEmpty) {
+      return const <Attachment>[];
+    }
+    return (select(attachments)..where((row) => row.id.isIn(ids))).get();
   }
 
   Future<void> restoreAttachment(Attachment attachment) async {

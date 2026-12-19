@@ -93,6 +93,10 @@ void main() {
         (await db.watchAttachments(noteId).first).single.name,
         'arquivo.bin',
       );
+      final metadata = await db.watchAttachmentMetadata(noteId).first;
+      expect(metadata.single.name, 'arquivo.bin');
+      expect(metadata.single.size, 3);
+      expect((await db.allAttachmentMetadata()).single.id, 'anexo-1');
       expect((await db.getAttachment('anexo-1'))?.bytes, [1, 2, 3]);
       await db.deleteAttachment('anexo-1');
       expect(await db.allAttachments(), isEmpty);

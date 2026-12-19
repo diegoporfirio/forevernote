@@ -347,7 +347,7 @@ class NoteSyncBaselines {
       }
     }
     final attachmentsByNote = <int, List<String>>{};
-    for (final attachment in await _db.allAttachments()) {
+    for (final attachment in await _db.allAttachmentMetadata()) {
       attachmentsByNote
           .putIfAbsent(attachment.noteId, () => [])
           .add(

@@ -113,12 +113,10 @@ final noteTagsProvider = StreamProvider.family<List<Tag>, int>((ref, id) {
   return ref.watch(databaseProvider).watchNoteTags(id);
 });
 
-final attachmentsProvider = StreamProvider.family<List<Attachment>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchAttachments(noteId);
-});
+final attachmentsProvider =
+    StreamProvider.family<List<AttachmentMetadata>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchAttachmentMetadata(noteId);
+    });
 
 final templatesProvider = StreamProvider<List<NoteTemplate>>((ref) {
   return ref.watch(databaseProvider).watchTemplates();

@@ -175,8 +175,30 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (file == null || !mounted) {
       return;
     }
-    final bytes = await file.readAsBytes();
-    await _restoreBytes(bytes, source: file.name);
+    try {
+      final length = await file.length();
+      if (length > SnapshotFile.defaultMaxDecodedBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'O backup excede o limite de tamanho permitido ({size} bytes).',
+            args: {'size': SnapshotFile.defaultMaxDecodedBytes},
+          ),
+        );
+      }
+      final bytes = await file.readAsBytes();
+      await _restoreBytes(bytes, source: file.name);
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível restaurar: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+    }
   }
 
   Future<void> _restoreRemote(DriveBackupFile file) async {

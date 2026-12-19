@@ -39,6 +39,14 @@ class AttachmentService {
     required int noteId,
     required XFile file,
   }) async {
+    final length = await file.length();
+    if (length > maxAttachmentBytes) {
+      throw AttachmentException(
+        AppStrings.tr(
+          'Este arquivo é muito grande. O limite por anexo é 80 MB.',
+        ),
+      );
+    }
     final bytes = await file.readAsBytes();
     if (bytes.length > maxAttachmentBytes) {
       throw AttachmentException(
@@ -125,6 +133,12 @@ class AttachmentService {
   /// Large photos are resized to keep the database and backups
   /// reasonable. GIFs and formats without re-encoding support are kept.
   Future<String> imageDataUri(XFile file) async {
+    final length = await file.length();
+    if (length > maxInlineImageBytes) {
+      throw AttachmentException(
+        AppStrings.tr('Imagem muito grande. Use até 12 MB por imagem.'),
+      );
+    }
     final bytes = await file.readAsBytes();
     if (bytes.length > maxInlineImageBytes) {
       throw AttachmentException(

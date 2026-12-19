@@ -761,10 +761,8 @@ class SnapshotMergeService {
     // Attachments are never removed just because a partial snapshot omits
     // them. An explicit attachment tombstone (recorded when the user deletes
     // an attachment) is the only thing that propagates a deletion.
-    final existing = await (_db.select(
-      _db.attachments,
-    )..where((row) => row.noteId.equals(noteId))).get();
-    final kept = <Attachment>[];
+    final existing = await _db.attachmentsMetadataForNote(noteId);
+    final kept = <AttachmentMetadata>[];
     for (final row in existing) {
       if (local.tombstoneAt('attachment', row.id) != null) {
         await (_db.delete(
@@ -932,7 +930,7 @@ class _LocalState {
   final Map<int, String> notebookSyncIdByLocalId;
   final Map<int, String> tagSyncIdByLocalId;
   final Map<int, Set<int>> tagIdsByNote;
-  final Map<int, List<Attachment>> attachmentsByNote;
+  final Map<int, List<AttachmentMetadata>> attachmentsByNote;
   final Map<String, DateTime> tombstones;
 
   static Future<_LocalState> load(AppDatabase db) async {
@@ -944,8 +942,8 @@ class _LocalState {
     for (final row in await db.allNoteTags()) {
       tagIdsByNote.putIfAbsent(row.noteId, () => {}).add(row.tagId);
     }
-    final attachmentsByNote = <int, List<Attachment>>{};
-    for (final row in await db.allAttachments()) {
+    final attachmentsByNote = <int, List<AttachmentMetadata>>{};
+    for (final row in await db.allAttachmentMetadata()) {
       attachmentsByNote.putIfAbsent(row.noteId, () => []).add(row);
     }
     final mappings = await db.allSyncIds();
@@ -1020,8 +1018,8 @@ class _LocalState {
       tagSyncIds: (tagIdsByNote[note.id] ?? const <int>{})
           .map((id) => tagSyncIdByLocalId[id])
           .whereType<String>(),
-      attachmentSignatures: (attachmentsByNote[note.id] ?? const <Attachment>[])
-          .map(
+      attachmentSignatures:
+          (attachmentsByNote[note.id] ?? const <AttachmentMetadata>[]).map(
             (attachment) => NoteSyncBaselines.attachmentSignature(
               id: attachment.id,
               sha256: attachment.sha256,

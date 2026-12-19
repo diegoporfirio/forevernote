@@ -534,13 +534,29 @@ class GoogleDriveService {
   }
 
   Future<Uint8List> downloadSnapshot(String fileId, {int? expectedSize}) async {
+    if (expectedSize != null &&
+        expectedSize > SnapshotFile.defaultMaxDecodedBytes) {
+      throw _driveError(
+        'O backup excede o limite de tamanho permitido ({size} bytes).',
+        {'size': SnapshotFile.defaultMaxDecodedBytes},
+      );
+    }
     return _withClient((api) async {
       final media = await api.files.get(
         fileId,
         downloadOptions: drive.DownloadOptions.fullMedia,
       ) as drive.Media;
       final builder = BytesBuilder(copy: false);
+      var total = 0;
       await for (final chunk in media.stream) {
+        total += chunk.length;
+        if (total > SnapshotFile.defaultMaxDecodedBytes ||
+            (expectedSize != null && total > expectedSize)) {
+          throw _driveError(
+            'O backup excede o limite de tamanho permitido ({size} bytes).',
+            {'size': SnapshotFile.defaultMaxDecodedBytes},
+          );
+        }
         builder.add(chunk);
       }
       final bytes = builder.toBytes();
