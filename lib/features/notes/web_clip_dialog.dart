@@ -90,6 +90,7 @@ class _WebClipDialogState extends ConsumerState<_WebClipDialog> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final notebooks = ref.watch(notebooksProvider).value ?? const [];
+    final canClip = ref.watch(webClipperServiceProvider).canClipExternalPages;
     return AlertDialog(
       title: Text(context.tr('Recortar página da web')),
       content: SizedBox(
@@ -99,9 +100,13 @@ class _WebClipDialogState extends ConsumerState<_WebClipDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              context.tr(
-                'A página é baixada agora e convertida em uma nota neste aparelho. O conteúdo original continua no site.',
-              ),
+              canClip
+                  ? context.tr(
+                      'A página é baixada agora e convertida em uma nota neste aparelho. O conteúdo original continua no site.',
+                    )
+                  : context.tr(
+                      'No navegador, o recorte de páginas externas não é suportado por CORS/CSP. Use o app nativo ou uma extensão de navegador.',
+                    ),
               style: context.texts.bodySmall?.copyWith(
                 color: palette.inkMuted,
                 height: 1.45,
@@ -111,14 +116,14 @@ class _WebClipDialogState extends ConsumerState<_WebClipDialog> {
             TextField(
               controller: _url,
               autofocus: true,
-              enabled: !_busy,
+              enabled: !_busy && canClip,
               keyboardType: TextInputType.url,
               decoration: InputDecoration(
                 labelText: context.tr('URL da página'),
                 hintText: 'https://exemplo.com/artigo',
                 prefixIcon: const Icon(Icons.link, size: 18),
               ),
-              onSubmitted: (_) => _clip(),
+              onSubmitted: (_) => canClip ? _clip() : null,
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
@@ -160,7 +165,7 @@ class _WebClipDialogState extends ConsumerState<_WebClipDialog> {
           child: Text(context.tr('Cancelar')),
         ),
         FilledButton.icon(
-          onPressed: _busy ? null : _clip,
+          onPressed: _busy || !canClip ? null : _clip,
           icon: _busy
               ? const SizedBox(
                   width: 16,

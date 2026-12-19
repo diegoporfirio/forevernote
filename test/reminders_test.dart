@@ -6,6 +6,11 @@ import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
 
 class _FakeScheduler implements ReminderScheduler {
+  _FakeScheduler({this.supportsBackgroundScheduling = true});
+
+  @override
+  final bool supportsBackgroundScheduling;
+
   bool initialized = false;
   bool permissionsRequested = false;
   final List<int> scheduled = [];
@@ -102,6 +107,12 @@ void main() {
     await service.rescheduleAll();
     expect(scheduler.scheduled, contains(future.id));
     expect(scheduler.scheduled, contains(past.id));
+    expect(service.supportsBackgroundScheduling, isTrue);
+    final limited = ReminderService(
+      database: database,
+      scheduler: _FakeScheduler(supportsBackgroundScheduling: false),
+    );
+    expect(limited.supportsBackgroundScheduling, isFalse);
   });
 
   test('snapshots preserve reminders on restore', () async {

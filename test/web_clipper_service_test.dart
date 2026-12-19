@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_config.dart';
@@ -114,6 +115,24 @@ void main() {
     expect(page.deltaJson, isNot(contains('file:///etc/passwd')));
     expect(page.deltaJson, contains(png));
     expect(page.deltaJson, contains(AppStrings.tr('Imagem externa bloqueada')));
+  });
+
+  test('reports clipping capability explicitly on the web', () {
+    final source = File('lib/services/web_clipper_service.dart')
+        .readAsStringSync();
+    expect(source, contains('bool get canClipExternalPages => !kIsWeb'));
+    final dialog = File('lib/features/notes/web_clip_dialog.dart')
+        .readAsStringSync();
+    expect(dialog, contains('canClipExternalPages'));
+    expect(dialog, contains('CORS/CSP'));
+    final scheduler = File(
+      'lib/services/reminders/local_notification_scheduler.dart',
+    ).readAsStringSync();
+    expect(
+      scheduler,
+      contains('bool get supportsBackgroundScheduling => !kIsWeb'),
+    );
+    expect(scheduler, contains('if (!supportsBackgroundScheduling)'));
   });
 
   test('identifies itself with the current app version', () async {

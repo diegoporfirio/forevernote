@@ -2,6 +2,8 @@ import '../../data/app_database.dart';
 
 /// Schedules local notifications for reminders.
 abstract class ReminderScheduler {
+  bool get supportsBackgroundScheduling => true;
+
   Future<void> initialize();
 
   Future<void> requestPermissions();
@@ -15,6 +17,9 @@ abstract class ReminderScheduler {
 
 class NoopReminderScheduler implements ReminderScheduler {
   const NoopReminderScheduler();
+
+  @override
+  bool get supportsBackgroundScheduling => false;
 
   @override
   Future<void> initialize() async {}

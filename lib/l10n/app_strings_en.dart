@@ -979,6 +979,9 @@ const Map<String, String> englishStrings = <String, String>{
   'A imagem é muito grande (limite de {size} bytes).':
       'The image is too large (limit {size} bytes).',
   'O arquivo baixado não é uma imagem.': 'The downloaded file is not an image.',
+  'No navegador, os lembretes aparecem apenas enquanto o app estiver aberto. Notificações com o app fechado não são suportadas.': 'In the browser, reminders only appear while the app is open. Notifications with the app closed are not supported.',
+  'No navegador, o recorte de páginas externas não é suportado. Use o app nativo ou uma extensão de navegador.': 'In the browser, clipping external pages is not supported. Use the native app or a browser extension.',
+  'No navegador, o recorte de páginas externas não é suportado por CORS/CSP. Use o app nativo ou uma extensão de navegador.': 'In the browser, clipping external pages is not supported due to CORS/CSP. Use the native app or a browser extension.',
 
   'Arquivo .enex inválido: {error}': 'Invalid .enex file: {error}',
 

@@ -61,6 +61,9 @@ class _FakeScheduler implements ReminderScheduler {
   int cancelAllCalls = 0;
 
   @override
+  bool get supportsBackgroundScheduling => true;
+
+  @override
   Future<void> initialize() async {}
 
   @override

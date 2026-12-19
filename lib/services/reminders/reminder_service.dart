@@ -7,6 +7,9 @@ class ReminderService {
   final AppDatabase database;
   final ReminderScheduler scheduler;
 
+  bool get supportsBackgroundScheduling =>
+      scheduler.supportsBackgroundScheduling;
+
   Future<void> initialize() async {
     await scheduler.initialize();
     await rescheduleAll();

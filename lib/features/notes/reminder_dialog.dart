@@ -129,6 +129,9 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final supportsBackground = ref
+        .watch(reminderServiceProvider)
+        .supportsBackgroundScheduling;
     return AlertDialog(
       title: Text(context.tr('Adicionar lembrete')),
       content: SizedBox(
@@ -138,9 +141,13 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              context.tr(
-                'O aviso aparece no aparelho mesmo com o app fechado, quando as notificações estiverem permitidas.',
-              ),
+              supportsBackground
+                  ? context.tr(
+                      'O aviso aparece no aparelho mesmo com o app fechado, quando as notificações estiverem permitidas.',
+                    )
+                  : context.tr(
+                      'No navegador, os lembretes aparecem apenas enquanto o app estiver aberto. Notificações com o app fechado não são suportadas.',
+                    ),
               style: context.texts.bodySmall?.copyWith(
                 color: palette.inkMuted,
                 height: 1.45,

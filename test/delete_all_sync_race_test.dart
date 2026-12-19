@@ -178,6 +178,9 @@ class _FakeScheduler implements ReminderScheduler {
   final List<int> scheduled = [];
 
   @override
+  bool get supportsBackgroundScheduling => true;
+
+  @override
   Future<void> initialize() async {}
 
   @override

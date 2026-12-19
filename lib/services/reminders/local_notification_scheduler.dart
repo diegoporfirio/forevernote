@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
@@ -18,6 +19,9 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
 
   final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
+
+  @override
+  bool get supportsBackgroundScheduling => !kIsWeb;
 
   @override
   Future<void> initialize() async {
@@ -83,6 +87,11 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
 
   @override
   Future<void> schedule(Reminder reminder, String noteTitle) async {
+    // The web plugin does not support zonedSchedule; reminders stay visible
+    // in-app only and the UI explains that capability difference.
+    if (!supportsBackgroundScheduling) {
+      return;
+    }
     await initialize();
     final body = reminder.message.trim().isEmpty
         ? noteTitle

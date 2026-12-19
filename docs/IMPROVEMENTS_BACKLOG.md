@@ -39,7 +39,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P1-12 and P1-14 completed; full Flutter suite passing with 371 tests).
+Last updated: 2026-12-19 (P1-15 partially complete: YouTube, reminders capability and Web Clipper capability done; OCR CSP/SRI pending; 373 tests passing).
 
 ---
 
@@ -276,17 +276,17 @@ Last updated: 2026-12-19 (P1-12 and P1-14 completed; full Flutter suite passing 
     secrets; validate `apksigner`, `codesign`, `spctl`, notarization and
     Authenticode before upload.
 
-- [ ] **P1-15 — Advertised web features do not work end-to-end**
-  - [ ] **P1-15a — YouTube:** player uses `srcdoc` with inline script and
+- [~] **P1-15 — Advertised web features do not work end-to-end**
+  - [x] **P1-15a — YouTube:** player uses `srcdoc` with inline script and
     `youtube.com/iframe_api`, blocked by current CSP
     (`web/index.html:27-42`, `lib/features/notes/youtube_embed.dart:226-240`).
   - [ ] **P1-15b — OCR:** default Tesseract path creates workers with plain
     strings/Blob under Trusted Types; worker and core lack the same SRI
     protection as the loader.
-  - [ ] **P1-15c — Reminders:** plugin web does not support `zonedSchedule`;
+  - [x] **P1-15c — Reminders:** plugin web does not support `zonedSchedule`;
     error is swallowed while UI promises notification with app closed
     (`lib/services/reminders/local_notification_scheduler.dart:85-118`).
-  - [ ] **P1-15d — Web Clipper:** `connect-src` blocks common hosts and CORS
+  - [x] **P1-15d — Web Clipper:** `connect-src` blocks common hosts and CORS
     would block most sites even without CSP
     (`lib/services/web_clipper/web_clipper_service.dart:48-72`).
   - Note: `tool/check_web_trusted_types.mjs` misses these because it mostly
@@ -472,8 +472,8 @@ Last updated: 2026-12-19 (P1-12 and P1-14 completed; full Flutter suite passing 
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after P1-12/P1-14: formatter clean, analyzer clean,
-  371 tests passing.)
+  (Re-run on 2026-12-19 after P1-12/P1-14 and P1-15 partial: formatter clean,
+  analyzer clean, 373 tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
   on 2026-12-19: no direct dependency has a newer resolvable version; OSV and
@@ -507,3 +507,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | Stage 2 validation | `fvm dart format --set-exit-if-changed lib test integration_test`, `fvm flutter analyze --no-pub`, `fvm flutter test --no-pub` (361 passing). | All green | Stage 2 commit |
 | 2026-12-19 | P1-12 | Added `SafeImageEmbedBuilder` (only embedded `data:image` renders; remote/file placeholders with explicit bounded download action); removed default Quill image builder from notes/templates; added `ExternalImageService` with scheme/content-type/size/timeout limits; sanitized HTML import/export and Web Clipper against remote/file images, scripts/styles/forms/event handlers and unsafe link schemes. | `external_image_service_test`, `safe_image_embed_test`, `html_service_test` sanitization/export, `web_clipper_service_test` image blocking; full suite 371 passing | Stage 3 commit |
 | 2026-12-19 | P1-14 | Android release now fails without `android/key.properties` (no debug fallback); CI artifacts renamed smoke/debug/no-OAuth; added official release workflow requiring signing/notarization/OAuth secrets and validating `apksigner`, Developer ID `codesign`/hardened runtime/no `get-task-allow`, notarization/staple/`spctl` and Authenticode `signtool verify`; macOS Release config switched to Developer ID Application + hardened runtime + no base entitlement injection; README updated. | `android_release_config_test`, `macos_entitlements_test`, `release_pipeline_test`; actual signed CI run pending secrets | Stage 3 commit |
+| 2026-12-19 | P1-15 partial | Web YouTube now uses a direct `youtube-nocookie.com/embed` iframe via `HtmlElementView` (no srcdoc/iframe_api); scheduler/UI explicitly expose that web reminders cannot run with app closed and skip unsupported `zonedSchedule`; Web Clipper exposes `canClipExternalPages` and disables with clear CORS/CSP message on web. OCR CSP/Trusted Types/SRI remains pending. | `youtube_embed_test` source check, `reminders_test` capability, `web_clipper_service_test` capability; full suite 373 passing | Stage 3 partial commit |

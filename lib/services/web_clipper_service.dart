@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
@@ -45,7 +46,19 @@ class WebClipperService {
   final int maxBytes;
   final Duration timeout;
 
+  /// Browsers enforce CORS and the web build's CSP, so arbitrary external pages
+  /// cannot be clipped from the web app. Use the native app or a browser
+  /// extension instead.
+  bool get canClipExternalPages => !kIsWeb;
+
   Future<ClippedPage> clip(String rawUrl) async {
+    if (!canClipExternalPages) {
+      throw WebClipException(
+        AppStrings.tr(
+          'No navegador, o recorte de páginas externas não é suportado. Use o app nativo ou uma extensão de navegador.',
+        ),
+      );
+    }
     final url = rawUrl.trim();
     final uri = Uri.tryParse(url);
     if (uri == null ||
