@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/services/backup/google_auth.dart';
@@ -27,6 +28,13 @@ class _FakeFile {
   final List<String> parents;
   Uint8List bytes;
   final DateTime createdAt;
+}
+
+class _ResumableSession {
+  _ResumableSession({required this.metadata});
+
+  final Map<String, dynamic> metadata;
+  final BytesBuilder bytes = BytesBuilder(copy: false);
 }
 
 class _FakeAuth implements GoogleAuthService {
@@ -78,6 +86,9 @@ class _FakeDriveServer {
   int requests = 0;
   int transientFailures = 0;
   int transientStatus = 503;
+  final Map<String, _ResumableSession> _resumableSessions = {};
+  int _nextSessionId = 1;
+  int resumablePutCalls = 0;
 
   http.Client get client => MockClient(_handle);
 
@@ -94,6 +105,54 @@ class _FakeDriveServer {
     final url = request.url;
     final query = Uri.decodeComponent(url.queryParameters['q'] ?? '');
     final method = request.method;
+
+    if (method == 'POST' && url.path == '/resumable/upload/drive/v3/files') {
+      final metadata = _metadata(request);
+      final sessionId = 'session-${_nextSessionId++}';
+      _resumableSessions[sessionId] = _ResumableSession(metadata: metadata);
+      return http.Response(
+        '',
+        200,
+        headers: {
+          'location': '${request.url.origin}/resumable-upload/$sessionId',
+        },
+      );
+    }
+    if (method == 'PUT' && url.path.startsWith('/resumable-upload/')) {
+      resumablePutCalls++;
+      final sessionId = url.pathSegments.last;
+      final session = _resumableSessions[sessionId];
+      if (session == null) {
+        return _notFound();
+      }
+      final range = request.headers['content-range'] ?? '';
+      final match = RegExp(r'bytes (\d+)-(\d+)/(\*|\d+)').firstMatch(range);
+      if (match == null) {
+        return http.Response('invalid content-range', 400);
+      }
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2)!);
+      final totalText = match.group(3)!;
+      if (start != session.bytes.length) {
+        return http.Response('offset mismatch', 400);
+      }
+      session.bytes.add(request.bodyBytes);
+      if (totalText != '*') {
+        final total = int.parse(totalText);
+        if (end + 1 != total) {
+          return http.Response('invalid final range', 400);
+        }
+        final bytes = session.bytes.takeBytes();
+        _resumableSessions.remove(sessionId);
+        final file = _create(session.metadata, bytes);
+        return _json(_fileJson(file));
+      }
+      return http.Response(
+        '',
+        308,
+        headers: {'range': 'bytes=0-${session.bytes.length - 1}'},
+      );
+    }
 
     if (method == 'GET' && url.path == '/drive/v3/files') {
       final matched = _list(query);
@@ -587,6 +646,115 @@ void main() {
   );
 
   test(
+    'streams snapshot and delta uploads with resumable chunks and digest',
+    () async {
+      final server = _FakeDriveServer();
+      final service = GoogleDriveService(
+        _FakeAuth(server.client),
+        retryDelays: const [Duration.zero, Duration.zero],
+      );
+      final sealed = await _sealedBackup();
+      final expectedDigest = sha256.convert(sealed).toString();
+
+      final uploaded = await service.uploadSnapshotStream(
+        fileName: 'stream.fnec',
+        bytes: () => Stream.fromIterable([
+          for (var offset = 0; offset < sealed.length; offset += 17)
+            Uint8List.sublistView(
+              sealed,
+              offset,
+              offset + 17 < sealed.length ? offset + 17 : sealed.length,
+            ),
+        ]),
+      );
+      expect(uploaded.file.name, 'stream.fnec');
+      expect(uploaded.file.size, sealed.length);
+      expect(uploaded.sha256, expectedDigest);
+      expect(server.resumablePutCalls, 1);
+
+      final downloaded = BytesBuilder(copy: false);
+      await for (final chunk in service.downloadSnapshotStream(
+        uploaded.file.id,
+        expectedSize: sealed.length,
+      )) {
+        downloaded.add(chunk);
+      }
+      expect(downloaded.takeBytes(), sealed);
+
+      final delta = await service.uploadDeltaStream(
+        fileName: 'stream-delta.fnec',
+        bytes: () => Stream<List<int>>.value(sealed),
+      );
+      expect(delta.sha256, expectedDigest);
+      expect(await service.downloadDelta(delta.file.id), sealed);
+    },
+  );
+
+  test(
+    'retries streaming uploads and preserves the final stream digest',
+    () async {
+      final server = _FakeDriveServer();
+      final service = GoogleDriveService(
+        _FakeAuth(server.client),
+        retryDelays: const [Duration.zero, Duration.zero],
+      );
+      await service.listSnapshots();
+      server.transientFailures = 1;
+      final calls = <int>[];
+      final sealed = await _sealedBackup();
+      final uploaded = await service.uploadSnapshotStream(
+        fileName: 'retry.fnec',
+        bytes: () {
+          calls.add(1);
+          return Stream<List<int>>.value(sealed);
+        },
+      );
+      expect(calls, hasLength(2));
+      expect(uploaded.sha256, sha256.convert(sealed).toString());
+    },
+  );
+
+  test('streams multi-chunk resumable uploads larger than one chunk', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(
+      _FakeAuth(server.client),
+      retryDelays: const [Duration.zero, Duration.zero],
+    );
+    final sealed = await _sealedBackup(
+      attachmentBytes: _incompressibleBytes(300 * 1024),
+    );
+    final uploaded = await service.uploadSnapshotStream(
+      fileName: 'large.fnec',
+      bytes: () => Stream<List<int>>.value(sealed),
+    );
+    expect(uploaded.file.size, sealed.length);
+    expect(uploaded.sha256, sha256.convert(sealed).toString());
+    expect(server.resumablePutCalls, greaterThanOrEqualTo(2));
+    expect(
+      await service.downloadSnapshot(
+        uploaded.file.id,
+        expectedSize: sealed.length,
+      ),
+      sealed,
+    );
+  });
+
+  test('rejects plaintext streaming uploads before touching Drive', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(_FakeAuth(server.client));
+    await expectLater(
+      service.uploadSnapshotStream(
+        fileName: 'plain.fnec',
+        bytes: () => Stream<List<int>>.value(
+          Uint8List.fromList(utf8.encode('{"notes": []}')),
+        ),
+      ),
+      throwsA(isA<DriveException>()),
+    );
+    expect(server.files.where((file) => file.name == 'plain.fnec'), isEmpty);
+  });
+
+  test(
     'deleting all data does not create folders when they are absent',
     () async {
       final server = _FakeDriveServer();
@@ -600,7 +768,17 @@ void main() {
   );
 }
 
-Future<Uint8List> _sealedBackup() async {
+Uint8List _incompressibleBytes(int length) {
+  final bytes = Uint8List(length);
+  var state = 0x12345678;
+  for (var index = 0; index < length; index++) {
+    state = (state * 1664525 + 1013904223) & 0xFFFFFFFF;
+    bytes[index] = (state >> 16) & 0xFF;
+  }
+  return bytes;
+}
+
+Future<Uint8List> _sealedBackup({Uint8List? attachmentBytes}) async {
   final creation = await VaultCrypto(
     memoryKib: 1024,
     iterations: 1,
@@ -616,7 +794,19 @@ Future<Uint8List> _sealedBackup() async {
       notes: const [],
       tags: const [],
       noteTags: const [],
-      attachments: const [],
+      attachments: [
+        if (attachmentBytes != null)
+          {
+            'id': 'att-large',
+            'noteId': 1,
+            'name': 'large.bin',
+            'mimeType': 'application/octet-stream',
+            'size': attachmentBytes.length,
+            'sha256': 'hash',
+            'bytes': attachmentBytes,
+            'createdAt': '2026-12-19T00:00:00.000Z',
+          },
+      ],
       settings: const [],
       syncIds: const [],
       tombstones: const [],

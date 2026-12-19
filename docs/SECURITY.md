@@ -121,6 +121,16 @@ payload: base nonce (12)
   nonce is the base nonce with the frame index XORed into its final 4 bytes;
   each frame AAD extends the file AAD with its index and final-frame marker.
   Reordering, dropping, truncating, or appending frames fails authentication.
+- Downloads can parse only the authenticated header (`SnapshotFile.openStream`)
+  and decrypt the payload as a stream, so the complete sealed or compressed
+  file is not buffered before decryption. On the web, gzip uses the browser
+  Compression/Decompression Streams APIs with bounded backpressure and decoded
+  size enforcement instead of buffering compressed chunks.
+- Google Drive uploads use the resumable protocol with chunked streams,
+  validating the sealed header before upload and computing SHA-256 while
+  streaming; retries rebuild the sealed stream and use the final attempt's
+  digest. Sync and restore-test downloads consume the stream directly, verify
+  manifest hashes incrementally, and only decode the final JSON document.
 - The file AAD is
   `forevernote:snapshot:v1:<base64(sha256(header JSON))>` (or `delta` for
   deltas). Changing the header, payload, or tag invalidates authentication.

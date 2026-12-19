@@ -406,9 +406,12 @@ Last updated: 2026-12-19 (P1/P2/P3 and all structural items complete; F-1..F-9 c
     query attachments/media only for changed notes, and both stream bounded
     JSON chunks through lazy gzip and chunked AES-256-GCM frames (`.fnec` v2),
     with `SnapshotFile.sealStream`/`sealToSink` for backpressured output,
-    backward-compatible v1 decryption, streaming recovery points, and
-    incremental folder backup writes (`FileBackupService.saveStream`). No full
-    Base64 copies of attachments/media are kept in memory.
+    header-first streaming decryption (`openStream`), backward-compatible v1
+    decryption, streaming recovery points, incremental folder backup writes
+    (`FileBackupService.saveStream`), Google Drive resumable upload streams
+    with incremental SHA-256 and streamed downloads/decryption, and browser
+    Compression/Decompression Streams for web gzip. No full Base64 or sealed
+    file copies are kept in memory on the main backup/sync paths.
 - [x] **S-4 — History as checkpoints**
   - Avoid ~50 near-identical consecutive autosave copies; named checkpoints,
     diff before restore, media deduplication.
@@ -481,7 +484,7 @@ Last updated: 2026-12-19 (P1/P2/P3 and all structural items complete; F-1..F-9 c
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
   (Re-run on 2026-12-19 after S-3 follow-ups: formatter clean, analyzer clean,
-  web release build clean, 467 tests passing.)
+  web release build clean, 472 VM tests plus the browser gzip test passing.)
 - [~] macOS/iOS/Android/Windows integrations. (2026-12-19: local `flutter build macos --debug`, `flutter build ios --simulator --debug`, and `flutter build apk --debug` succeeded; Windows/device integration and emulator jobs are configured in CI and await runners/devices.)
 - [x] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run on 2026-12-19: no direct dependency has a newer resolvable version; OSV query of 242 locked packages returned 0 findings (`docs/OSV_AUDIT.md`); license report in `docs/LICENSE_AUDIT.md` flags proprietary `winrt_ocr_flutter` license for legal review.)
 - [~] Real OAuth, hosting headers, physical biometrics and physical notifications. (Hosting headers are implemented/documented and browser CSP/Trusted Types reproduced; real OAuth accounts and physical device biometric/notification checks remain manual external validations.)
@@ -543,3 +546,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | S-5 / validation audits | Added deterministic fuzz/property resilience tests, 2,000-note/200-page-PDF/4 MiB scale smoke benchmark + docs/TESTING.md, reproducible OSV and license audit scripts/reports, Android/iOS/macOS local builds, and final browser CSP/Trusted Types check. | `fuzz_resilience_test`, `benchmark/scale_benchmark_test.dart`, `tool/osv_audit.py` (242 packages, 0 findings), `tool/license_audit.py` (documented proprietary finding), `node tool/check_web_trusted_types.mjs build/web`, local macOS/iOS/Android builds; final full suite 454 passing | Final validation commit |
 | 2026-12-19 | S-3 | Snapshots/deltas now store raw blob bytes in memory, stream bounded Base64/JSON chunks into gzip and seal chunked AES-256-GCM frames (`.fnec` v2, v1 backward compatible), with `sealToSink`, streaming decompression/size enforcement, recovery point streaming, and restore/merge/media hydration for raw or Base64 rows. | `chunked_aead_test` multi-chunk/empty/limits/auth/tamper/reorder/truncate; `snapshot_streaming_test` JSON byte parity/large attachment sealToSink + streaming chunks/v2 tamper/capture raw blobs/recovery points; full suite 463 passing; `flutter build web --release`; scale benchmark 801ms | Stage 4 partial commit |
 | 2026-12-19 | S-3 follow-up | Made JSON chunk generation lazy/backpressured, added `SnapshotFile.sealStream` and `ChunkedAead.encryptToStream`, wired folder backups to `FileBackupService.saveStream` with incremental temp-file writes, and made `captureDelta` query attachments/media only for changed notes (no full-vault blob reads). | `snapshot_streaming_test` selective delta attachment/media tracking; `file_backup_service_test` chunked save + failed-stream temp cleanup; `backup_controller_test` `buildBackupStream` decrypt; full suite 467 passing; `flutter build web --release`; scale benchmark 823ms | S-3 follow-up commit |
+| 2026-12-19 | S-3 follow-up 2 | Added resumable chunked Google Drive upload streams with replayed stream factory and incremental SHA-256, streamed download API plus header-first `SnapshotFile.openStream`/payload decryption and streaming manifest hashing/verification, and replaced the web archive gzip fallback with browser Compression/Decompression Streams with bounded backpressure and size enforcement. | `google_drive_service_test` resumable stream/digest/retry/plaintext-rejection/multi-chunk tests; `snapshot_streaming_test` split-header openStream; `backup_controller_test` streaming sync fakes; `gzip_stream_web_test` in headless Brave/Chromium; full VM suite 472 passing; `flutter build web --release` | S-3 follow-up commit |

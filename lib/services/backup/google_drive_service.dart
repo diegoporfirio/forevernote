@@ -11,6 +11,7 @@ import '../../security/vault_models.dart';
 import 'google_auth.dart';
 import 'snapshot_file.dart';
 import '../sync/sync_manifest.dart';
+import 'stream_digest.dart';
 
 class DriveBackupFile {
   const DriveBackupFile({
@@ -24,6 +25,13 @@ class DriveBackupFile {
   final String name;
   final int size;
   final DateTime? createdAt;
+}
+
+class DriveUploadResult {
+  const DriveUploadResult({required this.file, required this.sha256});
+
+  final DriveBackupFile file;
+  final String sha256;
 }
 
 class DriveException implements Exception {
@@ -95,6 +103,10 @@ class GoogleDriveService {
           throw _driveError(_describe(error));
         }
       } on GoogleAuthException {
+        rethrow;
+      } on DriveException {
+        rethrow;
+      } on FormatException {
         rethrow;
       } on Exception catch (error) {
         throw _driveError('Falha ao falar com o Google Drive: {error}', {
@@ -281,66 +293,225 @@ class GoogleDriveService {
     required String fileName,
     required Uint8List bytes,
   }) async {
-    _assertSealed(bytes);
-    return _withClient((api) async {
-      await _ensureFolders(api);
-      final media = drive.Media(
-        Stream<List<int>>.value(bytes),
-        bytes.length,
-        contentType: 'application/octet-stream',
-      );
-      final created = await api.files.create(
-        drive.File(name: fileName, parents: [_snapshotsFolderId!]),
-        uploadMedia: media,
-        $fields: 'id,name,size,createdTime',
-      );
-      final uploadedSize = int.tryParse(created.size ?? '') ?? bytes.length;
-      if (uploadedSize != bytes.length) {
-        throw _driveError(
-          'O Google Drive recebeu {size} bytes, mas o backup tem {expected}. O arquivo foi mantido para diagnóstico.',
-          {'size': uploadedSize, 'expected': bytes.length},
-        );
-      }
-      return DriveBackupFile(
-        id: created.id ?? '',
-        name: created.name ?? fileName,
-        size: uploadedSize,
-        createdAt: created.createdTime,
-      );
-    });
+    final result = await uploadSnapshotStream(
+      fileName: fileName,
+      bytes: () => Stream<List<int>>.value(bytes),
+    );
+    return result.file;
   }
 
   Future<DriveBackupFile> uploadDelta({
     required String fileName,
     required Uint8List bytes,
   }) async {
-    _assertSealed(bytes);
+    final result = await uploadDeltaStream(
+      fileName: fileName,
+      bytes: () => Stream<List<int>>.value(bytes),
+    );
+    return result.file;
+  }
+
+  Future<DriveUploadResult> uploadSnapshotStream({
+    required String fileName,
+    required Stream<List<int>> Function() bytes,
+  }) {
+    return _uploadSealedStream(
+      fileName: fileName,
+      bytes: bytes,
+      snapshot: true,
+    );
+  }
+
+  Future<DriveUploadResult> uploadDeltaStream({
+    required String fileName,
+    required Stream<List<int>> Function() bytes,
+  }) {
+    return _uploadSealedStream(
+      fileName: fileName,
+      bytes: bytes,
+      snapshot: false,
+    );
+  }
+
+  Future<DriveUploadResult> _uploadSealedStream({
+    required String fileName,
+    required Stream<List<int>> Function() bytes,
+    required bool snapshot,
+  }) {
     return _withClient((api) async {
-      await _ensureFolders(api);
-      final media = drive.Media(
-        Stream<List<int>>.value(bytes),
-        bytes.length,
-        contentType: 'application/octet-stream',
+      final prepared = await _prepareSealedUploadStream(bytes());
+      try {
+        await _ensureFolders(api);
+        final parentId = snapshot ? _snapshotsFolderId! : _deltasFolderId!;
+        final digest = StreamDigest();
+        var total = 0;
+        final transformed = prepared.stream.transform(
+          StreamTransformer<List<int>, List<int>>.fromHandlers(
+            handleData: (chunk, sink) {
+              total += chunk.length;
+              if (total > SnapshotFile.maxBackupBytes) {
+                sink.addError(
+                  _driveError(
+                    'O backup excede o limite de tamanho permitido ({size} bytes).',
+                    {'size': SnapshotFile.maxBackupBytes},
+                  ),
+                );
+                return;
+              }
+              digest.add(chunk);
+              sink.add(chunk);
+            },
+            handleError: (error, stackTrace, sink) {
+              sink.addError(error, stackTrace);
+            },
+            handleDone: (sink) {
+              digest.close();
+              sink.close();
+            },
+          ),
+        );
+        final media = drive.Media(
+          transformed,
+          null,
+          contentType: 'application/octet-stream',
+        );
+        final created = await api.files.create(
+          drive.File(name: fileName, parents: [parentId]),
+          uploadMedia: media,
+          uploadOptions: drive.ResumableUploadOptions(
+            chunkSize: SnapshotFile.streamChunkSize,
+            numberOfAttempts: retryDelays.isEmpty ? 1 : retryDelays.length + 1,
+            backoffFunction: (failedAttempts) {
+              final index = failedAttempts - 1;
+              if (index < 0 || index >= retryDelays.length) {
+                return null;
+              }
+              return retryDelays[index];
+            },
+          ),
+          $fields: 'id,name,size,createdTime',
+        );
+        final uploadedSize = int.tryParse(created.size ?? '') ?? total;
+        if (uploadedSize != total) {
+          throw _driveError(
+            snapshot
+                ? 'O Google Drive recebeu {size} bytes, mas o backup tem {expected}. O arquivo foi mantido para diagnóstico.'
+                : 'O Google Drive recebeu {size} bytes, mas o delta tem {expected}. O arquivo foi mantido para diagnóstico.',
+            {'size': uploadedSize, 'expected': total},
+          );
+        }
+        return DriveUploadResult(
+          file: DriveBackupFile(
+            id: created.id ?? '',
+            name: created.name ?? fileName,
+            size: uploadedSize,
+            createdAt: created.createdTime,
+          ),
+          sha256: digest.sha256Hex,
+        );
+      } catch (_) {
+        await prepared.cancel();
+        rethrow;
+      }
+    });
+  }
+
+  Future<_PreparedUploadStream> _prepareSealedUploadStream(
+    Stream<List<int>> input,
+  ) async {
+    final iterator = StreamIterator<List<int>>(input);
+    final prefix = BytesBuilder(copy: false);
+    var total = 0;
+    int? requiredBytes;
+    var canceled = false;
+    Future<void> cancel() async {
+      if (canceled) {
+        return;
+      }
+      canceled = true;
+      await iterator.cancel();
+    }
+
+    try {
+      while (requiredBytes == null || total < requiredBytes) {
+        if (!await iterator.moveNext()) {
+          break;
+        }
+        final chunk = iterator.current;
+        if (chunk.isEmpty) {
+          continue;
+        }
+        prefix.add(chunk);
+        total += chunk.length;
+        if (requiredBytes == null && total >= 9) {
+          final bytes = prefix.toBytes();
+          _validateSealedPrefix(bytes);
+          final headerLength = ByteData.sublistView(
+            bytes,
+            5,
+            9,
+          ).getUint32(0, Endian.big);
+          if (headerLength <= 0 || headerLength > 64 * 1024) {
+            throw _sealedUploadBlocked('Cabeçalho de backup inválido.');
+          }
+          requiredBytes = 9 + headerLength + 1;
+        }
+      }
+      final headerPrefix = prefix.takeBytes();
+      try {
+        SnapshotFile.parse(headerPrefix);
+      } on FormatException catch (error) {
+        throw _sealedUploadBlocked(error.message);
+      }
+      return _PreparedUploadStream(
+        stream: (() async* {
+          try {
+            if (headerPrefix.isNotEmpty) {
+              yield headerPrefix;
+            }
+            while (await iterator.moveNext()) {
+              final chunk = iterator.current;
+              if (chunk.isNotEmpty) {
+                yield chunk;
+              }
+            }
+          } finally {
+            await cancel();
+          }
+        })(),
+        cancel: cancel,
       );
-      final created = await api.files.create(
-        drive.File(name: fileName, parents: [_deltasFolderId!]),
-        uploadMedia: media,
-        $fields: 'id,name,size,createdTime',
-      );
-      final uploadedSize = int.tryParse(created.size ?? '') ?? bytes.length;
-      if (uploadedSize != bytes.length) {
-        throw _driveError(
-          'O Google Drive recebeu {size} bytes, mas o delta tem {expected}. O arquivo foi mantido para diagnóstico.',
-          {'size': uploadedSize, 'expected': bytes.length},
+    } catch (_) {
+      await cancel();
+      rethrow;
+    }
+  }
+
+  void _validateSealedPrefix(Uint8List bytes) {
+    for (var index = 0; index < SnapshotFile.magic.length; index++) {
+      if (bytes[index] != SnapshotFile.magic[index]) {
+        throw _sealedUploadBlocked(
+          AppStrings.tr('Este arquivo não é um backup do ForeverNote.'),
         );
       }
-      return DriveBackupFile(
-        id: created.id ?? '',
-        name: created.name ?? fileName,
-        size: uploadedSize,
-        createdAt: created.createdTime,
+    }
+    final version = bytes[4];
+    if (version != SnapshotFile.legacyVersion &&
+        version != SnapshotFile.currentVersion) {
+      throw _sealedUploadBlocked(
+        AppStrings.tr(
+          'Versão de backup não suportada ({version}).',
+          args: {'version': version},
+        ),
       );
-    });
+    }
+  }
+
+  DriveException _sealedUploadBlocked(String error) {
+    return _driveError(
+      'O upload foi bloqueado porque o conteúdo não é um backup criptografado válido: {error}',
+      {'error': error},
+    );
   }
 
   Future<void> uploadSyncManifest(Uint8List bytes) async {
@@ -507,6 +678,10 @@ class GoogleDriveService {
     return downloadSnapshot(fileId, expectedSize: expectedSize);
   }
 
+  Stream<List<int>> downloadDeltaStream(String fileId, {int? expectedSize}) {
+    return downloadSnapshotStream(fileId, expectedSize: expectedSize);
+  }
+
   Future<void> deleteDelta(String fileId) {
     return deleteSnapshot(fileId);
   }
@@ -533,6 +708,78 @@ class GoogleDriveService {
     });
   }
 
+  /// Streams a backup or delta from Drive with download-size validation as
+  /// chunks arrive.
+  Stream<List<int>> downloadSnapshotStream(
+    String fileId, {
+    int? expectedSize,
+  }) async* {
+    if (expectedSize != null &&
+        expectedSize > SnapshotFile.defaultMaxDecodedBytes) {
+      throw _driveError(
+        'O backup excede o limite de tamanho permitido ({size} bytes).',
+        {'size': SnapshotFile.defaultMaxDecodedBytes},
+      );
+    }
+    for (var attempt = 0; ; attempt++) {
+      final client = await _auth.client();
+      final api = drive.DriveApi(client);
+      var retryDelay = Duration.zero;
+      var yielded = false;
+      try {
+        final media = await api.files.get(
+          fileId,
+          downloadOptions: drive.DownloadOptions.fullMedia,
+        ) as drive.Media;
+        var total = 0;
+        final iterator = StreamIterator<List<int>>(media.stream);
+        try {
+          while (await iterator.moveNext()) {
+            final chunk = iterator.current;
+            total += chunk.length;
+            if (total > SnapshotFile.defaultMaxDecodedBytes ||
+                (expectedSize != null && total > expectedSize)) {
+              throw _driveError(
+                'O backup excede o limite de tamanho permitido ({size} bytes).',
+                {'size': SnapshotFile.defaultMaxDecodedBytes},
+              );
+            }
+            yielded = true;
+            yield chunk;
+          }
+        } finally {
+          await iterator.cancel();
+        }
+        if (expectedSize != null && total != expectedSize) {
+          throw _driveError(
+            'O download ficou incompleto ({received} de {expected} bytes). Nada foi aplicado.',
+            {'received': total, 'expected': expectedSize},
+          );
+        }
+        return;
+      } on drive.DetailedApiRequestError catch (error) {
+        if (!yielded &&
+            _isRetryableStatus(error.status) &&
+            attempt < retryDelays.length) {
+          retryDelay = retryDelays[attempt];
+        } else {
+          throw _driveError(_describe(error));
+        }
+      } on GoogleAuthException {
+        rethrow;
+      } on DriveException {
+        rethrow;
+      } on Exception catch (error) {
+        throw _driveError('Falha ao falar com o Google Drive: {error}', {
+          'error': error,
+        });
+      } finally {
+        client.close();
+      }
+      await Future<void>.delayed(retryDelay);
+    }
+  }
+
   Future<Uint8List> downloadSnapshot(String fileId, {int? expectedSize}) async {
     if (expectedSize != null &&
         expectedSize > SnapshotFile.defaultMaxDecodedBytes) {
@@ -541,54 +788,20 @@ class GoogleDriveService {
         {'size': SnapshotFile.defaultMaxDecodedBytes},
       );
     }
-    return _withClient((api) async {
-      final media = await api.files.get(
-        fileId,
-        downloadOptions: drive.DownloadOptions.fullMedia,
-      ) as drive.Media;
-      final builder = BytesBuilder(copy: false);
-      var total = 0;
-      await for (final chunk in media.stream) {
-        total += chunk.length;
-        if (total > SnapshotFile.defaultMaxDecodedBytes ||
-            (expectedSize != null && total > expectedSize)) {
-          throw _driveError(
-            'O backup excede o limite de tamanho permitido ({size} bytes).',
-            {'size': SnapshotFile.defaultMaxDecodedBytes},
-          );
-        }
-        builder.add(chunk);
-      }
-      final bytes = builder.toBytes();
-      if (expectedSize != null && bytes.length != expectedSize) {
-        throw _driveError(
-          'O download ficou incompleto ({received} de {expected} bytes). Nada foi aplicado.',
-          {'received': bytes.length, 'expected': expectedSize},
-        );
-      }
-      return bytes;
-    });
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in downloadSnapshotStream(
+      fileId,
+      expectedSize: expectedSize,
+    )) {
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
   }
 
   Future<void> deleteSnapshot(String fileId) async {
     await _withClient((api) async {
       await api.files.delete(fileId);
     });
-  }
-
-  /// Rejects any upload that is not an already sealed `.fnec` file.
-  ///
-  /// This guarantees that no plaintext JSON reaches Google Drive by
-  /// mistake, even in a future call.
-  void _assertSealed(Uint8List bytes) {
-    try {
-      SnapshotFile.parse(bytes);
-    } on FormatException catch (error) {
-      throw _driveError(
-        'O upload foi bloqueado porque o conteúdo não é um backup criptografado válido: {error}',
-        {'error': error.message},
-      );
-    }
   }
 
   /// Permanently deletes the ForeverNote folder and everything inside it.
@@ -628,4 +841,11 @@ class GoogleDriveService {
 
   /// Used only for diagnostics on the backup screen.
   Future<http.Client> rawClient() => _auth.client();
+}
+
+class _PreparedUploadStream {
+  const _PreparedUploadStream({required this.stream, required this.cancel});
+
+  final Stream<List<int>> stream;
+  final Future<void> Function() cancel;
 }

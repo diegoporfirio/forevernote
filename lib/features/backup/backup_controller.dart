@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_providers.dart';
@@ -18,6 +17,7 @@ import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/recovery_point_service.dart';
 import '../../services/backup/snapshot_document.dart';
 import '../../services/backup/snapshot_file.dart';
+import '../../services/backup/stream_digest.dart';
 import '../../services/maintenance/vault_operation_coordinator.dart';
 import '../../services/sync/note_sync_baselines.dart';
 import '../../services/sync/snapshot_merge_service.dart';
@@ -348,15 +348,19 @@ class BackupController extends Notifier<BackupState> {
       }
       token.throwIfCancelled();
       final document = await SnapshotDocument.capture(_db);
-      final bytes = await _sealSnapshot(document, session);
       token.throwIfCancelled();
       await _drive.uploadVaultMetadata(session.metadata);
       token.throwIfCancelled();
-      final file = await _drive.uploadSnapshot(
+      final uploaded = await _drive.uploadSnapshotStream(
         fileName: SnapshotFile.fileNameFor(now),
-        bytes: bytes,
+        bytes: () => SnapshotFile.sealStream(
+          document: document,
+          metadata: session.metadata,
+          masterKey: session.masterKey,
+        ),
       );
       token.throwIfCancelled();
+      final file = uploaded.file;
       final knownArtifacts = <String, SyncManifestArtifact>{
         _artifactKey(
           SnapshotDocumentKind.snapshot,
@@ -365,7 +369,7 @@ class BackupController extends Notifier<BackupState> {
           id: file.id,
           name: file.name,
           kind: SnapshotDocumentKind.snapshot,
-          sha256: sha256.convert(bytes).toString(),
+          sha256: uploaded.sha256,
           sequence: 0,
         ),
       };
@@ -649,7 +653,16 @@ class BackupController extends Notifier<BackupState> {
   static String _artifactKey(SnapshotDocumentKind kind, String id) =>
       '${kind.name}:$id';
 
-  Future<(Uint8List, String)> _downloadVerifiedArtifact({
+  Stream<List<int>> _downloadArtifactStream(
+    DriveBackupFile file,
+    SnapshotDocumentKind kind,
+  ) {
+    return kind == SnapshotDocumentKind.snapshot
+        ? _drive.downloadSnapshotStream(file.id, expectedSize: file.size)
+        : _drive.downloadDeltaStream(file.id, expectedSize: file.size);
+  }
+
+  Future<_RemoteArtifactDownload> _openRemoteArtifact({
     required DriveBackupFile file,
     required SnapshotDocumentKind kind,
     required SyncManifest? manifest,
@@ -663,17 +676,34 @@ class BackupController extends Notifier<BackupState> {
         'Um arquivo remoto não está listado no manifesto de sincronização. Nada foi aplicado.',
       );
     }
-    final bytes = kind == SnapshotDocumentKind.snapshot
-        ? await _drive.downloadSnapshot(file.id, expectedSize: file.size)
-        : await _drive.downloadDelta(file.id, expectedSize: file.size);
-    token.throwIfCancelled();
-    final digest = sha256.convert(bytes).toString();
-    if (verifiesManifest && entry != null && entry.sha256 != digest) {
-      throw const SyncIntegrityException(
-        'O conteúdo de um arquivo remoto não corresponde ao manifesto de sincronização. Nada foi aplicado.',
-      );
+    final digest = StreamDigest();
+    final input = _downloadArtifactStream(
+      file,
+      kind,
+    ).transform(digest.transformer());
+    final opened = await SnapshotFile.openStream(input);
+    return _RemoteArtifactDownload(
+      opened: opened,
+      digest: digest,
+      verifiesManifest: verifiesManifest,
+      entry: entry,
+    );
+  }
+
+  Future<String> _hashRemoteArtifact(
+    DriveBackupFile file,
+    SnapshotDocumentKind kind,
+    VaultOperationToken token,
+  ) async {
+    final digest = StreamDigest();
+    final input = _downloadArtifactStream(
+      file,
+      kind,
+    ).transform(digest.transformer());
+    await for (final _ in input) {
+      token.throwIfCancelled();
     }
-    return (bytes, digest);
+    return digest.sha256Hex;
   }
 
   Future<_PreparedSnapshot> _prepareRemoteSnapshot({
@@ -683,27 +713,30 @@ class BackupController extends Notifier<BackupState> {
     required SyncManifest? manifest,
     required VaultOperationToken token,
   }) async {
-    final (remoteBytes, digest) = await _downloadVerifiedArtifact(
+    final artifact = await _openRemoteArtifact(
       file: snapshot,
       kind: SnapshotDocumentKind.snapshot,
       manifest: manifest,
       token: token,
     );
-    final remoteFile = SnapshotFile.parse(remoteBytes);
+    final remoteFile = artifact.opened.file;
     if (remoteFile.metadata.vaultId != session.metadata.vaultId) {
+      await artifact.opened.cancel();
       throw const DriveException(
         'O backup mais recente no Drive pertence a outro cofre.',
       );
     }
     if (remoteFile.kind != SnapshotDocumentKind.snapshot) {
+      await artifact.opened.cancel();
       throw const FormatException(
         'Um delta de sincronização não pode ser restaurado como backup completo.',
       );
     }
-    final remoteDocument = await remoteFile.decrypt(
+    final remoteDocument = await artifact.opened.decrypt(
       session.masterKey,
       expectedKind: SnapshotDocumentKind.snapshot,
     );
+    final digest = artifact.verifyDigest();
     token.throwIfCancelled();
     if (remoteDocument.deviceId == localDeviceId) {
       // A snapshot uploaded by this device is never newer than the local
@@ -719,21 +752,22 @@ class BackupController extends Notifier<BackupState> {
     required SyncManifest? manifest,
     required VaultOperationToken token,
   }) async {
-    final (bytes, digest) = await _downloadVerifiedArtifact(
+    final artifact = await _openRemoteArtifact(
       file: delta,
       kind: SnapshotDocumentKind.delta,
       manifest: manifest,
       token: token,
     );
-    final file = SnapshotFile.parse(bytes);
+    final file = artifact.opened.file;
     if (file.metadata.vaultId != session.metadata.vaultId) {
+      await artifact.opened.cancel();
       throw const DriveException(
         'Um delta de sincronização pertence a outro cofre.',
       );
     }
     final SnapshotDocument document;
     if (file.kind == SnapshotDocumentKind.delta) {
-      document = await file.decrypt(
+      document = await artifact.opened.decrypt(
         session.masterKey,
         expectedKind: SnapshotDocumentKind.delta,
       );
@@ -747,7 +781,7 @@ class BackupController extends Notifier<BackupState> {
       // Legacy files written before documentKind existed all carried the
       // snapshot header. Accept them only when the payload itself predates
       // documentKind; a new full snapshot is rejected in the incremental path.
-      document = await file.decrypt(
+      document = await artifact.opened.decrypt(
         session.masterKey,
         expectedKind: SnapshotDocumentKind.snapshot,
       );
@@ -758,6 +792,7 @@ class BackupController extends Notifier<BackupState> {
         );
       }
     }
+    final digest = artifact.verifyDigest();
     token.throwIfCancelled();
     return _PreparedDelta(file: delta, document: document, sha256: digest);
   }
@@ -810,13 +845,16 @@ class BackupController extends Notifier<BackupState> {
       return (null, null);
     }
     token.throwIfCancelled();
-    final bytes = await _sealSnapshot(deltaDocument, session);
-    token.throwIfCancelled();
-    final uploadedDelta = await _drive.uploadDelta(
+    final uploaded = await _drive.uploadDeltaStream(
       fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
-      bytes: bytes,
+      bytes: () => SnapshotFile.sealStream(
+        document: deltaDocument,
+        metadata: session.metadata,
+        masterKey: session.masterKey,
+      ),
     );
     token.throwIfCancelled();
+    final uploadedDelta = uploaded.file;
     knownArtifacts[_artifactKey(
       SnapshotDocumentKind.delta,
       uploadedDelta.id,
@@ -824,7 +862,7 @@ class BackupController extends Notifier<BackupState> {
       id: uploadedDelta.id,
       name: uploadedDelta.name,
       kind: SnapshotDocumentKind.delta,
-      sha256: sha256.convert(bytes).toString(),
+      sha256: uploaded.sha256,
       sequence: 0,
     );
     await baseline.rememberDocument(deltaDocument);
@@ -886,15 +924,19 @@ class BackupController extends Notifier<BackupState> {
     }
     token.throwIfCancelled();
     final full = await SnapshotDocument.capture(_db);
-    final bytes = await _sealSnapshot(full, session);
     token.throwIfCancelled();
     await _drive.uploadVaultMetadata(session.metadata);
     token.throwIfCancelled();
-    final uploadedBackup = await _drive.uploadSnapshot(
+    final uploaded = await _drive.uploadSnapshotStream(
       fileName: SnapshotFile.fileNameFor(now),
-      bytes: bytes,
+      bytes: () => SnapshotFile.sealStream(
+        document: full,
+        metadata: session.metadata,
+        masterKey: session.masterKey,
+      ),
     );
     token.throwIfCancelled();
+    final uploadedBackup = uploaded.file;
     knownArtifacts[_artifactKey(
       SnapshotDocumentKind.snapshot,
       uploadedBackup.id,
@@ -902,7 +944,7 @@ class BackupController extends Notifier<BackupState> {
       id: uploadedBackup.id,
       name: uploadedBackup.name,
       kind: SnapshotDocumentKind.snapshot,
-      sha256: sha256.convert(bytes).toString(),
+      sha256: uploaded.sha256,
       sequence: 0,
     );
     await NoteSyncBaselines(_db).rememberDocument(full);
@@ -1030,8 +1072,12 @@ class BackupController extends Notifier<BackupState> {
     });
   }
 
-  Future<Uint8List> downloadBackup(String fileId) {
-    return _drive.downloadSnapshot(fileId);
+  Future<Uint8List> downloadBackup(String fileId) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in _drive.downloadSnapshotStream(fileId)) {
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
   }
 
   Future<RestoreOutcome> restoreBytes({
@@ -1309,13 +1355,16 @@ class BackupController extends Notifier<BackupState> {
             );
           }
           final latest = backups.first;
-          final bytes = await _drive.downloadSnapshot(
-            latest.id,
-            expectedSize: latest.size,
+          final artifact = await _openRemoteArtifact(
+            file: latest,
+            kind: SnapshotDocumentKind.snapshot,
+            manifest: null,
+            token: token,
           );
           token.throwIfCancelled();
-          final file = SnapshotFile.parse(bytes);
+          final file = artifact.opened.file;
           if (file.metadata.vaultId != session.metadata.vaultId) {
+            await artifact.opened.cancel();
             return BackupRestoreTestResult(
               success: false,
               message: AppStrings.tr(
@@ -1324,6 +1373,7 @@ class BackupController extends Notifier<BackupState> {
             );
           }
           if (file.kind != SnapshotDocumentKind.snapshot) {
+            await artifact.opened.cancel();
             return BackupRestoreTestResult(
               success: false,
               message: AppStrings.tr(
@@ -1331,10 +1381,11 @@ class BackupController extends Notifier<BackupState> {
               ),
             );
           }
-          final document = await file.decrypt(
+          final document = await artifact.opened.decrypt(
             session.masterKey,
             expectedKind: SnapshotDocumentKind.snapshot,
           );
+          artifact.verifyDigest();
           token.throwIfCancelled();
           await validateRestoreDocument(document);
           stopwatch.stop();
@@ -1434,15 +1485,13 @@ class BackupController extends Notifier<BackupState> {
         // unexpected; never bless it into a new manifest.
         return;
       }
-      final bytes = kind == SnapshotDocumentKind.snapshot
-          ? await _drive.downloadSnapshot(file.id, expectedSize: file.size)
-          : await _drive.downloadDelta(file.id, expectedSize: file.size);
+      final digest = await _hashRemoteArtifact(file, kind, token);
       token.throwIfCancelled();
       final artifact = SyncManifestArtifact(
         id: file.id,
         name: file.name,
         kind: kind,
-        sha256: sha256.convert(bytes).toString(),
+        sha256: digest,
         sequence: sequence,
       );
       knownArtifacts[_artifactKey(kind, file.id)] = artifact;
@@ -1530,21 +1579,27 @@ class BackupController extends Notifier<BackupState> {
           return;
         }
         token.throwIfCancelled();
-        final bytes = kind == SnapshotDocumentKind.snapshot
-            ? await _drive.downloadSnapshot(file.id, expectedSize: file.size)
-            : await _drive.downloadDelta(file.id, expectedSize: file.size);
+        final artifact = await _openRemoteArtifact(
+          file: file,
+          kind: kind,
+          manifest: null,
+          token: token,
+        );
         token.throwIfCancelled();
-        final parsed = SnapshotFile.parse(bytes);
+        final parsed = artifact.opened.file;
         if (parsed.metadata.vaultId != vaultId) {
+          await artifact.opened.cancel();
           foreignVault = true;
           return;
         }
+        await artifact.opened.drain();
+        final digest = artifact.verifyDigest();
         artifacts.add(
           SyncManifestArtifact(
             id: file.id,
             name: file.name,
             kind: kind,
-            sha256: sha256.convert(bytes).toString(),
+            sha256: digest,
             sequence: sequence,
           ),
         );
@@ -1655,6 +1710,30 @@ class BackupController extends Notifier<BackupState> {
 
 final backupControllerProvider =
     NotifierProvider<BackupController, BackupState>(BackupController.new);
+
+class _RemoteArtifactDownload {
+  const _RemoteArtifactDownload({
+    required this.opened,
+    required this.digest,
+    required this.verifiesManifest,
+    required this.entry,
+  });
+
+  final SnapshotFileStream opened;
+  final StreamDigest digest;
+  final bool verifiesManifest;
+  final SyncManifestArtifact? entry;
+
+  String verifyDigest() {
+    final actual = digest.sha256Hex;
+    if (verifiesManifest && entry != null && entry!.sha256 != actual) {
+      throw const SyncIntegrityException(
+        'O conteúdo de um arquivo remoto não corresponde ao manifesto de sincronização. Nada foi aplicado.',
+      );
+    }
+    return actual;
+  }
+}
 
 class _PreparedSnapshot {
   const _PreparedSnapshot({required this.document, required this.sha256});

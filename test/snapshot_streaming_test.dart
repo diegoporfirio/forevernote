@@ -282,6 +282,58 @@ void main() {
   });
 
   test(
+    'openStream parses headers split across chunks and decrypts payloads',
+    () async {
+      final creation = await crypto.createVault(password: 'senha-stream-open');
+      final rawBytes = _incompressibleBytes(300 * 1024);
+      final document = _document(attachmentBytes: rawBytes);
+      final bytes = await SnapshotFile.seal(
+        document: document,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+
+      Stream<List<int>> split(int chunkSize) async* {
+        for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+          final end = offset + chunkSize < bytes.length
+              ? offset + chunkSize
+              : bytes.length;
+          yield Uint8List.sublistView(bytes, offset, end);
+        }
+      }
+
+      final opened = await SnapshotFile.openStream(split(7));
+      expect(opened.file.metadata.vaultId, creation.metadata.vaultId);
+      expect(opened.file.kind, SnapshotDocumentKind.snapshot);
+      expect(opened.file.formatVersion, SnapshotFile.currentVersion);
+      final restored = await opened.decrypt(
+        creation.masterKey,
+        expectedKind: SnapshotDocumentKind.snapshot,
+      );
+      expect(snapshotBlobBytes(restored.attachments.single['bytes']), rawBytes);
+
+      await expectLater(
+        SnapshotFile.openStream(
+          Stream<List<int>>.value(Uint8List.fromList([1, 2, 3])),
+        ),
+        throwsFormatException,
+      );
+      final truncated = await SnapshotFile.openStream(
+        Stream<List<int>>.value(
+          Uint8List.fromList(bytes.sublist(0, bytes.length - 20)),
+        ),
+      );
+      await expectLater(
+        truncated.decrypt(
+          creation.masterKey,
+          expectedKind: SnapshotDocumentKind.snapshot,
+        ),
+        throwsA(anything),
+      );
+    },
+  );
+
+  test(
     'recovery points stream large payloads and restore attachments',
     () async {
       final database = AppDatabase(NativeDatabase.memory());

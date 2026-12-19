@@ -16,6 +16,7 @@ import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
+import 'package:forevernote/services/backup/stream_digest.dart';
 import 'package:forevernote/services/maintenance/delete_all_data_service.dart';
 import 'package:forevernote/services/maintenance/vault_operation_coordinator.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
@@ -142,6 +143,33 @@ class _RaceDrive extends GoogleDriveService {
   }
 
   @override
+  Future<DriveUploadResult> uploadSnapshotStream({
+    required String fileName,
+    required Stream<List<int>> Function() bytes,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    final digest = StreamDigest();
+    await for (final chunk in bytes()) {
+      builder.add(chunk);
+      digest.add(chunk);
+    }
+    digest.close();
+    final data = builder.takeBytes();
+    uploadSnapshotCalls++;
+    snapshots[fileName] = data;
+    snapshotDates[fileName] = DateTime.now();
+    return DriveUploadResult(
+      file: DriveBackupFile(
+        id: fileName,
+        name: fileName,
+        size: data.length,
+        createdAt: snapshotDates[fileName],
+      ),
+      sha256: digest.sha256Hex,
+    );
+  }
+
+  @override
   Future<List<DriveBackupFile>> listSnapshots() async {
     listSnapshotsCalls++;
     return snapshots.entries
@@ -168,6 +196,24 @@ class _RaceDrive extends GoogleDriveService {
   }
 
   @override
+  Stream<List<int>> downloadSnapshotStream(
+    String fileId, {
+    int? expectedSize,
+  }) async* {
+    if (fileId == 'remote.fnec') {
+      if (!downloadStarted.isCompleted) {
+        downloadStarted.complete();
+      }
+      await releaseDownload.future;
+    }
+    final bytes = snapshots[fileId]!;
+    for (var offset = 0; offset < bytes.length; offset += 43) {
+      final end = offset + 43 < bytes.length ? offset + 43 : bytes.length;
+      yield Uint8List.sublistView(bytes, offset, end);
+    }
+  }
+
+  @override
   Future<DriveBackupFile> uploadDelta({
     required String fileName,
     required Uint8List bytes,
@@ -180,6 +226,33 @@ class _RaceDrive extends GoogleDriveService {
       name: fileName,
       size: bytes.length,
       createdAt: deltaDates[fileName],
+    );
+  }
+
+  @override
+  Future<DriveUploadResult> uploadDeltaStream({
+    required String fileName,
+    required Stream<List<int>> Function() bytes,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    final digest = StreamDigest();
+    await for (final chunk in bytes()) {
+      builder.add(chunk);
+      digest.add(chunk);
+    }
+    digest.close();
+    final data = builder.takeBytes();
+    uploadDeltaCalls++;
+    deltas[fileName] = data;
+    deltaDates[fileName] = DateTime.now();
+    return DriveUploadResult(
+      file: DriveBackupFile(
+        id: fileName,
+        name: fileName,
+        size: data.length,
+        createdAt: deltaDates[fileName],
+      ),
+      sha256: digest.sha256Hex,
     );
   }
 

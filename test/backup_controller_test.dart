@@ -17,6 +17,7 @@ import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
+import 'package:forevernote/services/backup/stream_digest.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
 import 'package:forevernote/services/service_providers.dart';
@@ -154,6 +155,32 @@ class _FakeDrive extends GoogleDriveService {
   }
 
   @override
+  Future<DriveUploadResult> uploadSnapshotStream({
+    required String fileName,
+    required Stream<List<int>> Function() bytes,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    final digest = StreamDigest();
+    await for (final chunk in bytes()) {
+      builder.add(chunk);
+      digest.add(chunk);
+    }
+    digest.close();
+    final data = builder.takeBytes();
+    snapshots[fileName] = data;
+    snapshotDates[fileName] = DateTime.now();
+    return DriveUploadResult(
+      file: DriveBackupFile(
+        id: fileName,
+        name: fileName,
+        size: data.length,
+        createdAt: snapshotDates[fileName],
+      ),
+      sha256: digest.sha256Hex,
+    );
+  }
+
+  @override
   Future<List<DriveBackupFile>> listSnapshots() async {
     listSnapshotsCalls++;
     final error = listSnapshotsError;
@@ -186,6 +213,21 @@ class _FakeDrive extends GoogleDriveService {
   }
 
   @override
+  Stream<List<int>> downloadSnapshotStream(
+    String fileId, {
+    int? expectedSize,
+  }) async* {
+    final bytes = snapshots[fileId];
+    if (bytes == null) {
+      throw const DriveException('Snapshot não encontrado.');
+    }
+    for (var offset = 0; offset < bytes.length; offset += 29) {
+      final end = offset + 29 < bytes.length ? offset + 29 : bytes.length;
+      yield Uint8List.sublistView(bytes, offset, end);
+    }
+  }
+
+  @override
   Future<void> deleteSnapshot(String fileId) async {
     snapshots.remove(fileId);
   }
@@ -202,6 +244,32 @@ class _FakeDrive extends GoogleDriveService {
       name: fileName,
       size: bytes.length,
       createdAt: deltaDates[fileName],
+    );
+  }
+
+  @override
+  Future<DriveUploadResult> uploadDeltaStream({
+    required String fileName,
+    required Stream<List<int>> Function() bytes,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    final digest = StreamDigest();
+    await for (final chunk in bytes()) {
+      builder.add(chunk);
+      digest.add(chunk);
+    }
+    digest.close();
+    final data = builder.takeBytes();
+    deltas[fileName] = data;
+    deltaDates[fileName] = DateTime.now();
+    return DriveUploadResult(
+      file: DriveBackupFile(
+        id: fileName,
+        name: fileName,
+        size: data.length,
+        createdAt: deltaDates[fileName],
+      ),
+      sha256: digest.sha256Hex,
     );
   }
 
@@ -238,6 +306,21 @@ class _FakeDrive extends GoogleDriveService {
       throw const DriveException('Delta não encontrado.');
     }
     return bytes;
+  }
+
+  @override
+  Stream<List<int>> downloadDeltaStream(
+    String fileId, {
+    int? expectedSize,
+  }) async* {
+    final bytes = deltas[fileId];
+    if (bytes == null) {
+      throw const DriveException('Delta não encontrado.');
+    }
+    for (var offset = 0; offset < bytes.length; offset += 29) {
+      final end = offset + 29 < bytes.length ? offset + 29 : bytes.length;
+      yield Uint8List.sublistView(bytes, offset, end);
+    }
   }
 
   @override

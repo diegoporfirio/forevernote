@@ -154,6 +154,98 @@ class SnapshotFile {
     return builder.takeBytes();
   }
 
+  /// Reads only the authenticated header from [input] and returns the
+  /// remaining payload as a single-subscription stream.
+  ///
+  /// This allows downloads to be parsed and decrypted without buffering the
+  /// complete sealed file in memory.
+  static Future<SnapshotFileStream> openStream(
+    Stream<List<int>> input, {
+    int maxDecodedBytes = defaultMaxDecodedBytes,
+  }) async {
+    final reader = _SnapshotByteReader(input);
+    try {
+      final prefix = await reader.readExact(9);
+      if (prefix == null) {
+        throw _formatError('Arquivo de backup muito curto ou corrompido.');
+      }
+      _validateMagic(prefix);
+      final version = _validateVersion(prefix[4]);
+      final headerLength = ByteData.sublistView(
+        prefix,
+        5,
+        9,
+      ).getUint32(0, Endian.big);
+      if (headerLength <= 0 || headerLength > _maxHeaderBytes) {
+        throw _formatError('Cabeçalho de backup inválido.');
+      }
+      final headerBytes = await reader.readExact(headerLength);
+      if (headerBytes == null) {
+        throw _formatError('Cabeçalho de backup truncado.');
+      }
+      if (!await reader.hasMore()) {
+        throw _formatError('Cabeçalho de backup truncado.');
+      }
+      final (metadata, kind) = _parseHeaderBytes(headerBytes);
+      return SnapshotFileStream(
+        file: SnapshotFile(
+          metadata: metadata,
+          headerBytes: headerBytes,
+          sealedPayload: Uint8List(0),
+          kind: kind,
+          maxDecodedBytes: maxDecodedBytes,
+          formatVersion: version,
+        ),
+        payload: reader.remaining(),
+        cancelCallback: reader.cancel,
+      );
+    } catch (_) {
+      await reader.cancel();
+      rethrow;
+    }
+  }
+
+  static void _validateMagic(List<int> bytes) {
+    for (var index = 0; index < magic.length; index++) {
+      if (bytes[index] != magic[index]) {
+        throw _formatError('Este arquivo não é um backup do ForeverNote.');
+      }
+    }
+  }
+
+  static int _validateVersion(int version) {
+    if (version != legacyVersion && version != currentVersion) {
+      throw FormatException(
+        AppStrings.tr(
+          'Versão de backup não suportada ({version}).',
+          args: {'version': version},
+        ),
+      );
+    }
+    return version;
+  }
+
+  static (VaultMetadata, SnapshotDocumentKind) _parseHeaderBytes(
+    Uint8List headerBytes,
+  ) {
+    final headerJson = jsonDecode(utf8.decode(headerBytes));
+    if (headerJson is! Map) {
+      throw _formatError('Cabeçalho de backup inválido.');
+    }
+    final map = headerJson.cast<String, dynamic>();
+    final metadataJson = map['metadata'];
+    if (metadataJson is! Map) {
+      throw _formatError('Metadados do cofre não encontrados.');
+    }
+    final rawKind = map['kind'];
+    final kind = switch (rawKind) {
+      null || _snapshotHeaderKind => SnapshotDocumentKind.snapshot,
+      _deltaHeaderKind => SnapshotDocumentKind.delta,
+      _ => throw _formatError('Tipo de arquivo de backup inválido.'),
+    };
+    return (VaultMetadata.fromJson(metadataJson.cast<String, dynamic>()), kind);
+  }
+
   static SnapshotFile parse(
     Uint8List bytes, {
     int maxDecodedBytes = defaultMaxDecodedBytes,
@@ -218,6 +310,18 @@ class SnapshotFile {
   Future<SnapshotDocument> decrypt(
     Uint8List masterKey, {
     SnapshotDocumentKind? expectedKind,
+  }) {
+    return decryptPayload(
+      Stream<List<int>>.value(sealedPayload),
+      masterKey,
+      expectedKind: expectedKind,
+    );
+  }
+
+  Future<SnapshotDocument> decryptPayload(
+    Stream<List<int>> payload,
+    Uint8List masterKey, {
+    SnapshotDocumentKind? expectedKind,
   }) async {
     if (expectedKind != null && kind != expectedKind) {
       throw _formatError(
@@ -230,9 +334,23 @@ class SnapshotFile {
     final aad = _aadFor(headerHash, kind);
     final Uint8List decompressed;
     if (formatVersion == legacyVersion) {
+      final builder = BytesBuilder(copy: false);
+      var total = 0;
+      await for (final chunk in payload) {
+        total += chunk.length;
+        if (total > maxBackupBytes) {
+          throw FormatException(
+            AppStrings.tr(
+              'O backup excede o limite de tamanho permitido ({size} bytes).',
+              args: {'size': maxBackupBytes},
+            ),
+          );
+        }
+        builder.add(chunk);
+      }
       final clear = await VaultCrypto.open(
         keyBytes: masterKey,
-        sealedBytes: sealedPayload,
+        sealedBytes: builder.takeBytes(),
         aad: aad,
       );
       decompressed = await gzipDecompressBytes(
@@ -241,7 +359,7 @@ class SnapshotFile {
       );
     } else if (formatVersion == currentVersion) {
       final compressed = ChunkedAead.decryptStream(
-        input: Stream<List<int>>.value(sealedPayload),
+        input: payload,
         keyBytes: masterKey,
         baseAad: aad,
         chunkSize: streamChunkSize,
@@ -271,4 +389,99 @@ class SnapshotFile {
         : 'forevernote:snapshot:v1';
     return utf8.encode('$prefix:${base64Encode(headerHash)}');
   }
+}
+
+class SnapshotFileStream {
+  SnapshotFileStream({
+    required this.file,
+    required this.payload,
+    required this.cancelCallback,
+  });
+
+  final SnapshotFile file;
+  final Stream<List<int>> payload;
+  final Future<void> Function() cancelCallback;
+
+  Future<void> cancel() => cancelCallback();
+
+  Future<void> drain() => payload.drain<void>();
+
+  Future<SnapshotDocument> decrypt(
+    Uint8List masterKey, {
+    SnapshotDocumentKind? expectedKind,
+  }) {
+    return file.decryptPayload(payload, masterKey, expectedKind: expectedKind);
+  }
+}
+
+class _SnapshotByteReader {
+  _SnapshotByteReader(Stream<List<int>> input)
+    : _iterator = StreamIterator(input);
+
+  final StreamIterator<List<int>> _iterator;
+  Uint8List? _chunk;
+  var _offset = 0;
+
+  Future<bool> _ensureChunk() async {
+    while (_chunk == null || _offset >= _chunk!.length) {
+      if (!await _iterator.moveNext()) {
+        _chunk = null;
+        _offset = 0;
+        return false;
+      }
+      final current = _iterator.current;
+      _chunk = current is Uint8List ? current : Uint8List.fromList(current);
+      _offset = 0;
+    }
+    return true;
+  }
+
+  Future<bool> hasMore() => _ensureChunk();
+
+  Future<Uint8List?> readExact(int length) async {
+    if (length == 0) {
+      return Uint8List(0);
+    }
+    final builder = BytesBuilder(copy: false);
+    var read = 0;
+    while (read < length) {
+      if (!await _ensureChunk()) {
+        if (read == 0) {
+          return null;
+        }
+        throw _formatError('Arquivo de backup muito curto ou corrompido.');
+      }
+      final available = _chunk!.length - _offset;
+      final take = available < length - read ? available : length - read;
+      builder.add(Uint8List.sublistView(_chunk!, _offset, _offset + take));
+      _offset += take;
+      read += take;
+      if (_offset >= _chunk!.length) {
+        _chunk = null;
+        _offset = 0;
+      }
+    }
+    return builder.takeBytes();
+  }
+
+  Stream<List<int>> remaining() async* {
+    try {
+      final current = _chunk;
+      if (current != null && _offset < current.length) {
+        yield Uint8List.fromList(Uint8List.sublistView(current, _offset));
+        _chunk = null;
+        _offset = 0;
+      }
+      while (await _iterator.moveNext()) {
+        final chunk = _iterator.current;
+        if (chunk.isNotEmpty) {
+          yield chunk;
+        }
+      }
+    } finally {
+      await _iterator.cancel();
+    }
+  }
+
+  Future<void> cancel() => _iterator.cancel();
 }
