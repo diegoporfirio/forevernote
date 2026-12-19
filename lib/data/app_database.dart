@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -76,6 +77,38 @@ class AppDatabase extends _$AppDatabase {
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
+
+  final StreamController<Set<TableUpdate>> _localTableUpdates =
+      StreamController<Set<TableUpdate>>.broadcast();
+  static final Object _internalWriteZoneKey = Object();
+
+  /// Table updates caused by user/local changes, excluding writes performed
+  /// inside [runInternalWrite] (sync merge, restore, settings bookkeeping...).
+  Stream<Set<TableUpdate>> localTableUpdates() => _localTableUpdates.stream;
+
+  /// Runs [action] in a zone whose database writes are not reported as local
+  /// changes. Dart zones preserve the marker across awaits, so UI writes made
+  /// concurrently from another zone still count as local changes.
+  R runInternalWrite<R>(R Function() action) {
+    return runZoned(action, zoneValues: {_internalWriteZoneKey: true});
+  }
+
+  @override
+  void notifyUpdates(Set<TableUpdate> updates) {
+    super.notifyUpdates(updates);
+    if (Zone.current[_internalWriteZoneKey] != true &&
+        !_localTableUpdates.isClosed) {
+      _localTableUpdates.add(updates);
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (!_localTableUpdates.isClosed) {
+      await _localTableUpdates.close();
+    }
+    await super.close();
+  }
 
   @override
   MigrationStrategy get migration => MigrationStrategy(

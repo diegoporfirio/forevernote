@@ -1105,7 +1105,7 @@ class BackupController extends Notifier<BackupState> {
         final operation = ref.read(operationInProgressProvider.notifier);
         operation.set(true);
         try {
-          return await action(token);
+          return await _db.runInternalWrite(() => action(token));
         } on VaultOperationCancelled {
           state = state.copyWith(busy: false);
           rethrow;
@@ -1355,7 +1355,10 @@ class BackupController extends Notifier<BackupState> {
     final operation = ref.read(operationInProgressProvider.notifier);
     operation.set(true);
     try {
-      await coordinator.runExclusive(kind: kind, action: action);
+      await coordinator.runExclusive(
+        kind: kind,
+        action: (token) => _db.runInternalWrite(() => action(token)),
+      );
       return true;
     } on VaultOperationCancelled {
       return false;

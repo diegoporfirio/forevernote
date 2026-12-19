@@ -34,12 +34,12 @@ Definition of done for every checked item (see `AGENTS.md`):
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
 | P1 | 15 | 13 | 2 |
-| P2 | 19 | 16 | 3 |
+| P2 | 19 | 17 | 2 |
 | P3 | 6 | 5 | 1 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (P2-06/P2-10/P2-17/P2-18/P2-19 done; P1-11c, P1-15b, P3-04 and remaining P2 items open).
+Last updated: 2026-12-19 (P2-01/P2-06/P2-10/P2-17/P2-18/P2-19 done; P1-11c, P1-15b, P3-04 and P2-13/P2-14 open).
 
 ---
 
@@ -298,7 +298,7 @@ Last updated: 2026-12-19 (P2-06/P2-10/P2-17/P2-18/P2-19 done; P1-11c, P1-15b, P3
 
 ## P2 — Medium priority
 
-- [ ] **P2-01 — Autosync ignores writes during sync and suppresses events for 3s**
+- [x] **P2-01 — Autosync ignores writes during sync and suppresses events for 3s**
   - Evidence: `lib/features/sync/auto_sync_scope.dart:158-168,209-233`.
   - Chip can show "synced" with no immediate follow-up. Use a change generation
     instead of time-based suppression and schedule a follow-up sync.
@@ -518,3 +518,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P2-17 | Added iOS simulator job, Android emulator + Windows integration jobs, vendored OCR Gradle Java tests, included `third_party/tesseract_ocr` in analyzer scope (fixed vendored lints/format), added signing/notarization-verified iOS release job, and changed Windows device OCR test to `WindowsOcrService`. | `release_pipeline_test` workflow/plugin assertions; `fvm flutter analyze` clean; local `:tesseract_ocr:testDebugUnitTest` build passed | Stage 3 partial commit |
 | 2026-12-19 | P2-10 | Table normalization records truncation (`truncated`, original counts), table embed shows a localized warning with original dimensions and disables add-row/add-column at limits; `addRow`/`addColumn` are no-ops at max. | `table_embed_test` truncated data + widget warning; `app_strings_test`; analyzer/tests | Stage 3 partial commit |
 | 2026-12-19 | P2-06 | `VaultStorage.readMetadata` now throws typed `VaultStorageException`/`VaultMetadataCorruptedException` on read failure/corrupt JSON; `VaultController` maps it to `VaultStatus.error` with recoverable retry; `VaultGate` shows an error screen instead of vault creation. | `vault_storage_test` corrupt/read failure/fallback; `vault_controller_test` error-and-retry; `vault_gate_test` error UI; delete-all tests use fake secure storage | Stage 3 partial commit |
+| 2026-12-19 | P2-01 | Added zone-scoped `AppDatabase.runInternalWrite` + `localTableUpdates()` stream so sync/restore writes are excluded from local-change tracking; `AutoSyncChangeTracker` records writes during a sync and schedules a follow-up change sync instead of a 3-second time suppression; change syncs bypass the one-minute open/resume throttle. | `auto_sync_decision_test` tracker/throttle; `auto_sync_scope_test` internal-write filter + paused-sync follow-up widget test; formatter/analyzer | Stage 3 partial commit |
