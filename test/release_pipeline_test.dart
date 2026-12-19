@@ -42,4 +42,30 @@ void main() {
     expect(release, contains('CN=Android Debug'));
     expect(release, contains('get-task-allow'));
   });
+
+  test('workflow actions are pinned and Gradle wrapper has a checksum', () {
+    for (final path in [
+      '.github/workflows/ci.yml',
+      '.github/workflows/release.yml',
+      '.github/workflows/windows-artifact.yml',
+    ]) {
+      final content = File(path).readAsStringSync();
+      for (final match in RegExp(r'uses:\s+([^\s]+)').allMatches(content)) {
+        final action = match.group(1)!;
+        expect(
+          action,
+          matches(RegExp(r'^[^@]+@[0-9a-f]{40}$')),
+          reason: '$path should pin $action by commit SHA',
+        );
+      }
+    }
+    final wrapper = File('android/gradle/wrapper/gradle-wrapper.properties')
+        .readAsStringSync();
+    expect(
+      wrapper,
+      contains(
+        'distributionSha256Sum=17f277867f6914d61b1aa02efab1ba7bb439ad652ca485cd8ca6842fccec6e43',
+      ),
+    );
+  });
 }
