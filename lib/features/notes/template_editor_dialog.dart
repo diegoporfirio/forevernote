@@ -8,6 +8,7 @@ import '../../core/app_theme.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import 'attachment_embed.dart';
 import 'encrypted_text_embed.dart';
 import 'pdf_embed.dart';
 import 'safe_image_embed.dart';
@@ -183,6 +184,10 @@ class _TemplateEditorDialogState extends ConsumerState<_TemplateEditorDialog> {
                           embedBuilders: [
                             const SafeImageEmbedBuilder(),
                             PdfAttachmentEmbedBuilder(
+                              loadAttachment: (id) =>
+                                  ref.read(databaseProvider).getAttachment(id),
+                            ),
+                            AttachmentEmbedBuilder(
                               loadAttachment: (id) =>
                                   ref.read(databaseProvider).getAttachment(id),
                             ),

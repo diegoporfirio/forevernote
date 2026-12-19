@@ -124,7 +124,7 @@ class _PdfAttachmentEmbedState extends State<PdfAttachmentEmbed> {
             label: context.tr('O PDF anexado está vazio.'),
           );
         }
-        return _PdfInlineCard(
+        return PdfAttachmentCard(
           attachment: attachment,
           viewerBuilder: widget.viewerBuilder,
         );
@@ -133,8 +133,12 @@ class _PdfAttachmentEmbedState extends State<PdfAttachmentEmbed> {
   }
 }
 
-class _PdfInlineCard extends StatelessWidget {
-  const _PdfInlineCard({required this.attachment, this.viewerBuilder});
+class PdfAttachmentCard extends StatelessWidget {
+  const PdfAttachmentCard({
+    super.key,
+    required this.attachment,
+    this.viewerBuilder,
+  });
 
   final Attachment attachment;
   final Widget Function(Attachment attachment)? viewerBuilder;

@@ -17,6 +17,7 @@ import '../../core/internal_links.dart';
 import '../../core/formatting.dart';
 import '../../services/service_providers.dart';
 import '../backup/sync_status_widgets.dart';
+import 'attachment_embed.dart';
 import 'attachment_viewer.dart';
 import 'note_conflict_banner.dart';
 import 'note_editing_controller.dart';
@@ -513,12 +514,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       final attachment = await ref
           .read(attachmentServiceProvider)
           .addFile(noteId: widget.noteId, file: file);
-      if (attachment != null &&
-          mounted &&
-          isPdfAttachment(attachment.mimeType, attachment.name)) {
+      if (attachment != null && mounted) {
         final controller = _quill;
         if (controller != null) {
-          insertPdfAttachmentEmbed(controller, attachment.id);
+          if (isPdfAttachment(attachment.mimeType, attachment.name)) {
+            insertPdfAttachmentEmbed(controller, attachment.id);
+          } else {
+            insertAttachmentEmbed(controller, attachment.id);
+          }
           _scheduleSave();
           await _save();
         }
@@ -1082,6 +1085,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                           ref.read(databaseProvider).getAttachment(id),
                       viewerBuilder: widget.pdfViewerBuilder,
                     ),
+                    AttachmentEmbedBuilder(
+                      loadAttachment: (id) =>
+                          ref.read(databaseProvider).getAttachment(id),
+                      pdfViewerBuilder: widget.pdfViewerBuilder,
+                    ),
                     const EncryptedTextEmbedBuilder(),
                     const YoutubeEmbedBuilder(),
                     const TableEmbedBuilder(),
@@ -1153,19 +1161,26 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                 if (controller == null) {
                   return;
                 }
-                if (deltaContainsPdfAttachment(
-                  _currentContent(),
-                  attachment.id,
-                )) {
+                if (deltaContainsAttachment(_currentContent(), attachment.id)) {
                   if (mounted) {
+                    final isPdf = isPdfAttachment(
+                      attachment.mimeType,
+                      attachment.name,
+                    );
                     showAppSnack(
                       context,
-                      context.tr('Este PDF já está no corpo da nota.'),
+                      isPdf
+                          ? context.tr('Este PDF já está no corpo da nota.')
+                          : context.tr('Este anexo já está no corpo da nota.'),
                     );
                   }
                   return;
                 }
-                insertPdfAttachmentEmbed(controller, attachment.id);
+                if (isPdfAttachment(attachment.mimeType, attachment.name)) {
+                  insertPdfAttachmentEmbed(controller, attachment.id);
+                } else {
+                  insertAttachmentEmbed(controller, attachment.id);
+                }
                 _scheduleSave();
                 await _save();
               },
@@ -1994,16 +2009,12 @@ class _AttachmentsBar extends StatelessWidget {
                               value: 'open',
                               child: Text(context.tr('Abrir')),
                             ),
-                            if (isPdfAttachment(
-                              attachment.mimeType,
-                              attachment.name,
-                            ))
-                              PopupMenuItem(
-                                value: 'insert',
-                                child: Text(
-                                  context.tr('Inserir no corpo da nota'),
-                                ),
+                            PopupMenuItem(
+                              value: 'insert',
+                              child: Text(
+                                context.tr('Inserir no corpo da nota'),
                               ),
+                            ),
                             PopupMenuItem(
                               value: 'save',
                               child: Text(context.tr('Salvar como…')),

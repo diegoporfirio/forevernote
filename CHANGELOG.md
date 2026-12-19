@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.8] - 2026-12-19
+
+### Added
+
+- Inline attachment embeds for all file types in notes: images render inline,
+  text files show a content preview, PDFs keep their rendered preview, and
+  other formats show a file card that opens in the attachment viewer.
+- Attaching any file now inserts its embed automatically at the cursor, and
+  existing attachments of any type can be inserted from the attachment menu.
+  Legacy `pdf_attachment` embeds remain compatible.
+- Text, HTML, Markdown and PDF exports use an `[anexo]` placeholder for generic
+  attachment embeds.
+
+### Fixed
+
+- Attachments no longer appear only as bottom-bar chips; image, PDF, text and
+  other attached files are visible in the note body.
+
+### Changed
+
+- Version bumped to `0.22.8+34`.
+
 ## [0.22.7] - 2026-12-19
 
 ### Added

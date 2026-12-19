@@ -9,6 +9,7 @@ import 'note_table.dart';
 const String emptyDeltaJson = '[{"insert":"\\n"}]';
 
 const String pdfAttachmentEmbedType = 'pdf_attachment';
+const String attachmentEmbedType = 'attachment';
 
 /// Extracts plain text from a Quill Delta, enough for search and preview.
 String plainTextFromDeltaJson(String content) {
@@ -36,6 +37,8 @@ String plainTextFromDeltaJson(String content) {
         }
       } else if (insert is Map && insert[pdfAttachmentEmbedType] is String) {
         buffer.write(' ${AppStrings.tr('[PDF anexado]')} ');
+      } else if (insert is Map && insert[attachmentEmbedType] is String) {
+        buffer.write(' ${AppStrings.tr('[anexo]')} ');
       }
     }
     return buffer.toString().replaceAll('﻿', '');
@@ -214,8 +217,26 @@ String? inlineImageDataUri(String content, String imageHash) {
   return null;
 }
 
-/// Whether [content] already contains an inline embed for [attachmentId].
+/// Whether [content] already contains an inline PDF embed for [attachmentId].
 bool deltaContainsPdfAttachment(String content, String attachmentId) {
+  return _deltaContainsAttachmentEmbed(content, attachmentId, const [
+    pdfAttachmentEmbedType,
+  ]);
+}
+
+/// Whether [content] already contains any inline embed for [attachmentId].
+bool deltaContainsAttachment(String content, String attachmentId) {
+  return _deltaContainsAttachmentEmbed(content, attachmentId, const [
+    attachmentEmbedType,
+    pdfAttachmentEmbedType,
+  ]);
+}
+
+bool _deltaContainsAttachmentEmbed(
+  String content,
+  String attachmentId,
+  List<String> embedTypes,
+) {
   try {
     final decoded = jsonDecode(content);
     if (decoded is! List) {
@@ -226,7 +247,8 @@ bool deltaContainsPdfAttachment(String content, String attachmentId) {
         continue;
       }
       final insert = raw['insert'];
-      if (insert is Map && insert[pdfAttachmentEmbedType] == attachmentId) {
+      if (insert is Map &&
+          embedTypes.any((type) => insert[type] == attachmentId)) {
         return true;
       }
     }
@@ -260,6 +282,9 @@ String deltaJsonForExport(String content) {
           return <String, dynamic>{
             'insert': ' [${AppStrings.tr('[PDF anexado]')}] ',
           };
+        }
+        if (insert is Map && insert[attachmentEmbedType] is String) {
+          return <String, dynamic>{'insert': ' [${AppStrings.tr('[anexo]')}] '};
         }
       }
       return operation;
