@@ -26,6 +26,7 @@ class SnapshotFile {
     required this.metadata,
     required this.headerBytes,
     required this.sealedPayload,
+    this.kind = SnapshotDocumentKind.snapshot,
   });
 
   static const List<int> magic = [0x46, 0x4E, 0x45, 0x43]; // FNEC
@@ -33,9 +34,13 @@ class SnapshotFile {
   static const int _maxHeaderBytes = 64 * 1024;
   static const int maxBackupBytes = 512 * 1024 * 1024;
 
+  static const String _snapshotHeaderKind = 'forevernote-snapshot';
+  static const String _deltaHeaderKind = 'forevernote-delta';
+
   final VaultMetadata metadata;
   final Uint8List headerBytes;
   final Uint8List sealedPayload;
+  final SnapshotDocumentKind kind;
 
   static String fileNameFor(DateTime date) {
     final local = date.toLocal();
@@ -49,14 +54,17 @@ class SnapshotFile {
     required VaultMetadata metadata,
     required Uint8List masterKey,
   }) async {
+    final kind = document.documentKind;
     final headerJson = jsonEncode(<String, dynamic>{
-      'kind': 'forevernote-snapshot',
+      'kind': kind == SnapshotDocumentKind.delta
+          ? _deltaHeaderKind
+          : _snapshotHeaderKind,
       'version': currentVersion,
       'metadata': metadata.toJson(),
     });
     final headerBytes = Uint8List.fromList(utf8.encode(headerJson));
     final headerHash = sha256.convert(headerBytes).bytes;
-    final aad = _aadFor(headerHash);
+    final aad = _aadFor(headerHash, kind);
     final snapshotJson = encodeSnapshotJson(document);
     final compressed = GZipEncoder().encodeBytes(snapshotJson);
     final sealed = await VaultCrypto.seal(
@@ -119,29 +127,53 @@ class SnapshotFile {
     if (metadataJson is! Map) {
       throw _formatError('Metadados do cofre não encontrados.');
     }
+    final rawKind = map['kind'];
+    final kind = switch (rawKind) {
+      null || _snapshotHeaderKind => SnapshotDocumentKind.snapshot,
+      _deltaHeaderKind => SnapshotDocumentKind.delta,
+      _ => throw _formatError('Tipo de arquivo de backup inválido.'),
+    };
     return SnapshotFile(
       metadata: VaultMetadata.fromJson(metadataJson.cast<String, dynamic>()),
       headerBytes: headerBytes,
       sealedPayload: sealedPayload,
+      kind: kind,
     );
   }
 
-  Future<SnapshotDocument> decrypt(Uint8List masterKey) async {
+  Future<SnapshotDocument> decrypt(
+    Uint8List masterKey, {
+    SnapshotDocumentKind? expectedKind,
+  }) async {
+    if (expectedKind != null && kind != expectedKind) {
+      throw _formatError(
+        kind == SnapshotDocumentKind.delta
+            ? 'Um delta de sincronização não pode ser restaurado como backup completo.'
+            : 'Um backup completo não pode ser aplicado como delta de sincronização.',
+      );
+    }
     final headerHash = sha256.convert(headerBytes).bytes;
     final clear = await VaultCrypto.open(
       keyBytes: masterKey,
       sealedBytes: sealedPayload,
-      aad: _aadFor(headerHash),
+      aad: _aadFor(headerHash, kind),
     );
     final decompressed = GZipDecoder().decodeBytes(
       clear,
       verify: true,
       maxOutputSize: maxBackupBytes,
     );
-    return decodeSnapshotJson(decompressed);
+    final document = decodeSnapshotJson(decompressed);
+    if (!document.legacyDocumentKind && document.documentKind != kind) {
+      throw _formatError('O tipo declarado no arquivo de backup não confere.');
+    }
+    return document;
   }
 
-  static List<int> _aadFor(List<int> headerHash) {
-    return utf8.encode('forevernote:snapshot:v1:${base64Encode(headerHash)}');
+  static List<int> _aadFor(List<int> headerHash, SnapshotDocumentKind kind) {
+    final prefix = kind == SnapshotDocumentKind.delta
+        ? 'forevernote:delta:v1'
+        : 'forevernote:snapshot:v1';
+    return utf8.encode('$prefix:${base64Encode(headerHash)}');
   }
 }

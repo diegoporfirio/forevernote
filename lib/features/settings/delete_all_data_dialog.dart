@@ -6,6 +6,7 @@ import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
 import '../../services/maintenance/delete_all_data_service.dart';
+import '../../services/service_providers.dart';
 
 Future<bool> showDeleteAllDataDialog(
   BuildContext context,
@@ -54,11 +55,15 @@ class _DeleteAllDataDialogState extends ConsumerState<_DeleteAllDataDialog> {
       _busy = true;
       _error = null;
     });
+    final operation = ref.read(operationInProgressProvider.notifier);
+    operation.set(true);
     try {
       await DeleteAllDataService(
         database: ref.read(databaseProvider),
         drive: ref.read(googleDriveServiceProvider),
         vaultStorage: ref.read(vaultStorageProvider),
+        coordinator: ref.read(vaultOperationCoordinatorProvider),
+        reminderScheduler: ref.read(reminderSchedulerProvider),
       ).deleteEverything(
         confirmation: _confirmation.text,
         deleteCloud: _deleteCloud,
@@ -77,6 +82,8 @@ class _DeleteAllDataDialogState extends ConsumerState<_DeleteAllDataDialog> {
           );
         });
       }
+    } finally {
+      operation.set(false);
     }
   }
 

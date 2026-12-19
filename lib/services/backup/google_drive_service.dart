@@ -384,6 +384,48 @@ class GoogleDriveService {
     });
   }
 
+  Future<VaultMetadata?> downloadVaultMetadata() async {
+    return _withClient((api) async {
+      final rootId = await _findRootFolder(api);
+      if (rootId == null) {
+        return null;
+      }
+      final list = await api.files.list(
+        q:
+            "name = '${AppConfig.driveVaultFileName}' and "
+            "'$rootId' in parents and trashed = false",
+        spaces: 'drive',
+        pageSize: 10,
+        $fields: 'files(id,name)',
+      );
+      final file = (list.files != null && list.files!.isNotEmpty)
+          ? list.files!.first
+          : null;
+      if (file?.id == null) {
+        return null;
+      }
+      final media = await api.files.get(
+        file!.id!,
+        downloadOptions: drive.DownloadOptions.fullMedia,
+      ) as drive.Media;
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in media.stream) {
+        builder.add(chunk);
+      }
+      final decoded = jsonDecode(utf8.decode(builder.toBytes()));
+      if (decoded is! Map) {
+        throw _driveError('O vault.json remoto está corrompido.');
+      }
+      try {
+        return VaultMetadata.fromJson(decoded.cast<String, dynamic>());
+      } on Object catch (error) {
+        throw _driveError('O vault.json remoto está corrompido: {error}', {
+          'error': error,
+        });
+      }
+    });
+  }
+
   Future<Uint8List?> downloadSyncManifest() async {
     return _withClient((api) async {
       await _ensureFolders(api);
@@ -552,6 +594,19 @@ class GoogleDriveService {
       _rootFolderId = null;
       _snapshotsFolderId = null;
       _deltasFolderId = null;
+    });
+  }
+
+  /// Confirms that delete-all really removed the ForeverNote folder instead of
+  /// recreating an empty one.
+  Future<void> verifyAllDataDeleted() async {
+    await _withClient((api) async {
+      final rootId = await _findRootFolder(api);
+      if (rootId != null) {
+        throw _driveError(
+          'A pasta do ForeverNote ainda existe no Google Drive após a exclusão.',
+        );
+      }
     });
   }
 

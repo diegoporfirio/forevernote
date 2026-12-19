@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
+import '../../services/maintenance/vault_operation_coordinator.dart';
 import 'sync_status.dart';
 
 enum AutoSyncTrigger { open, resume, periodic, change }
@@ -44,6 +45,7 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   static const Duration _changeDebounce = Duration(seconds: 20);
 
   late final AppLifecycleListener _lifecycle;
+  VaultOperationCoordinator? _coordinator;
   Timer? _periodic;
   Timer? _debounce;
   StreamSubscription<Set<TableUpdate>>? _updates;
@@ -55,6 +57,8 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChanged);
+    _coordinator = ref.read(vaultOperationCoordinatorProvider);
+    _coordinator!.deletionState.addListener(_onDeletionStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _schedule(AutoSyncTrigger.open);
@@ -66,11 +70,26 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
 
   @override
   void dispose() {
+    _coordinator?.deletionState.removeListener(_onDeletionStateChanged);
     _periodic?.cancel();
     _debounce?.cancel();
     _updates?.cancel();
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  void _onDeletionStateChanged() {
+    if (!mounted) {
+      return;
+    }
+    if (ref.read(vaultOperationCoordinatorProvider).isDeleting) {
+      _periodic?.cancel();
+      _debounce?.cancel();
+      return;
+    }
+    if (ref.read(vaultControllerProvider).isUnlocked) {
+      _reschedulePeriodic();
+    }
   }
 
   void _onLifecycleChanged(AppLifecycleState state) {
@@ -133,7 +152,7 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   }
 
   Future<void> _maybeSync(AutoSyncTrigger trigger) async {
-    if (_syncing) {
+    if (_syncing || ref.read(vaultOperationCoordinatorProvider).isDeleting) {
       return;
     }
     if (ref.read(connectivityProvider).value == false) {
@@ -207,7 +226,9 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   }
 
   void _onLocalChange() {
-    if (_syncing || ref.read(backupControllerProvider).busy) {
+    if (_syncing ||
+        ref.read(backupControllerProvider).busy ||
+        ref.read(vaultOperationCoordinatorProvider).isDeleting) {
       return;
     }
     final suppressUntil = _suppressChangesUntil;

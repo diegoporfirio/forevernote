@@ -24,6 +24,7 @@ import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
+import '../../services/security/snippet_privacy_service.dart';
 import '../../services/share_service.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
@@ -141,6 +142,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   bool _busyMedia = false;
   bool _syncingFromNote = false;
   bool _disposed = false;
+  final List<String> _pendingEncryptionSecrets = [];
 
   @override
   void initState() {
@@ -408,12 +410,21 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   Future<void> _persist(String content, String title) async {
     final previousContent = _lastSavedContent;
     final previousTitle = _lastSavedTitle;
+    final encryptionSecrets = List<String>.of(_pendingEncryptionSecrets);
     // Update the saved snapshot before awaiting the database write so the
     // stream listener does not mistake our own save for an external sync.
     _lastSavedContent = content;
     _lastSavedTitle = title;
     try {
-      if (content != previousContent || title != previousTitle) {
+      if (encryptionSecrets.isNotEmpty) {
+        await SnippetPrivacyService(_database).persistEncryptedSnippet(
+          noteId: widget.noteId,
+          title: title,
+          content: content,
+          encryptedTexts: encryptionSecrets,
+        );
+        _pendingEncryptionSecrets.removeWhere(encryptionSecrets.contains);
+      } else if (content != previousContent || title != previousTitle) {
         await _database.updateNoteFields(
           widget.noteId,
           title: title,
@@ -427,6 +438,25 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       _lastSavedTitle = previousTitle;
       _saveError = AppStrings.tr('Não foi possível salvar.');
     }
+  }
+
+  Future<void> _encryptSelection(QuillController controller) async {
+    final encryptedText = await showEncryptSnippetDialog(
+      context,
+      controller,
+      crypto: ref.read(snippetCryptoProvider),
+      onManageBackups: () {
+        if (mounted) {
+          unawaited(context.push('/backup'));
+        }
+      },
+    );
+    if (encryptedText == null || !mounted) {
+      return;
+    }
+    _pendingEncryptionSecrets.add(encryptedText);
+    _saveTimer?.cancel();
+    await _save();
   }
 
   Future<void> _insertImage() async {
@@ -981,8 +1011,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               dense: compactKeyboard,
               onInsertImage: _insertImage,
               onAttach: _attachFile,
-              onEncryptSelection: () =>
-                  showEncryptSnippetDialog(context, quill),
+              onEncryptSelection: () => unawaited(_encryptSelection(quill)),
               onInsertYoutube: () => showInsertYoutubeDialog(context, quill),
             ),
           if (_searchOpen)

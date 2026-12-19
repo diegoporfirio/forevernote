@@ -120,10 +120,11 @@ class _EncryptedChip extends StatelessWidget {
   }
 }
 
-Future<void> showEncryptSnippetDialog(
+Future<String?> showEncryptSnippetDialog(
   BuildContext context,
   QuillController controller, {
   SnippetCrypto? crypto,
+  VoidCallback? onManageBackups,
 }) async {
   final selection = controller.selection;
   if (!selection.isValid || selection.isCollapsed) {
@@ -132,16 +133,16 @@ Future<void> showEncryptSnippetDialog(
       context.tr('Selecione um texto para criptografar.'),
       error: true,
     );
-    return;
+    return null;
   }
   final start = selection.start;
   final length = selection.end - selection.start;
   if (start < 0 || length <= 0) {
-    return;
+    return null;
   }
   final plain = controller.document.toPlainText();
   if (start + length > plain.length) {
-    return;
+    return null;
   }
   final text = plain.substring(start, start + length);
   if (text.contains('\uFFFC')) {
@@ -150,7 +151,7 @@ Future<void> showEncryptSnippetDialog(
       context.tr('Selecione apenas texto, sem imagens ou anexos.'),
       error: true,
     );
-    return;
+    return null;
   }
 
   final payload = await showDialog<EncryptedSnippetPayload>(
@@ -160,7 +161,7 @@ Future<void> showEncryptSnippetDialog(
         _EncryptSnippetDialog(text: text, crypto: crypto ?? SnippetCrypto()),
   );
   if (payload == null || !context.mounted) {
-    return;
+    return null;
   }
   controller.replaceText(
     start,
@@ -168,7 +169,17 @@ Future<void> showEncryptSnippetDialog(
     BlockEmbed(encryptedTextEmbedType, jsonEncode(payload.toJson())),
     TextSelection.collapsed(offset: start + 1),
   );
-  showAppSnack(context, context.tr('Texto criptografado.'));
+  showAppSnack(
+    context,
+    context.tr(
+      'Texto criptografado. Backups antigos ainda podem conter o texto.',
+    ),
+    actionLabel: onManageBackups == null
+        ? null
+        : context.tr('Gerenciar backups'),
+    onAction: onManageBackups,
+  );
+  return text;
 }
 
 Future<void> showDecryptSnippetDialog(
@@ -262,6 +273,16 @@ class _EncryptSnippetDialogState extends State<_EncryptSnippetDialog> {
               Text(
                 context.tr(
                   'O trecho será substituído por um bloco criptografado. Sem esta senha, o conteúdo não pode ser lido nem recuperado.',
+                ),
+                style: context.texts.bodySmall?.copyWith(
+                  color: palette.inkMuted,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                context.tr(
+                  'Backups antigos (arquivos .fnec ou Google Drive) podem ainda conter este texto sem criptografia. Apague-os se precisar removê-lo.',
                 ),
                 style: context.texts.bodySmall?.copyWith(
                   color: palette.inkMuted,

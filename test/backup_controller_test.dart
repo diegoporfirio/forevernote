@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +98,7 @@ class _FakeDrive extends GoogleDriveService {
   final Map<String, DateTime> deltaDates = {};
   Uint8List? manifestBytes;
   VaultMetadata? uploadedMetadata;
+  VaultMetadata? remoteMetadata;
   bool hasSavedSessionResult = true;
   int listSnapshotsCalls = 0;
   Object? listSnapshotsError;
@@ -126,6 +128,9 @@ class _FakeDrive extends GoogleDriveService {
   Future<void> uploadVaultMetadata(VaultMetadata metadata) async {
     uploadedMetadata = metadata;
   }
+
+  @override
+  Future<VaultMetadata?> downloadVaultMetadata() async => remoteMetadata;
 
   @override
   Future<DriveBackupFile> uploadSnapshot({
@@ -239,20 +244,38 @@ class _FakeVaultStorage extends VaultStorage {
   _FakeVaultStorage() : super(namespace: 'forevernote.test.backup.vault');
 
   VaultMetadata? metadata;
+  bool biometricsEnabled = false;
+  int clearCachedCalls = 0;
+  int clearMetadataCalls = 0;
+  bool failWriteMetadata = false;
 
   @override
   Future<VaultMetadata?> readMetadata() async => metadata;
 
   @override
   Future<void> writeMetadata(VaultMetadata value) async {
+    if (failWriteMetadata) {
+      throw StateError('metadata write failed');
+    }
     metadata = value;
   }
 
   @override
-  Future<void> clearCachedMasterKey() async {}
+  Future<void> clearMetadata() async {
+    clearMetadataCalls++;
+    metadata = null;
+  }
 
   @override
-  Future<bool> setBiometricsEnabled(bool enabled) async => true;
+  Future<void> clearCachedMasterKey() async {
+    clearCachedCalls++;
+  }
+
+  @override
+  Future<bool> setBiometricsEnabled(bool enabled) async {
+    biometricsEnabled = enabled;
+    return true;
+  }
 }
 
 class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
@@ -266,6 +289,7 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
   SnapshotDocument? installedDocument;
   VaultMetadata? installedMetadata;
   Uint8List? installedMasterKey;
+  Object? installError;
 
   @override
   Future<void> installRestoredVault({
@@ -274,6 +298,10 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
     required Uint8List masterKey,
   }) async {
     installCalls++;
+    final error = installError;
+    if (error != null) {
+      throw error;
+    }
     installedDocument = document;
     installedMetadata = metadata;
     installedMasterKey = masterKey;
@@ -294,6 +322,20 @@ Future<void> _waitUntilReady(ProviderContainer container) async {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   fail('BackupController não ficou pronto.');
+}
+
+Future<void> _waitForVaultMetadata(
+  ProviderContainer container,
+  String? vaultId,
+) async {
+  for (var attempt = 0; attempt < 200; attempt++) {
+    final metadata = container.read(vaultControllerProvider).metadata;
+    if (vaultId == null ? metadata == null : metadata?.vaultId == vaultId) {
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  fail('VaultController não carregou o cofre esperado.');
 }
 
 void main() {
@@ -526,9 +568,16 @@ void main() {
       );
       final vaultA = await crypto.createVault(password: 'senha-cofre-a');
       final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      storage.metadata = vaultA.metadata;
       await database.createNote(
         title: 'Nota do cofre A',
         content: '[{"insert":"local\\n"}]',
+      );
+      await database.addRecoveryPoint(
+        reason: 'Ponto do cofre A',
+        data: Uint8List.fromList([1, 2, 3]),
+        noteCount: 1,
+        attachmentCount: 0,
       );
       await remote.createNote(
         title: 'Nota do cofre B',
@@ -541,18 +590,333 @@ void main() {
       );
 
       await _waitUntilReady(container);
-      final outcome = await container
-          .read(backupControllerProvider.notifier)
-          .restoreBytes(bytes: bytes, password: 'senha-cofre-b');
+      await _waitForVaultMetadata(container, vaultA.metadata.vaultId);
+      final controller = container.read(backupControllerProvider.notifier);
+      final outcome = await controller.restoreBytes(
+        bytes: bytes,
+        password: 'senha-cofre-b',
+      );
 
       expect(outcome.adoptedVault, isTrue);
       expect(installer.installCalls, 0);
       expect(installer.reloadCalls, 0);
       expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
       expect(vaultA.metadata.vaultId, isNot(vaultB.metadata.vaultId));
+      expect(
+        container.read(vaultControllerProvider).metadata?.vaultId,
+        vaultB.metadata.vaultId,
+      );
+      expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+      expect(storage.clearCachedCalls, 1);
+      expect(storage.biometricsEnabled, isFalse);
       final titles = (await database.allNotes()).map((note) => note.title);
       expect(titles, contains('Nota do cofre B'));
       expect(titles, isNot(contains('Nota do cofre A')));
+      expect(await database.allRecoveryPoints(), isEmpty);
+      final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+          .open(vaultB.masterKey);
+      expect(manifest.vaultId, vaultB.metadata.vaultId);
+      expect(manifest.formatVersion, SyncManifest.currentFormatVersion);
+    },
+  );
+
+  test(
+    'native cross-vault restore rejects a future schema without changes',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+      final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      storage.metadata = vaultA.metadata;
+      await database.createNote(
+        title: 'Nota do cofre A',
+        content: _delta('local'),
+      );
+      await database.addRecoveryPoint(
+        reason: 'Ponto do cofre A',
+        data: Uint8List.fromList([1]),
+        noteCount: 1,
+        attachmentCount: 0,
+      );
+      await remote.createNote(title: 'Nota do cofre B', content: _delta('b'));
+      final captured = await SnapshotDocument.capture(remote);
+      final future = SnapshotDocument(
+        schemaVersion: SnapshotDocument.currentSchemaVersion + 1,
+        createdAt: captured.createdAt,
+        deviceId: captured.deviceId,
+        appVersion: captured.appVersion,
+        notebooks: captured.notebooks,
+        notes: captured.notes,
+        tags: captured.tags,
+        noteTags: captured.noteTags,
+        attachments: captured.attachments,
+        settings: captured.settings,
+        syncIds: captured.syncIds,
+        tombstones: captured.tombstones,
+        templates: captured.templates,
+        noteVersions: captured.noteVersions,
+        reminders: captured.reminders,
+      );
+      final bytes = await SnapshotFile.seal(
+        document: future,
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+
+      await _waitUntilReady(container);
+      await _waitForVaultMetadata(container, vaultA.metadata.vaultId);
+      await expectLater(
+        container
+            .read(backupControllerProvider.notifier)
+            .restoreBytes(bytes: bytes, password: 'senha-cofre-b'),
+        throwsA(isA<FormatException>()),
+      );
+
+      final titles = (await database.allNotes()).map((note) => note.title);
+      expect(titles, contains('Nota do cofre A'));
+      expect(titles, isNot(contains('Nota do cofre B')));
+      expect(await database.allRecoveryPoints(), hasLength(1));
+      expect(storage.metadata?.vaultId, vaultA.metadata.vaultId);
+      expect(
+        container.read(vaultControllerProvider).metadata?.vaultId,
+        vaultA.metadata.vaultId,
+      );
+      expect(storage.clearCachedCalls, 0);
+      expect(drive.manifestBytes, isNull);
+      expect(drive.uploadedMetadata, isNull);
+    },
+  );
+
+  test(
+    'native cross-vault restore rejects a mid-restore failure without changes',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+      final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      storage.metadata = vaultA.metadata;
+      await database.createNote(
+        title: 'Nota do cofre A',
+        content: _delta('local'),
+      );
+      await database.addRecoveryPoint(
+        reason: 'Ponto do cofre A',
+        data: Uint8List.fromList([1]),
+        noteCount: 1,
+        attachmentCount: 0,
+      );
+      await remote.createNote(title: 'Nota do cofre B', content: _delta('b'));
+      final captured = await SnapshotDocument.capture(remote);
+      final duplicateNotes = <Map<String, dynamic>>[
+        ...captured.notes,
+        {...captured.notes.first, 'title': 'Nota duplicada'},
+      ];
+      final broken = SnapshotDocument(
+        schemaVersion: captured.schemaVersion,
+        createdAt: captured.createdAt,
+        deviceId: captured.deviceId,
+        appVersion: captured.appVersion,
+        notebooks: captured.notebooks,
+        notes: duplicateNotes,
+        tags: captured.tags,
+        noteTags: captured.noteTags,
+        attachments: captured.attachments,
+        settings: captured.settings,
+        syncIds: captured.syncIds,
+        tombstones: captured.tombstones,
+        templates: captured.templates,
+        noteVersions: captured.noteVersions,
+        reminders: captured.reminders,
+      );
+      final bytes = await SnapshotFile.seal(
+        document: broken,
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+
+      await _waitUntilReady(container);
+      await _waitForVaultMetadata(container, vaultA.metadata.vaultId);
+      await expectLater(
+        container
+            .read(backupControllerProvider.notifier)
+            .restoreBytes(bytes: bytes, password: 'senha-cofre-b'),
+        throwsA(anything),
+      );
+
+      final titles = (await database.allNotes()).map((note) => note.title);
+      expect(titles, contains('Nota do cofre A'));
+      expect(titles, isNot(contains('Nota do cofre B')));
+      expect(await database.allRecoveryPoints(), hasLength(1));
+      expect(storage.metadata?.vaultId, vaultA.metadata.vaultId);
+      expect(
+        container.read(vaultControllerProvider).metadata?.vaultId,
+        vaultA.metadata.vaultId,
+      );
+      expect(storage.clearCachedCalls, 0);
+      expect(drive.manifestBytes, isNull);
+    },
+  );
+
+  test(
+    'cross-vault restore does not overwrite a manifest from another vault',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+      final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      storage.metadata = vaultA.metadata;
+      await database.createNote(
+        title: 'Nota do cofre A',
+        content: _delta('local'),
+      );
+      await remote.createNote(title: 'Nota do cofre B', content: _delta('b'));
+      final bytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+      final foreignManifest = await SyncManifestFile.seal(
+        manifest: SyncManifest(
+          vaultId: vaultA.metadata.vaultId,
+          sequence: 5,
+          updatedAt: DateTime.now(),
+          deviceId: 'outro',
+          snapshotCount: 0,
+          deltaCount: 0,
+        ),
+        masterKey: vaultA.masterKey,
+      );
+      drive.manifestBytes = foreignManifest;
+
+      await _waitUntilReady(container);
+      await _waitForVaultMetadata(container, vaultA.metadata.vaultId);
+      await container
+          .read(backupControllerProvider.notifier)
+          .restoreBytes(bytes: bytes, password: 'senha-cofre-b');
+
+      expect(drive.manifestBytes, same(foreignManifest));
+      expect(drive.uploadedMetadata, isNull);
+      expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
+    },
+  );
+
+  test(
+    'native restore rolls back the database when vault adoption fails',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+      final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      storage.metadata = vaultA.metadata;
+      await database.createNote(
+        title: 'Nota do cofre A',
+        content: _delta('local'),
+      );
+      await database.addRecoveryPoint(
+        reason: 'Ponto do cofre A',
+        data: Uint8List.fromList([1]),
+        noteCount: 1,
+        attachmentCount: 0,
+      );
+      await remote.createNote(title: 'Nota do cofre B', content: _delta('b'));
+      final bytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+
+      await _waitUntilReady(container);
+      await _waitForVaultMetadata(container, vaultA.metadata.vaultId);
+      storage.failWriteMetadata = true;
+      await expectLater(
+        container
+            .read(backupControllerProvider.notifier)
+            .restoreBytes(bytes: bytes, password: 'senha-cofre-b'),
+        throwsA(anything),
+      );
+
+      final titles = (await database.allNotes()).map((note) => note.title);
+      expect(titles, contains('Nota do cofre A'));
+      expect(titles, isNot(contains('Nota do cofre B')));
+      expect(await database.allRecoveryPoints(), hasLength(1));
+      expect(storage.metadata?.vaultId, vaultA.metadata.vaultId);
+      expect(
+        container.read(vaultControllerProvider).metadata?.vaultId,
+        vaultA.metadata.vaultId,
+      );
+      expect(drive.manifestBytes, isNull);
     },
   );
 
@@ -928,6 +1292,14 @@ void main() {
         .open(creation.masterKey);
     expect(manifest.vaultId, creation.metadata.vaultId);
     expect(manifest.sequence, greaterThan(0));
+    expect(manifest.formatVersion, SyncManifest.currentFormatVersion);
+    expect(manifest.artifacts, isNotEmpty);
+    expect(
+      manifest.artifacts.every(
+        (artifact) => RegExp(r'^[0-9a-f]{64}$').hasMatch(artifact.sha256),
+      ),
+      isTrue,
+    );
     expect(
       int.parse(await database.getSetting('syncManifestSequence') ?? '0'),
       manifest.sequence,
@@ -1303,6 +1675,272 @@ void main() {
       );
       expect(synced.content, contains('editada com relógio atrasado'));
       expect(await second.unresolvedConflictCount(), 0);
+    },
+  );
+
+  test(
+    'separate-database restore failure leaves the previous vault intact',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      final installer = _FakeVaultDatabaseInstaller(
+        requiresSeparateDatabase: true,
+      )..installError = StateError('install failed');
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+          vaultDatabaseInstallerProvider.overrideWithValue(installer),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+      final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      storage.metadata = vaultA.metadata;
+      await database.createNote(
+        title: 'Nota do cofre A',
+        content: _delta('local'),
+      );
+      await database.addRecoveryPoint(
+        reason: 'Ponto do cofre A',
+        data: Uint8List.fromList([1]),
+        noteCount: 1,
+        attachmentCount: 0,
+      );
+      await remote.createNote(title: 'Nota do cofre B', content: _delta('b'));
+      final bytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+
+      await _waitUntilReady(container);
+      await _waitForVaultMetadata(container, vaultA.metadata.vaultId);
+      await expectLater(
+        container
+            .read(backupControllerProvider.notifier)
+            .restoreBytes(bytes: bytes, password: 'senha-cofre-b'),
+        throwsA(anything),
+      );
+
+      final titles = (await database.allNotes()).map((note) => note.title);
+      expect(titles, contains('Nota do cofre A'));
+      expect(titles, isNot(contains('Nota do cofre B')));
+      expect(await database.allRecoveryPoints(), hasLength(1));
+      expect(storage.metadata?.vaultId, vaultA.metadata.vaultId);
+      expect(
+        container.read(vaultControllerProvider).metadata?.vaultId,
+        vaultA.metadata.vaultId,
+      );
+      expect(storage.clearCachedCalls, 0);
+      expect(installer.installCalls, 1);
+      expect(installer.reloadCalls, 0);
+      expect(drive.manifestBytes, isNull);
+    },
+  );
+
+  test('rejects a sync delta when restoring a full backup', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-delta-restore');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await database.createNote(
+      title: 'Nota local',
+      content: _delta('preservar'),
+    );
+    await remote.createNote(title: 'Nota remota', content: _delta('remota'));
+    final delta = await SnapshotDocument.captureDelta(remote, since: null);
+    final bytes = await SnapshotFile.seal(
+      document: delta!,
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    await expectLater(
+      container
+          .read(backupControllerProvider.notifier)
+          .restoreBytes(bytes: bytes, session: session),
+      throwsA(isA<FormatException>()),
+    );
+
+    final titles = (await database.allNotes()).map((note) => note.title);
+    expect(titles, contains('Nota local'));
+    expect(titles, isNot(contains('Nota remota')));
+    expect(await database.allRecoveryPoints(), isEmpty);
+    expect(drive.manifestBytes, isNull);
+    expect(drive.uploadedMetadata, isNull);
+  });
+
+  test('rejects a full snapshot in the incremental delta path', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-snap-delta');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await database.createNote(
+      title: 'Nota local',
+      content: _delta('preservar'),
+    );
+    await remote.createNote(title: 'Nota remota', content: _delta('remota'));
+    final bytes = await SnapshotFile.seal(
+      document: await SnapshotDocument.capture(remote),
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    drive.deltas['remote_delta.fnec'] = bytes;
+    drive.deltaDates['remote_delta.fnec'] = DateTime.now();
+
+    await _waitUntilReady(container);
+    final ok = await container
+        .read(backupControllerProvider.notifier)
+        .syncNow(session);
+    expect(ok, isFalse);
+    expect(container.read(backupControllerProvider).error, isNotNull);
+
+    final titles = (await database.allNotes()).map((note) => note.title);
+    expect(titles, contains('Nota local'));
+    expect(titles, isNot(contains('Nota remota')));
+    expect(await database.allRecoveryPoints(), isEmpty);
+    expect(await database.getSetting('appliedDeltaFiles'), isNull);
+    expect(drive.snapshots, isEmpty);
+    expect(drive.manifestBytes, isNull);
+  });
+
+  test(
+    'manifest rejects a replaced snapshot before any local mutation',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final currentRemote = AppDatabase(NativeDatabase.memory());
+      final oldRemote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      addTearDown(currentRemote.close);
+      addTearDown(oldRemote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-replay');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await database.createNote(
+        title: 'Nota local',
+        content: _delta('preservar'),
+      );
+      await currentRemote.createNote(
+        title: 'Snapshot atual',
+        content: _delta('atual'),
+      );
+      await oldRemote.createNote(
+        title: 'Snapshot antigo',
+        content: _delta('antigo'),
+      );
+      final currentBytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(currentRemote),
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      final oldBytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(oldRemote),
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.snapshots['snap.fnec'] = currentBytes;
+      drive.snapshotDates['snap.fnec'] = DateTime.now();
+      drive.manifestBytes = await SyncManifestFile.seal(
+        manifest: SyncManifest(
+          vaultId: creation.metadata.vaultId,
+          sequence: 10,
+          updatedAt: DateTime.now(),
+          deviceId: 'outro',
+          snapshotCount: 1,
+          deltaCount: 0,
+          artifacts: [
+            SyncManifestArtifact(
+              id: 'snap.fnec',
+              name: 'snap.fnec',
+              kind: SnapshotDocumentKind.snapshot,
+              sha256: sha256.convert(currentBytes).toString(),
+              sequence: 10,
+            ),
+          ],
+        ),
+        masterKey: creation.masterKey,
+      );
+      final manifestBefore = drive.manifestBytes!;
+      // A malicious provider swaps the valid ciphertext while keeping the
+      // authenticated manifest untouched.
+      drive.snapshots['snap.fnec'] = oldBytes;
+
+      await _waitUntilReady(container);
+      final ok = await container
+          .read(backupControllerProvider.notifier)
+          .syncNow(session);
+      expect(ok, isFalse);
+      expect(container.read(backupControllerProvider).error, isNotNull);
+
+      final titles = (await database.allNotes()).map((note) => note.title);
+      expect(titles, contains('Nota local'));
+      expect(titles, isNot(contains('Snapshot antigo')));
+      expect(titles, isNot(contains('Snapshot atual')));
+      expect(await database.allRecoveryPoints(), isEmpty);
+      expect(await database.getSetting('lastSyncAt'), isNull);
+      expect(await database.getSetting('syncManifestSequence'), isNull);
+      expect(drive.manifestBytes, same(manifestBefore));
+      expect(drive.uploadedMetadata, isNull);
+      expect(drive.snapshots['snap.fnec'], same(oldBytes));
     },
   );
 }

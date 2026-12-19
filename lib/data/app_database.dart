@@ -784,6 +784,7 @@ class AppDatabase extends _$AppDatabase {
     String? title,
     String? content,
     DateTime? updatedAt,
+    bool recordVersion = true,
   }) async {
     final current = await getNote(id);
     if (current == null) {
@@ -794,7 +795,9 @@ class AppDatabase extends _$AppDatabase {
     if (newTitle == current.title && newContent == current.content) {
       return;
     }
-    await recordNoteVersion(id);
+    if (recordVersion) {
+      await recordNoteVersion(id);
+    }
     await (update(notes)..where((t) => t.id.equals(id))).write(
       NotesCompanion(
         title: Value(newTitle),
@@ -890,6 +893,14 @@ class AppDatabase extends _$AppDatabase {
           (row) => OrderingTerm(expression: row.id, mode: OrderingMode.desc),
         ]))
         .get();
+  }
+
+  Future<void> deleteNoteVersions(Iterable<int> ids) async {
+    final values = ids.toSet().toList();
+    if (values.isEmpty) {
+      return;
+    }
+    await (delete(noteVersions)..where((row) => row.id.isIn(values))).go();
   }
 
   Future<void> recordNoteVersion(int noteId) async {
@@ -1215,6 +1226,29 @@ class AppDatabase extends _$AppDatabase {
         // FTS is optional; the table may not exist.
       }
     });
+  }
+
+  /// Returns true if any user table still contains rows after a delete-all.
+  Future<bool> hasAnyUserData() async {
+    final row = await customSelect('''
+      SELECT
+        (SELECT COUNT(*) FROM notebooks) +
+        (SELECT COUNT(*) FROM notes) +
+        (SELECT COUNT(*) FROM tags) +
+        (SELECT COUNT(*) FROM note_tags) +
+        (SELECT COUNT(*) FROM attachments) +
+        (SELECT COUNT(*) FROM settings) +
+        (SELECT COUNT(*) FROM sync_ids) +
+        (SELECT COUNT(*) FROM sync_tombstones) +
+        (SELECT COUNT(*) FROM note_templates) +
+        (SELECT COUNT(*) FROM note_versions) +
+        (SELECT COUNT(*) FROM recovery_points) +
+        (SELECT COUNT(*) FROM reminders) +
+        (SELECT COUNT(*) FROM attachment_texts) +
+        (SELECT COUNT(*) FROM note_image_texts) +
+        (SELECT COUNT(*) FROM note_conflicts) AS total
+    ''').getSingle();
+    return row.read<int>('total') > 0;
   }
 
   Future<int> recordNoteConflict({

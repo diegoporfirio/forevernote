@@ -938,6 +938,22 @@ const Map<String, String> englishStrings = <String, String>{
   'Cabeçalho de backup truncado.': 'Truncated backup header.',
 
   'Metadados do cofre não encontrados.': 'Vault metadata not found.',
+  'Tipo de arquivo de backup inválido.': 'Invalid backup file type.',
+  'Este arquivo é um delta de sincronização e não pode ser restaurado como backup completo.':
+      'This file is a sync delta and cannot be restored as a full backup.',
+  'Um delta de sincronização não pode ser restaurado como backup completo.':
+      'A sync delta cannot be restored as a full backup.',
+  'Um backup completo não pode ser aplicado como delta de sincronização.':
+      'A full backup cannot be applied as a sync delta.',
+  'O tipo declarado no arquivo de backup não confere.':
+      'The declared backup file type does not match.',
+  'Um arquivo remoto não está listado no manifesto de sincronização. Nada foi aplicado.':
+      'A remote file is not listed in the sync manifest. Nothing was applied.',
+  'O conteúdo de um arquivo remoto não corresponde ao manifesto de sincronização. Nada foi aplicado.':
+      'A remote file does not match the sync manifest. Nothing was applied.',
+  'O vault.json remoto está corrompido.': 'The remote vault.json is corrupted.',
+  'O vault.json remoto está corrompido: {error}':
+      'The remote vault.json is corrupted: {error}',
 
   'Arquivo .enex inválido: {error}': 'Invalid .enex file: {error}',
 
@@ -1057,6 +1073,15 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Não foi possível apagar tudo: {error}':
       'Could not delete everything: {error}',
+  'A pasta do ForeverNote ainda existe no Google Drive após a exclusão.':
+      'The ForeverNote folder still exists on Google Drive after deletion.',
+  'Não foi possível confirmar que todos os dados locais foram apagados.':
+      'Could not confirm that all local data was deleted.',
+  'A exclusão de dados está em andamento. Aguarde a conclusão.':
+      'Data deletion is in progress. Wait for it to finish.',
+  'Outra operação de backup está em andamento. Aguarde a conclusão.':
+      'Another backup operation is in progress. Wait for it to finish.',
+  'Operação cancelada.': 'Operation cancelled.',
 
   'Apagar todos os dados?': 'Delete all data?',
 
@@ -1188,6 +1213,10 @@ const Map<String, String> englishStrings = <String, String>{
       'Select text only, without images or attachments.',
 
   'Texto criptografado.': 'Text encrypted.',
+  'Texto criptografado. Backups antigos ainda podem conter o texto.':
+      'Text encrypted. Old backups may still contain the text.',
+  'Backups antigos (arquivos .fnec ou Google Drive) podem ainda conter este texto sem criptografia. Apague-os se precisar removê-lo.': 'Old backups (.fnec files or Google Drive) may still contain this text without encryption. Delete them if you need to remove it.',
+  'Gerenciar backups': 'Manage backups',
 
   'Criptografar trecho': 'Encrypt selection',
 

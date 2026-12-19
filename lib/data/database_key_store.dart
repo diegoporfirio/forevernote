@@ -5,6 +5,31 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Minimal interface around the OS secure storage so tests can inject read and
+/// write failures without touching platform channels.
+abstract class SecureKeyStorage {
+  Future<String?> read();
+  Future<void> write(String value);
+  Future<void> delete();
+}
+
+class FlutterSecureKeyStorage implements SecureKeyStorage {
+  const FlutterSecureKeyStorage();
+
+  static const FlutterSecureStorage _storage = FlutterSecureStorage();
+  static const String _secureKey = 'forevernote.db.key.v1';
+
+  @override
+  Future<String?> read() => _storage.read(key: _secureKey);
+
+  @override
+  Future<void> write(String value) =>
+      _storage.write(key: _secureKey, value: value);
+
+  @override
+  Future<void> delete() => _storage.delete(key: _secureKey);
+}
+
 /// Stores the local database encryption key.
 ///
 /// On platforms with secure storage available, the key lives in
@@ -13,11 +38,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// encrypted, but that protection is weaker and should be avoided in
 /// distribution.
 class DatabaseKeyStore {
-  const DatabaseKeyStore();
+  const DatabaseKeyStore({
+    this.secureStorage = const FlutterSecureKeyStorage(),
+  });
 
-  static const String _secureKey = 'forevernote.db.key.v1';
   static const String _fallbackKey = 'forevernote.db.key.fallback.v1';
   static const int _keyLength = 32;
+
+  final SecureKeyStorage secureStorage;
 
   Future<String> getOrCreateHexKey() async {
     final encoded = await _readOrCreateEncoded();
@@ -34,12 +62,12 @@ class DatabaseKeyStore {
   /// key. New installations do not store any key.
   Future<String?> readStoredEncoded() async {
     try {
-      final secure = await const FlutterSecureStorage().read(key: _secureKey);
+      final secure = await secureStorage.read();
       if (secure != null && secure.isNotEmpty) {
         return secure;
       }
     } catch (_) {
-      // No secure storage: try the fallback.
+      // No secure storage: try the legacy fallback below.
     }
     final preferences = await SharedPreferences.getInstance();
     final fallback = preferences.getString(_fallbackKey);
@@ -52,7 +80,7 @@ class DatabaseKeyStore {
   /// Removes the persisted key (used after re-encrypting the web database).
   Future<void> deleteStoredKey() async {
     try {
-      await const FlutterSecureStorage().delete(key: _secureKey);
+      await secureStorage.delete();
     } catch (_) {
       // Ignore.
     }
@@ -61,53 +89,60 @@ class DatabaseKeyStore {
   }
 
   Future<String> _readOrCreateEncoded() async {
-    const secure = FlutterSecureStorage();
     String? encoded;
-
     try {
-      encoded = await secure.read(key: _secureKey);
-    } catch (_) {
-      encoded = null;
+      encoded = await secureStorage.read();
+    } catch (error) {
+      // A failed read must never be treated as "no key": generating and
+      // storing a new key would make the existing database unreadable.
+      throw StateError(
+        'Não foi possível ler a chave do banco local no armazenamento seguro: '
+        '$error',
+      );
     }
 
-    if (encoded == null || encoded.isEmpty) {
+    if (encoded != null && encoded.isNotEmpty) {
+      // The secure copy is authoritative; a leftover legacy copy is stale.
       final preferences = await SharedPreferences.getInstance();
-      encoded = preferences.getString(_fallbackKey);
-    }
-
-    if (encoded == null || encoded.isEmpty) {
-      final random = Random.secure();
-      final bytes = List<int>.generate(_keyLength, (_) => random.nextInt(256));
-      encoded = base64Encode(bytes);
-      var savedSecurely = false;
-      try {
-        await secure.write(key: _secureKey, value: encoded);
-        savedSecurely = true;
-      } catch (_) {
-        savedSecurely = false;
-      }
-      if (!savedSecurely) {
-        if (!kDebugMode) {
-          throw StateError(
-            'O armazenamento seguro do sistema não está disponível. '
-            'Assine o aplicativo para criar a chave do banco local.',
-          );
-        }
-        final preferences = await SharedPreferences.getInstance();
-        await preferences.setString(_fallbackKey, encoded);
+      if (preferences.containsKey(_fallbackKey)) {
+        await preferences.remove(_fallbackKey);
       }
       return encoded;
     }
 
-    // If the key came from the fallback, try to copy it to secure storage
-    // so a future signed build keeps opening the same database.
-    try {
-      final secureValue = await secure.read(key: _secureKey);
-      if (secureValue == null || secureValue.isEmpty) {
-        await secure.write(key: _secureKey, value: encoded);
+    // Only after a successful read explicitly reported "absent" may we look
+    // at the legacy fallback or generate a new key.
+    final preferences = await SharedPreferences.getInstance();
+    final fallback = preferences.getString(_fallbackKey);
+    if (fallback != null && fallback.isNotEmpty) {
+      try {
+        await secureStorage.write(fallback);
+        // Only remove the weaker copy after it is safely in secure storage.
+        await preferences.remove(_fallbackKey);
+      } catch (_) {
+        // Keep the legacy fallback if migration is not possible right now.
       }
+      return fallback;
+    }
+
+    final random = Random.secure();
+    final bytes = List<int>.generate(_keyLength, (_) => random.nextInt(256));
+    encoded = base64Encode(bytes);
+    var savedSecurely = false;
+    try {
+      await secureStorage.write(encoded);
+      savedSecurely = true;
     } catch (_) {
-      // Keep the fallback.
+      savedSecurely = false;
+    }
+    if (!savedSecurely) {
+      if (!kDebugMode) {
+        throw StateError(
+          'O armazenamento seguro do sistema não está disponível. '
+          'Assine o aplicativo para criar a chave do banco local.',
+        );
+      }
+      await preferences.setString(_fallbackKey, encoded);
     }
     return encoded;
   }

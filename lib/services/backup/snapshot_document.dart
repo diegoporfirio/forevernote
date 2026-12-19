@@ -7,6 +7,10 @@ import '../../core/delta_utils.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 
+/// Purpose of a sealed `.fnec` payload. Snapshots replace all local data on
+/// restore; deltas are partial documents that may only be merged.
+enum SnapshotDocumentKind { snapshot, delta }
+
 /// Represents a complete snapshot of the local database, ready to be compressed
 /// and encrypted.
 class SnapshotDocument {
@@ -26,6 +30,8 @@ class SnapshotDocument {
     this.templates = const [],
     this.noteVersions = const [],
     this.reminders = const [],
+    this.documentKind = SnapshotDocumentKind.snapshot,
+    this.legacyDocumentKind = false,
   });
 
   static const int currentSchemaVersion = 6;
@@ -45,12 +51,17 @@ class SnapshotDocument {
   final List<Map<String, dynamic>> templates;
   final List<Map<String, dynamic>> noteVersions;
   final List<Map<String, dynamic>> reminders;
+  final SnapshotDocumentKind documentKind;
+
+  /// True only for payloads produced before [documentKind] was serialized.
+  final bool legacyDocumentKind;
 
   int get noteCount => notes.length;
   int get attachmentCount => attachments.length;
 
   Map<String, dynamic> toJson() => {
     'schemaVersion': schemaVersion,
+    'documentKind': documentKind.name,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'deviceId': deviceId,
     'appVersion': appVersion,
@@ -79,6 +90,22 @@ class SnapshotDocument {
           .toList();
     }
 
+    final rawKind = json['documentKind'];
+    SnapshotDocumentKind documentKind;
+    var legacyDocumentKind = false;
+    if (rawKind == null) {
+      documentKind = SnapshotDocumentKind.snapshot;
+      legacyDocumentKind = true;
+    } else if (rawKind is String) {
+      documentKind = switch (rawKind) {
+        'snapshot' => SnapshotDocumentKind.snapshot,
+        'delta' => SnapshotDocumentKind.delta,
+        _ => throw FormatException(AppStrings.tr('Backup inválido.')),
+      };
+    } else {
+      throw FormatException(AppStrings.tr('Backup inválido.'));
+    }
+
     return SnapshotDocument(
       schemaVersion: json['schemaVersion'] as int? ?? 1,
       createdAt:
@@ -97,6 +124,8 @@ class SnapshotDocument {
       templates: list('templates'),
       noteVersions: list('noteVersions'),
       reminders: list('reminders'),
+      documentKind: documentKind,
+      legacyDocumentKind: legacyDocumentKind,
     );
   }
 
@@ -349,10 +378,18 @@ class SnapshotDocument {
       tombstones: changedTombstones,
       templates: full.templates,
       reminders: changedReminders,
+      documentKind: SnapshotDocumentKind.delta,
     );
   }
 
-  Future<void> restoreInto(AppDatabase database) async {
+  void validateForRestore() {
+    if (documentKind == SnapshotDocumentKind.delta) {
+      throw FormatException(
+        AppStrings.tr(
+          'Este arquivo é um delta de sincronização e não pode ser restaurado como backup completo.',
+        ),
+      );
+    }
     if (schemaVersion > currentSchemaVersion) {
       throw FormatException(
         AppStrings.tr(
@@ -360,6 +397,13 @@ class SnapshotDocument {
         ),
       );
     }
+  }
+
+  Future<void> restoreInto(
+    AppDatabase database, {
+    bool clearRecoveryPoints = false,
+  }) async {
+    validateForRestore();
 
     await database.transaction(() async {
       // Derived search data is rebuilt after the rows are restored. Clear the
@@ -386,6 +430,9 @@ class SnapshotDocument {
       await database.delete(database.notes).go();
       await database.delete(database.notebooks).go();
       await database.delete(database.settings).go();
+      if (clearRecoveryPoints) {
+        await database.delete(database.recoveryPoints).go();
+      }
 
       for (final row in notebooks) {
         await database

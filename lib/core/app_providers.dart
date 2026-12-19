@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
 import '../data/vault_database_installer.dart';
+import '../services/maintenance/vault_operation_coordinator.dart';
 
 // -----------------------------------------------------------------------------
 // Local database
@@ -41,6 +42,15 @@ class OperationFlagController extends Notifier<bool> {
 
   void set(bool value) => state = value;
 }
+
+/// Coordinates sync, backup, restore and delete-all so they never overlap.
+final vaultOperationCoordinatorProvider = Provider<VaultOperationCoordinator>((
+  ref,
+) {
+  final coordinator = VaultOperationCoordinator();
+  ref.onDispose(coordinator.dispose);
+  return coordinator;
+});
 
 /// Indicates that a long operation (OAuth, backup, sync) is in progress so the
 /// lock on leaving the app does not interrupt the flow.

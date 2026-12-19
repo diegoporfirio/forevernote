@@ -14,6 +14,7 @@ import 'web_clipper_service.dart';
 import 'reminders/local_notification_scheduler.dart';
 import 'reminders/reminder_scheduler.dart';
 import 'reminders/reminder_service.dart';
+import 'security/snippet_crypto.dart';
 import 'search/attachment_text_extractor.dart';
 import 'search/apple_vision_ocr_service.dart';
 import 'search/ocr_service.dart';
@@ -98,6 +99,10 @@ final webClipperServiceProvider = Provider<WebClipperService>((ref) {
 
 final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
   return LocalNotificationReminderScheduler();
+});
+
+final snippetCryptoProvider = Provider<SnippetCrypto>((ref) {
+  return SnippetCrypto();
 });
 
 final reminderServiceProvider = Provider<ReminderService>((ref) {
