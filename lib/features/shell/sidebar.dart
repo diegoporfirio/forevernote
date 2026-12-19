@@ -13,6 +13,7 @@ import '../backup/selective_export_dialog.dart';
 import '../backup/sync_status_widgets.dart';
 import '../notes/notes_actions.dart';
 import '../notes/notes_providers.dart';
+import '../notes/quick_switcher_dialog.dart';
 import '../../security/vault_controller.dart';
 
 class Sidebar extends ConsumerWidget {
@@ -150,6 +151,11 @@ class Sidebar extends ConsumerWidget {
                 children: [
                   const AppLogo(markSize: 34, fontSize: 20),
                   const Spacer(),
+                  IconButton(
+                    tooltip: context.tr('Ir para a nota'),
+                    onPressed: () => showQuickSwitcherDialog(context, ref),
+                    icon: const Icon(Icons.search, size: 19),
+                  ),
                   if (onNavigated != null)
                     IconButton(
                       tooltip: context.tr('Fechar menu'),

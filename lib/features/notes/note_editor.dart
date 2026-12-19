@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/delta_utils.dart';
+import '../../core/internal_links.dart';
 import '../../core/formatting.dart';
 import '../../services/service_providers.dart';
 import '../backup/sync_status_widgets.dart';
@@ -147,7 +148,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     if (quill == null) {
       return _editing.lastSavedContent;
     }
-    return jsonEncode(quill.document.toDelta().toJson());
+    return stripInternalLinks(jsonEncode(quill.document.toDelta().toJson()));
   }
 
   @override
@@ -196,14 +197,45 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     super.dispose();
   }
 
+  int _initializeToken = 0;
+
   void _initialize(Note note, {bool force = false}) {
     if (!force && _loadedNoteId == note.id) {
       return;
     }
+    final token = ++_initializeToken;
+    if (note.content.contains('[[')) {
+      _loadInternalLinksContent(note.content).then((annotated) {
+        if (!mounted || _disposed || token != _initializeToken) {
+          return;
+        }
+        _applyLoadedNote(note, annotated);
+      });
+      return;
+    }
+    _applyLoadedNote(note, note.content);
+  }
+
+  Future<String> _loadInternalLinksContent(String content) async {
+    final notes = await _database.allNotes();
+    final byTitle = <String, int>{};
+    for (final note in notes) {
+      final title = note.title.trim().toLowerCase();
+      if (title.isNotEmpty) {
+        byTitle.putIfAbsent(title, () => note.id);
+      }
+    }
+    return annotateInternalLinks(
+      content,
+      (title) => byTitle[title.trim().toLowerCase()],
+    );
+  }
+
+  void _applyLoadedNote(Note note, String annotatedContent) {
     _editing.cancelScheduledSave();
     _quill?.removeListener(_scheduleSave);
     _quill?.dispose();
-    final document = _documentFromJson(note.content);
+    final document = _documentFromJson(annotatedContent);
     final controller = QuillController(
       document: document,
       selection: const TextSelection.collapsed(offset: 0),
@@ -867,6 +899,17 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
         ref.watch(attachmentsProvider(note.id)).value ?? const [];
     final reminders =
         ref.watch(noteRemindersProvider(note.id)).value ?? const [];
+    final backlinks = note.title.trim().isEmpty
+        ? const <Note>[]
+        : (ref
+                  .watch(
+                    backlinksProvider((
+                      title: note.title,
+                      excludeNoteId: note.id,
+                    )),
+                  )
+                  .value ??
+              const <Note>[]);
     final notebook = notebooks
         .where((n) => n.id == note.notebookId)
         .firstOrNull;
@@ -1020,6 +1063,16 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                     const TableEmbedBuilder(),
                   ],
                   onLaunchUrl: (url) async {
+                    final linkedNoteId = internalLinkNoteId(url);
+                    if (linkedNoteId != null) {
+                      ref
+                          .read(selectedNoteIdProvider.notifier)
+                          .select(linkedNoteId);
+                      if (widget.isPage) {
+                        unawaited(context.push('/note/$linkedNoteId'));
+                      }
+                      return;
+                    }
                     final videoId = youtubeVideoId(url);
                     if (videoId != null) {
                       await showYoutubePlayerDialog(context, videoId);
@@ -1058,6 +1111,16 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               ),
             ),
           ),
+          if (backlinks.isNotEmpty)
+            _BacklinksBar(
+              notes: backlinks,
+              onOpen: (linked) {
+                ref.read(selectedNoteIdProvider.notifier).select(linked.id);
+                if (widget.isPage) {
+                  unawaited(context.push('/note/${linked.id}'));
+                }
+              },
+            ),
           if (attachments.isNotEmpty)
             _AttachmentsBar(
               attachments: attachments,
@@ -1884,6 +1947,60 @@ class _AttachmentsBar extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BacklinksBar extends StatelessWidget {
+  const _BacklinksBar({required this.notes, required this.onOpen});
+
+  final List<Note> notes;
+  final ValueChanged<Note> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted.withValues(alpha: 0.55),
+        border: Border(top: BorderSide(color: palette.divider)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Icon(Icons.link, size: 16, color: palette.inkMuted),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  context.tr('Mencionada em:'),
+                  style: context.texts.labelSmall?.copyWith(
+                    color: palette.inkMuted,
+                  ),
+                ),
+                for (final note in notes)
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      note.title.trim().isEmpty
+                          ? context.tr('Sem título')
+                          : note.title,
+                    ),
+                    onPressed: () => onOpen(note),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );

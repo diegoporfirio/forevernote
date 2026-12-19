@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/app_theme.dart';
+import '../../core/formatting.dart';
+import '../../data/app_database.dart';
+import '../../l10n/app_strings.dart';
+import 'notes_providers.dart';
+
+Future<void> showQuickSwitcherDialog(BuildContext context, WidgetRef ref) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => const _QuickSwitcherDialog(),
+  );
+}
+
+class _QuickSwitcherDialog extends ConsumerStatefulWidget {
+  const _QuickSwitcherDialog();
+
+  @override
+  ConsumerState<_QuickSwitcherDialog> createState() =>
+      _QuickSwitcherDialogState();
+}
+
+class _QuickSwitcherDialogState extends ConsumerState<_QuickSwitcherDialog> {
+  final _controller = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _open(Note note) {
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final router = wide ? null : GoRouter.of(context);
+    ref.read(selectedNoteIdProvider.notifier).select(note.id);
+    Navigator.of(context).pop();
+    if (router != null) {
+      router.push('/note/${note.id}');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final notes = ref.watch(allActiveNotesProvider).value ?? const <Note>[];
+    final query = _query.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? notes
+        : notes
+              .where(
+                (note) =>
+                    note.title.toLowerCase().contains(query) ||
+                    note.plainText.toLowerCase().contains(query),
+              )
+              .toList();
+    final visible = filtered.take(60).toList();
+    return AlertDialog(
+      title: Text(context.tr('Ir para a nota')),
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      content: SizedBox(
+        width: 520,
+        height: 420,
+        child: Column(
+          children: [
+            TextField(
+              key: const ValueKey('quick-switcher-field'),
+              controller: _controller,
+              autofocus: true,
+              onChanged: (value) => setState(() => _query = value),
+              onSubmitted: (_) {
+                if (visible.isNotEmpty) {
+                  _open(visible.first);
+                }
+              },
+              decoration: InputDecoration(
+                hintText: context.tr('Buscar por título ou conteúdo…'),
+                prefixIcon: const Icon(Icons.search, size: 18),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: visible.isEmpty
+                  ? Center(
+                      child: Text(
+                        context.tr('Nenhuma nota encontrada.'),
+                        style: context.texts.bodySmall?.copyWith(
+                          color: palette.inkMuted,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (context, index) {
+                        final note = visible[index];
+                        final title = note.title.trim().isEmpty
+                            ? context.tr('Sem título')
+                            : note.title.trim();
+                        return ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                          ),
+                          leading: const Icon(Icons.notes_outlined, size: 18),
+                          title: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            [
+                              formatNoteTimestamp(note.updatedAt),
+                              if (note.plainText.trim().isNotEmpty)
+                                notePreview(note.plainText, maxLength: 60),
+                            ].join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.texts.bodySmall?.copyWith(
+                              color: palette.inkMuted,
+                            ),
+                          ),
+                          onTap: () => _open(note),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.tr('Fechar')),
+        ),
+      ],
+    );
+  }
+}

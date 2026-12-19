@@ -37,7 +37,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 3 | 2 |
-| New features | 10 | 6 | 4 |
+| New features | 10 | 7 | 3 |
 
 Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
@@ -432,7 +432,7 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
     configurable sort.
 - [x] **F-6 — History checkpoints and diff**
   - Named milestones and comparison before restore, reusing conflict UI.
-- [ ] **F-7 — Quick Switcher and internal links**
+- [x] **F-7 — Quick Switcher and internal links**
   - Ctrl/Cmd+K, `[[Note]]` links and locally computed backlinks.
 - [ ] **F-8 — Quick Capture and Clipper as extension**
   - Android/iOS share target, desktop shortcuts and browser extension to avoid
@@ -531,3 +531,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | F-5 | Extended note filters with no notebook/no tag/has attachments/overdue reminder/updated within 7/30 days and sorting, implemented SQL + FTS query support, persisted saved searches in settings, and added a filters/saved-searches dialog with chip toggles and header badge. | `notes_filter_test` JSON/filter SQL/saved search persistence/dialog widget; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-4 | Added `SelectiveExportService` for encrypted selective `.fnec` snapshots (notes + related notebook/tags/attachments/versions/reminders/media) and portable ZIPs (Markdown, HTML, attachments, manifest); added export dialog with notebook/selection scope and format options accessible from sidebar/settings. | `selective_export_test` subset snapshot/restore + ZIP contents; `selective_export_dialog_test` widget; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-3 | Added multi-select mode in the notes list (long-press/menu), bulk action toolbar with select-all/clear, pin/unpin, move to notebook, add tags, trash/restore, export selected; `NotesBulkActions` snapshots prior state and restores it for one aggregated undo snackbar. | `notes_bulk_actions_test` service state/undo + widget selection/bulk pin/undo; analyzer/formatter | Stage 4 partial commit |
+| 2026-12-19 | F-7 | Added Ctrl/Cmd+K (and sidebar button) quick switcher dialog filtering notes by title/content, wiki `[[Note]]` annotation into clickable internal links with stable normalization on save, editor navigation handling, and locally computed backlinks query + backlink chips in the editor. | `internal_links_test` annotate/strip/backlinks query/editor annotation + backlinks UI; `quick_switcher_test` filter/open widget; analyzer/formatter | Stage 4 partial commit |

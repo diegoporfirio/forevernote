@@ -906,6 +906,32 @@ class AppDatabase extends _$AppDatabase {
     return (select(notes)..where((t) => t.id.equals(id))).watchSingleOrNull();
   }
 
+  /// Finds active notes whose visible text mentions `[[title]]`.
+  Stream<List<Note>> watchBacklinks(String title, {int? excludeNoteId}) {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) {
+      return Stream<List<Note>>.value(const <Note>[]);
+    }
+    final escaped = trimmed
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
+    final pattern = '%[[$escaped]]%';
+    final statement = select(notes)
+      ..where(
+        (row) =>
+            row.isTrashed.equals(false) &
+            row.plainText.like(pattern, escapeChar: r'\'),
+      );
+    if (excludeNoteId != null) {
+      statement.where((row) => row.id.isNotValue(excludeNoteId));
+    }
+    statement.orderBy([
+      (row) => OrderingTerm(expression: row.updatedAt, mode: OrderingMode.desc),
+    ]);
+    return statement.watch();
+  }
+
   Future<Note?> getNote(int id) {
     return (select(notes)..where((t) => t.id.equals(id))).getSingleOrNull();
   }

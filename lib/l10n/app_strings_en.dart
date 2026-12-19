@@ -1479,6 +1479,10 @@ const Map<String, String> englishStrings = <String, String>{
   'Notas restauradas.': 'Notes restored.',
   'Não foi possível concluir a ação: {error}':
       'Could not complete the action: {error}',
+  'Ir para a nota': 'Go to note',
+  'Buscar por título ou conteúdo…': 'Search by title or content…',
+  'Nenhuma nota encontrada.': 'No note found.',
+  'Mencionada em:': 'Mentioned in:',
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',

@@ -279,6 +279,22 @@ class SelectedNoteController extends Notifier<int?> {
   void clear() => state = null;
 }
 
+final allActiveNotesProvider = StreamProvider<List<Note>>((ref) {
+  return ref
+      .watch(databaseProvider)
+      .watchNotes(sort: NoteSortOrder.updatedDesc);
+});
+
+final backlinksProvider =
+    StreamProvider.family<List<Note>, ({String title, int? excludeNoteId})>((
+      ref,
+      key,
+    ) {
+      return ref
+          .watch(databaseProvider)
+          .watchBacklinks(key.title, excludeNoteId: key.excludeNoteId);
+    });
+
 final selectedNoteIdProvider = NotifierProvider<SelectedNoteController, int?>(
   SelectedNoteController.new,
 );

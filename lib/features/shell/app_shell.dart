@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
 import '../notes/notes_area.dart';
+import '../notes/quick_switcher_dialog.dart';
 import 'sidebar.dart';
 
 class AppShell extends ConsumerStatefulWidget {
@@ -20,34 +22,45 @@ class _AppShellState extends ConsumerState<AppShell> {
     final palette = context.palette;
     final width = MediaQuery.sizeOf(context).width;
     final showSidebar = width >= 1080;
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: palette.paper,
-      drawer: showSidebar
-          ? null
-          : Drawer(
-              width: 296,
-              backgroundColor: palette.sidebar,
-              shape: const RoundedRectangleBorder(),
-              child: Sidebar(
-                onNavigated: () {
-                  _scaffoldKey.currentState?.closeDrawer();
-                },
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+            showQuickSwitcherDialog(context, ref),
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+            showQuickSwitcherDialog(context, ref),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: palette.paper,
+          drawer: showSidebar
+              ? null
+              : Drawer(
+                  width: 296,
+                  backgroundColor: palette.sidebar,
+                  shape: const RoundedRectangleBorder(),
+                  child: Sidebar(
+                    onNavigated: () {
+                      _scaffoldKey.currentState?.closeDrawer();
+                    },
+                  ),
+                ),
+          body: Row(
+            children: [
+              if (showSidebar) ...[
+                const SizedBox(width: 272, child: Sidebar()),
+                VerticalDivider(width: 1, thickness: 1, color: palette.divider),
+              ],
+              Expanded(
+                child: NotesArea(
+                  showSidebarButton: !showSidebar,
+                  onOpenSidebar: () => _scaffoldKey.currentState?.openDrawer(),
+                ),
               ),
-            ),
-      body: Row(
-        children: [
-          if (showSidebar) ...[
-            const SizedBox(width: 272, child: Sidebar()),
-            VerticalDivider(width: 1, thickness: 1, color: palette.divider),
-          ],
-          Expanded(
-            child: NotesArea(
-              showSidebarButton: !showSidebar,
-              onOpenSidebar: () => _scaffoldKey.currentState?.openDrawer(),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
