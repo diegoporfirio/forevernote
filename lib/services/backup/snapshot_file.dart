@@ -1,23 +1,31 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 
 import '../../l10n/app_strings.dart';
+import '../../security/chunked_aead.dart';
 import '../../security/vault_crypto.dart';
 import '../../security/vault_models.dart';
+import 'gzip_stream.dart';
 import 'snapshot_document.dart';
+import 'snapshot_encoding.dart';
 
 /// `.fnec` backup file.
 ///
 /// Structure:
 /// ```
 /// "FNEC" (4 bytes) | version (1 byte) | header size (uint32 BE)
-/// JSON header (vault metadata) | sealed payload (AES-256-GCM)
+/// JSON header (vault metadata) | sealed payload
 /// ```
 ///
-/// The header is authenticated by the AAD, so changing it invalidates the backup.
+/// Version 1 sealed the gzip-compressed JSON as one AES-256-GCM ciphertext.
+/// Version 2 streams the JSON through gzip and seals it as chunked
+/// AES-256-GCM frames (see [ChunkedAead]). Both versions remain readable.
+///
+/// The header is authenticated by the AAD, so changing it invalidates the
+/// backup.
 FormatException _formatError(String message) =>
     FormatException(AppStrings.tr(message));
 
@@ -28,10 +36,13 @@ class SnapshotFile {
     required this.sealedPayload,
     this.kind = SnapshotDocumentKind.snapshot,
     this.maxDecodedBytes = defaultMaxDecodedBytes,
+    this.formatVersion = currentVersion,
   });
 
   static const List<int> magic = [0x46, 0x4E, 0x45, 0x43]; // FNEC
-  static const int currentVersion = 1;
+  static const int legacyVersion = 1;
+  static const int currentVersion = 2;
+  static const int streamChunkSize = ChunkedAead.defaultChunkSize;
   static const int _maxHeaderBytes = 64 * 1024;
   static const int defaultMaxDecodedBytes = 512 * 1024 * 1024;
   static const int maxBackupBytes = defaultMaxDecodedBytes;
@@ -44,6 +55,7 @@ class SnapshotFile {
   final Uint8List sealedPayload;
   final SnapshotDocumentKind kind;
   final int maxDecodedBytes;
+  final int formatVersion;
 
   static String fileNameFor(DateTime date) {
     final local = date.toLocal();
@@ -52,11 +64,15 @@ class SnapshotFile {
         '-${two(local.hour)}${two(local.minute)}${two(local.second)}.fnec';
   }
 
-  static Future<Uint8List> seal({
+  /// Streams a sealed backup into [sink] without buffering the complete
+  /// snapshot JSON, gzip payload or sealed payload in memory.
+  static Future<void> sealToSink({
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
+    required Sink<List<int>> sink,
     int maxDecodedBytes = defaultMaxDecodedBytes,
+    int chunkSize = streamChunkSize,
   }) async {
     final kind = document.documentKind;
     final headerJson = jsonEncode(<String, dynamic>{
@@ -69,32 +85,50 @@ class SnapshotFile {
     final headerBytes = Uint8List.fromList(utf8.encode(headerJson));
     final headerHash = sha256.convert(headerBytes).bytes;
     final aad = _aadFor(headerHash, kind);
-    final snapshotJson = encodeSnapshotJson(document);
-    if (snapshotJson.length > maxDecodedBytes) {
-      throw FormatException(
-        AppStrings.tr(
-          'O backup excede o limite de tamanho permitido ({size} bytes).',
-          args: {'size': maxDecodedBytes},
-        ),
-      );
-    }
-    final compressed = GZipEncoder().encodeBytes(snapshotJson);
-    final sealed = await VaultCrypto.seal(
-      keyBytes: masterKey,
-      clearBytes: compressed,
-      aad: aad,
-    );
-
-    final builder = BytesBuilder(copy: false)
+    final prefix = BytesBuilder(copy: false)
       ..add(magic)
       ..addByte(currentVersion);
     final lengthBytes = ByteData(4)
       ..setUint32(0, headerBytes.length, Endian.big);
-    builder
+    prefix
       ..add(lengthBytes.buffer.asUint8List())
-      ..add(headerBytes)
-      ..add(sealed);
-    return builder.toBytes();
+      ..add(headerBytes);
+    sink.add(prefix.takeBytes());
+
+    final jsonStream = snapshotJsonChunkStream(
+      document,
+      maxDecodedBytes: maxDecodedBytes,
+      tooLarge: () => FormatException(
+        AppStrings.tr(
+          'O backup excede o limite de tamanho permitido ({size} bytes).',
+          args: {'size': maxDecodedBytes},
+        ),
+      ),
+    );
+    await ChunkedAead.encryptStream(
+      input: gzipCompressStream(jsonStream),
+      keyBytes: masterKey,
+      baseAad: aad,
+      output: sink,
+      chunkSize: chunkSize,
+    );
+  }
+
+  static Future<Uint8List> seal({
+    required SnapshotDocument document,
+    required VaultMetadata metadata,
+    required Uint8List masterKey,
+    int maxDecodedBytes = defaultMaxDecodedBytes,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    await sealToSink(
+      document: document,
+      metadata: metadata,
+      masterKey: masterKey,
+      sink: _BytesBuilderSink(builder),
+      maxDecodedBytes: maxDecodedBytes,
+    );
+    return builder.takeBytes();
   }
 
   static SnapshotFile parse(
@@ -110,7 +144,7 @@ class SnapshotFile {
       }
     }
     final version = bytes[4];
-    if (version != currentVersion) {
+    if (version != legacyVersion && version != currentVersion) {
       throw FormatException(
         AppStrings.tr(
           'Versão de backup não suportada ({version}).',
@@ -154,6 +188,7 @@ class SnapshotFile {
       sealedPayload: sealedPayload,
       kind: kind,
       maxDecodedBytes: maxDecodedBytes,
+      formatVersion: version,
     );
   }
 
@@ -169,16 +204,37 @@ class SnapshotFile {
       );
     }
     final headerHash = sha256.convert(headerBytes).bytes;
-    final clear = await VaultCrypto.open(
-      keyBytes: masterKey,
-      sealedBytes: sealedPayload,
-      aad: _aadFor(headerHash, kind),
-    );
-    final decompressed = GZipDecoder().decodeBytes(
-      clear,
-      verify: true,
-      maxOutputSize: maxDecodedBytes,
-    );
+    final aad = _aadFor(headerHash, kind);
+    final Uint8List decompressed;
+    if (formatVersion == legacyVersion) {
+      final clear = await VaultCrypto.open(
+        keyBytes: masterKey,
+        sealedBytes: sealedPayload,
+        aad: aad,
+      );
+      decompressed = await gzipDecompressBytes(
+        clear,
+        maxOutputSize: maxDecodedBytes,
+      );
+    } else if (formatVersion == currentVersion) {
+      final compressed = ChunkedAead.decryptStream(
+        input: Stream<List<int>>.value(sealedPayload),
+        keyBytes: masterKey,
+        baseAad: aad,
+        chunkSize: streamChunkSize,
+      );
+      decompressed = await gzipDecompressStream(
+        compressed,
+        maxOutputSize: maxDecodedBytes,
+      );
+    } else {
+      throw FormatException(
+        AppStrings.tr(
+          'Versão de backup não suportada ({version}).',
+          args: {'version': formatVersion},
+        ),
+      );
+    }
     final document = decodeSnapshotJson(decompressed);
     if (!document.legacyDocumentKind && document.documentKind != kind) {
       throw _formatError('O tipo declarado no arquivo de backup não confere.');
@@ -192,4 +248,16 @@ class SnapshotFile {
         : 'forevernote:snapshot:v1';
     return utf8.encode('$prefix:${base64Encode(headerHash)}');
   }
+}
+
+class _BytesBuilderSink implements Sink<List<int>> {
+  _BytesBuilderSink(this._builder);
+
+  final BytesBuilder _builder;
+
+  @override
+  void add(List<int> data) => _builder.add(data);
+
+  @override
+  void close() {}
 }

@@ -1,0 +1,287 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/security/vault_crypto.dart';
+import 'package:forevernote/services/backup/recovery_point_service.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
+import 'package:forevernote/services/backup/snapshot_encoding.dart';
+import 'package:forevernote/services/backup/snapshot_file.dart';
+
+const _tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+Uint8List _incompressibleBytes(int length, {int seed = 0x12345678}) {
+  final bytes = Uint8List(length);
+  var state = seed & 0xFFFFFFFF;
+  for (var index = 0; index < length; index++) {
+    state = (state * 1664525 + 1013904223) & 0xFFFFFFFF;
+    bytes[index] = (state >> 16) & 0xFF;
+  }
+  return bytes;
+}
+
+SnapshotDocument _document({Uint8List? attachmentBytes}) {
+  final bytes = attachmentBytes ?? Uint8List.fromList([1, 2, 3, 250]);
+  return SnapshotDocument(
+    schemaVersion: SnapshotDocument.currentSchemaVersion,
+    createdAt: DateTime.utc(2026, 12, 19),
+    deviceId: 'device-stream',
+    appVersion: '0.22.5',
+    notebooks: const [
+      {'id': 1, 'name': 'Caderno "um"'},
+    ],
+    notes: const [
+      {
+        'id': 1,
+        'notebookId': 1,
+        'title': 'Olá ção "aspas"',
+        'content': '[{"insert":"Texto com\\n e emoji 🚀\\n"}]',
+      },
+    ],
+    tags: const [],
+    noteTags: const [],
+    attachments: [
+      {
+        'id': 'att-1',
+        'noteId': 1,
+        'name': 'binário.bin',
+        'mimeType': 'application/octet-stream',
+        'size': bytes.length,
+        'sha256': 'abc',
+        'bytes': bytes,
+        'createdAt': '2026-12-19T00:00:00.000Z',
+      },
+    ],
+    settings: const [],
+    syncIds: const [],
+    tombstones: const [],
+    media: [
+      {
+        'sha256': 'media-hash',
+        'mimeType': 'image/png',
+        'size': 4,
+        'bytes': Uint8List.fromList([9, 8, 7, 6]),
+        'createdAt': '2026-12-19T00:00:00.000Z',
+      },
+    ],
+  );
+}
+
+class _RecordingSink implements Sink<List<int>> {
+  final List<List<int>> chunks = [];
+
+  @override
+  void add(List<int> data) {
+    chunks.add(Uint8List.fromList(data));
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() {
+    final builder = BytesBuilder(copy: false);
+    for (final chunk in chunks) {
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  }
+}
+
+void main() {
+  final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+
+  test('streaming JSON matches the canonical snapshot bytes', () async {
+    final rawBytes = Uint8List.fromList([0, 1, 2, 253, 254, 255]);
+    final document = _document(attachmentBytes: rawBytes);
+    final streamBuilder = BytesBuilder(copy: false);
+    await for (final chunk in jsonUtf8ChunkStream(
+      document.toStreamableJson(),
+      bufferSize: 32,
+    )) {
+      streamBuilder.add(chunk);
+    }
+    final streamed = streamBuilder.takeBytes();
+    expect(streamed, encodeSnapshotJson(document));
+
+    final json = document.toJson();
+    final attachmentRow =
+        (json['attachments'] as List).single as Map<String, dynamic>;
+    final mediaRow = (json['media'] as List).single as Map<String, dynamic>;
+    expect(attachmentRow['bytes'], base64Encode(rawBytes));
+    expect(mediaRow['bytes'], base64Encode([9, 8, 7, 6]));
+    expect(
+      (document.toStreamableJson()['attachments'] as List)
+          .cast<Map<String, dynamic>>()
+          .single['bytes'],
+      same(rawBytes),
+    );
+    expect(
+      document.mediaDataUris()['media-hash'],
+      startsWith('data:image/png;base64,'),
+    );
+  });
+
+  test(
+    'sealToSink streams v2 frames and round-trips a large attachment',
+    () async {
+      final creation = await crypto.createVault(password: 'senha-stream');
+      final rawBytes = _incompressibleBytes(600 * 1024 + 123);
+      final document = _document(attachmentBytes: rawBytes);
+
+      final sink = _RecordingSink();
+      await SnapshotFile.sealToSink(
+        document: document,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+        sink: sink,
+      );
+
+      final bytes = sink.takeBytes();
+      expect(bytes.sublist(0, 4), SnapshotFile.magic);
+      expect(bytes[4], SnapshotFile.currentVersion);
+      expect(sink.chunks.length, greaterThanOrEqualTo(4));
+      expect(
+        sink.chunks.every(
+          (chunk) => chunk.length <= SnapshotFile.streamChunkSize + 64,
+        ),
+        isTrue,
+      );
+
+      final parsed = SnapshotFile.parse(bytes);
+      expect(parsed.formatVersion, SnapshotFile.currentVersion);
+      expect(parsed.kind, SnapshotDocumentKind.snapshot);
+      final restored = await parsed.decrypt(creation.masterKey);
+      final restoredAttachment = restored.attachments.single;
+      expect(snapshotBlobBytes(restoredAttachment['bytes']), rawBytes);
+      expect(restored.media.single['sha256'], 'media-hash');
+    },
+  );
+
+  test(
+    'v2 snapshots reject truncated, appended, and tampered payloads',
+    () async {
+      final creation = await crypto.createVault(password: 'senha-tamper');
+      final document = _document(
+        attachmentBytes: _incompressibleBytes(300 * 1024),
+      );
+      final bytes = await SnapshotFile.seal(
+        document: document,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+
+      Future<void> expectRejected(Uint8List candidate) async {
+        await expectLater(
+          SnapshotFile.parse(candidate).decrypt(creation.masterKey),
+          throwsA(anything),
+        );
+      }
+
+      await expectRejected(
+        Uint8List.fromList(bytes.sublist(0, bytes.length - 7)),
+      );
+      await expectRejected(Uint8List.fromList([...bytes, 0]));
+      final tampered = Uint8List.fromList(bytes);
+      tampered[tampered.length - 20] ^= 0xFF;
+      await expectRejected(tampered);
+    },
+  );
+
+  test('capture keeps raw blobs and restore/merge decode them', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    addTearDown(target.close);
+
+    final noteId = await source.createNote(
+      title: 'Nota com mídia',
+      content: jsonEncode([
+        {'insert': 'veja '},
+        {
+          'insert': {'image': _tinyPng},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    final attachmentBytes = _incompressibleBytes(4096);
+    await source.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-capture',
+        noteId: noteId,
+        name: 'dados.bin',
+        mimeType: 'application/octet-stream',
+        size: attachmentBytes.length,
+        sha256: 'hash-capture',
+        bytes: attachmentBytes,
+      ),
+      touchNote: false,
+    );
+
+    final snapshot = await SnapshotDocument.capture(source);
+    final attachmentRow = snapshot.attachments.singleWhere(
+      (row) => row['id'] == 'att-capture',
+    );
+    expect(attachmentRow['bytes'], isA<Uint8List>());
+    expect(attachmentRow['bytes'], attachmentBytes);
+    expect(snapshot.media.single['bytes'], isA<Uint8List>());
+    expect(
+      jsonEncode(snapshot.toJson()),
+      contains(base64Encode(attachmentBytes)),
+    );
+
+    await snapshot.restoreInto(target);
+    final restoredAttachment = await target.getAttachment('att-capture');
+    expect(restoredAttachment?.bytes, attachmentBytes);
+    final restoredNote = (await target.allNotes()).firstWhere(
+      (note) => note.title == 'Nota com mídia',
+    );
+    expect(restoredNote.content, contains('data:image/png;base64,'));
+
+    final recoveryPoint = await RecoveryPointService(source)
+        .capture('Antes de teste');
+    final decoded = await RecoveryPointService(source).decode(recoveryPoint);
+    expect(
+      (decoded.attachments.singleWhere(
+            (row) => row['id'] == 'att-capture',
+          )['bytes']
+          as String),
+      base64Encode(attachmentBytes),
+    );
+  });
+
+  test(
+    'recovery points stream large payloads and restore attachments',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final noteId = await database.createNote(
+        title: 'Anexo grande',
+        content: '[{"insert":"texto\\n"}]',
+      );
+      final bytes = _incompressibleBytes(300 * 1024);
+      await database.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'att-large',
+          noteId: noteId,
+          name: 'grande.bin',
+          mimeType: 'application/octet-stream',
+          size: bytes.length,
+          sha256: 'hash-large',
+          bytes: bytes,
+        ),
+        touchNote: false,
+      );
+      final service = RecoveryPointService(database);
+      final point = await service.capture('Ponto grande');
+      expect(point.data.length, lessThan(bytes.length + 8192));
+      final decoded = await service.decode(point);
+      final row = decoded.attachments.singleWhere(
+        (item) => item['id'] == 'att-large',
+      );
+      expect(snapshotBlobBytes(row['bytes']), bytes);
+    },
+  );
+}

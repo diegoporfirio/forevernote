@@ -36,10 +36,10 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P1 | 15 | 15 | 0 |
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
-| Structural improvements | 5 | 4 | 1 |
+| Structural improvements | 5 | 5 | 0 |
 | New features | 10 | 9 | 1 |
 
-Last updated: 2026-12-19 (P1/P2/P3 complete; S-1/S-2/S-4/S-5 and F-1..F-9 complete; S-3 partial and F-10 deferred post-audit; validation documented).
+Last updated: 2026-12-19 (P1/P2/P3 and all structural items complete; F-1..F-9 complete; F-10 deferred post-audit; validation documented).
 
 ---
 
@@ -400,10 +400,13 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; S-1/S-2/S-4/S-5 and F-1..F-9 comple
   - `documentKind`, `vaultId`, artifact ID/hash and sequence; versioning with
     backward compatibility for old backups; restore in staging with atomic
     swap.
-- [~] **S-3 — Separate metadata from blobs**
-  - Progress: attachment metadata queries without blobs, hash-addressed on-demand media and snapshot/delta media references are implemented; direct UTF-8 snapshot encoding avoids an extra JSON string copy. Remaining: fully chunked snapshot/delta compression/encryption streaming.
-  - Attachment lists without bytes; hash-addressed on-demand media;
-    streaming snapshots/deltas without multiple Base64 copies in memory.
+- [x] **S-3 — Separate metadata from blobs**
+  - Attachment lists return metadata without blobs; media is hash-addressed
+    and hydrated on demand. Captured snapshots/deltas keep raw blob bytes and
+    stream bounded JSON chunks through streaming gzip and chunked AES-256-GCM
+    frames (`.fnec` v2), with `SnapshotFile.sealToSink` for streaming output,
+    backward-compatible v1 decryption, and the same streaming path for recovery
+    points. No full Base64 copies of attachments/media are kept in memory.
 - [x] **S-4 — History as checkpoints**
   - Avoid ~50 near-identical consecutive autosave copies; named checkpoints,
     diff before restore, media deduplication.
@@ -475,8 +478,8 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; S-1/S-2/S-4/S-5 and F-1..F-9 comple
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after P2-18: formatter clean, analyzer clean,
-  382 tests passing.)
+  (Re-run on 2026-12-19 after S-3: formatter clean, analyzer clean, web release
+  build clean, 463 tests passing.)
 - [~] macOS/iOS/Android/Windows integrations. (2026-12-19: local `flutter build macos --debug`, `flutter build ios --simulator --debug`, and `flutter build apk --debug` succeeded; Windows/device integration and emulator jobs are configured in CI and await runners/devices.)
 - [x] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run on 2026-12-19: no direct dependency has a newer resolvable version; OSV query of 242 locked packages returned 0 findings (`docs/OSV_AUDIT.md`); license report in `docs/LICENSE_AUDIT.md` flags proprietary `winrt_ocr_flutter` license for legal review.)
 - [~] Real OAuth, hosting headers, physical biometrics and physical notifications. (Hosting headers are implemented/documented and browser CSP/Trusted Types reproduced; real OAuth accounts and physical device biometric/notification checks remain manual external validations.)
@@ -536,3 +539,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | F-8 | Added `QuickCaptureService`/dialog/scope with Ctrl/Cmd+Shift+N desktop shortcut and sidebar entry, URL clipping/fallback, Android `ACTION_SEND` share target channel, iOS `forevernote://capture` URL-scheme channel, and Manifest V3 `browser_extension/` that extracts pages/selection via `chrome.scripting` and opens the app with capture query params (no CORS/proxy); documented in `docs/QUICK_CAPTURE.md`. | `quick_capture_test` payload parsing/clip/fallback/dialog widget/platform source checks; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-10 deferred | Recorded roadmap gate: real-time collaboration needs external audit and server/transport architecture; marked accepted/deferred for this local-first release. | Backlog note | Stage 4 partial commit |
 | 2026-12-19 | S-5 / validation audits | Added deterministic fuzz/property resilience tests, 2,000-note/200-page-PDF/4 MiB scale smoke benchmark + docs/TESTING.md, reproducible OSV and license audit scripts/reports, Android/iOS/macOS local builds, and final browser CSP/Trusted Types check. | `fuzz_resilience_test`, `benchmark/scale_benchmark_test.dart`, `tool/osv_audit.py` (242 packages, 0 findings), `tool/license_audit.py` (documented proprietary finding), `node tool/check_web_trusted_types.mjs build/web`, local macOS/iOS/Android builds; final full suite 454 passing | Final validation commit |
+| 2026-12-19 | S-3 | Snapshots/deltas now store raw blob bytes in memory, stream bounded Base64/JSON chunks into gzip and seal chunked AES-256-GCM frames (`.fnec` v2, v1 backward compatible), with `sealToSink`, streaming decompression/size enforcement, recovery point streaming, and restore/merge/media hydration for raw or Base64 rows. | `chunked_aead_test` multi-chunk/empty/limits/auth/tamper/reorder/truncate; `snapshot_streaming_test` JSON byte parity/large attachment sealToSink + streaming chunks/v2 tamper/capture raw blobs/recovery points; full suite 463 passing; `flutter build web --release`; scale benchmark 801ms | Stage 4 partial commit |

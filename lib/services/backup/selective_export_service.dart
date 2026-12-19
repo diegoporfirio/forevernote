@@ -138,7 +138,7 @@ class SelectiveExportService {
                 'mimeType': row.mimeType,
                 'size': row.size,
                 'sha256': row.sha256,
-                'bytes': base64Encode(row.bytes),
+                'bytes': row.bytes,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
               },
             )
@@ -191,7 +191,7 @@ class SelectiveExportService {
                 'sha256': row.sha256,
                 'mimeType': row.mimeType,
                 'size': row.size,
-                'bytes': base64Encode(row.bytes),
+                'bytes': row.bytes,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
               },
             )

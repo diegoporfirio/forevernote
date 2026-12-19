@@ -100,15 +100,28 @@ sync, or snippet formats, so Shor's algorithm has no asymmetric key to break.
 
 ## `.fnec` backup format
 
+Version 2 (current):
+
 ```
-"FNEC" (4 bytes) | version (1) | header length (uint32 BE)
+"FNEC" (4 bytes) | version = 2 (1) | header length (uint32 BE)
 JSON header (vault metadata)
-payload: nonce (12) + ciphertext + GCM tag (16)
+payload: base nonce (12)
+  + frame*: plaintext length (uint32 BE) + ciphertext + GCM tag (16)
 ```
 
-- The payload is the gzip-compressed snapshot JSON.
-- The AAD is `forevernote:snapshot:v1:<base64(sha256(header JSON))>`. Changing
-  the header, payload, or tag invalidates authentication.
+- Version 1 payloads (`version = 1`, single `nonce + ciphertext + tag`) remain
+  readable for backward compatibility.
+- The snapshot JSON is streamed in bounded chunks and gzip-compressed; raw
+  attachment/media bytes are Base64-encoded directly into the JSON stream, so
+  sealing does not hold full Base64 copies. `SnapshotFile.sealToSink` streams
+  the final `.fnec` bytes to a sink.
+- Version 2 frames are sealed with AES-256-GCM using the master key. The frame
+  nonce is the base nonce with the frame index XORed into its final 4 bytes;
+  each frame AAD extends the file AAD with its index and final-frame marker.
+  Reordering, dropping, truncating, or appending frames fails authentication.
+- The file AAD is
+  `forevernote:snapshot:v1:<base64(sha256(header JSON))>` (or `delta` for
+  deltas). Changing the header, payload, or tag invalidates authentication.
 - The header is public on purpose: it lets a new device discover the `vaultId`
   and KDF parameters before asking for a password.
 - `vault.json` on Drive contains the same public metadata and is updated on

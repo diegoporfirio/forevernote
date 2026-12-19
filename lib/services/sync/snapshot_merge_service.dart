@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -800,8 +798,8 @@ class SnapshotMergeService {
       for (final row in kept) '${row.sha256}|${row.name}|${row.size}',
     };
     for (final row in attachments) {
-      final encoded = row['bytes'] as String?;
-      if (encoded == null) {
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (bytes == null) {
         continue;
       }
       final remoteId = row['id'];
@@ -810,7 +808,6 @@ class SnapshotMergeService {
           local.tombstoneAt('attachment', remoteId) != null) {
         continue;
       }
-      final bytes = base64Decode(encoded);
       final name = row['name'] as String? ?? 'anexo';
       final size = row['size'] as int? ?? bytes.length;
       final sha256 = row['sha256'] as String? ?? '';

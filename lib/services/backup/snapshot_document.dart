@@ -7,6 +7,28 @@ import '../../core/delta_utils.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 
+/// Returns the raw bytes stored in a snapshot attachment/media row.
+///
+/// Documents captured from the database keep blobs as [Uint8List] so sealing
+/// can stream Base64 directly into gzip instead of keeping encoded copies in
+/// memory. Decoded JSON documents and legacy snapshots store Base64 strings.
+Uint8List? snapshotBlobBytes(Object? value) {
+  if (value is Uint8List) {
+    return value;
+  }
+  if (value is List<int>) {
+    return Uint8List.fromList(value);
+  }
+  if (value is String) {
+    try {
+      return base64Decode(value);
+    } on FormatException {
+      return null;
+    }
+  }
+  return null;
+}
+
 /// Purpose of a sealed `.fnec` payload. Snapshots replace all local data on
 /// restore; deltas are partial documents that may only be merged.
 enum SnapshotDocumentKind { snapshot, delta }
@@ -62,6 +84,16 @@ class SnapshotDocument {
   int get attachmentCount => attachments.length;
 
   Map<String, dynamic> toJson() => {
+    ...toStreamableJson(),
+    'attachments': _jsonBlobRows(attachments),
+    'media': _jsonBlobRows(media),
+  };
+
+  /// Returns the document map with raw blob bytes kept as [Uint8List].
+  ///
+  /// Used by the streaming `.fnec` writer so blob bytes are Base64-encoded in
+  /// bounded chunks instead of materialising a Base64 string per attachment.
+  Map<String, dynamic> toStreamableJson() => {
     'schemaVersion': schemaVersion,
     'documentKind': documentKind.name,
     'createdAt': createdAt.toUtc().toIso8601String(),
@@ -80,6 +112,22 @@ class SnapshotDocument {
     'reminders': reminders,
     'media': media,
   };
+
+  static List<Map<String, dynamic>> _jsonBlobRows(
+    List<Map<String, dynamic>> rows,
+  ) {
+    return [
+      for (final row in rows)
+        {
+          for (final entry in row.entries)
+            entry.key:
+                entry.key == 'bytes' &&
+                    (entry.value is Uint8List || entry.value is List<int>)
+                ? base64Encode(snapshotBlobBytes(entry.value)!)
+                : entry.value,
+        },
+    ];
+  }
 
   factory SnapshotDocument.fromJson(Map<String, dynamic> json) {
     List<Map<String, dynamic>> list(String key) {
@@ -138,16 +186,11 @@ class SnapshotDocument {
     for (final row in media) {
       final hash = row['sha256'] as String?;
       final mime = row['mimeType'] as String?;
-      final encoded = row['bytes'] as String?;
-      if (hash == null || mime == null || encoded == null) {
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (hash == null || mime == null || bytes == null) {
         continue;
       }
-      try {
-        final bytes = base64Decode(encoded);
-        result[hash] = buildImageDataUri(mime, bytes);
-      } on FormatException {
-        continue;
-      }
+      result[hash] = buildImageDataUri(mime, bytes);
     }
     return result;
   }
@@ -266,7 +309,7 @@ class SnapshotDocument {
                 'mimeType': row.mimeType,
                 'size': row.size,
                 'sha256': row.sha256,
-                'bytes': base64Encode(row.bytes),
+                'bytes': row.bytes,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
               },
             )
@@ -343,7 +386,7 @@ class SnapshotDocument {
                 'sha256': row.sha256,
                 'mimeType': row.mimeType,
                 'size': row.size,
-                'bytes': base64Encode(row.bytes),
+                'bytes': row.bytes,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
               },
             )
@@ -517,14 +560,8 @@ class SnapshotDocument {
       for (final row in media) {
         final hash = row['sha256'] as String?;
         final mime = row['mimeType'] as String?;
-        final encoded = row['bytes'] as String?;
-        if (hash == null || mime == null || encoded == null) {
-          continue;
-        }
-        Uint8List bytes;
-        try {
-          bytes = base64Decode(encoded);
-        } on FormatException {
+        final bytes = snapshotBlobBytes(row['bytes']);
+        if (hash == null || mime == null || bytes == null) {
           continue;
         }
         await database.storeMediaBlob(
@@ -610,11 +647,10 @@ class SnapshotDocument {
       }
 
       for (final row in attachments) {
-        final encoded = row['bytes'] as String?;
-        if (encoded == null) {
+        final bytes = snapshotBlobBytes(row['bytes']);
+        if (bytes == null) {
           continue;
         }
-        final bytes = base64Decode(encoded);
         await database
             .into(database.attachments)
             .insert(
