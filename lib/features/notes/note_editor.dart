@@ -920,9 +920,21 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   destructive: true,
                 );
                 if (confirmed) {
-                  await ref
-                      .read(databaseProvider)
-                      .deleteAttachment(attachment.id);
+                  final database = ref.read(databaseProvider);
+                  await database.deleteAttachment(attachment.id);
+                  if (context.mounted) {
+                    showAppSnack(
+                      context,
+                      context.tr('Anexo removido.'),
+                      actionLabel: context.tr('Desfazer'),
+                      onAction: () async {
+                        await database.restoreAttachment(attachment);
+                        await ref
+                            .read(searchIndexServiceProvider)
+                            .processPending();
+                      },
+                    );
+                  }
                 }
               },
             ),

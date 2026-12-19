@@ -120,4 +120,34 @@ void main() {
       throwsA(isA<AttachmentException>()),
     );
   });
+
+  test('restores a deleted attachment and removes its tombstone', () async {
+    final attachment = await service.addBytes(
+      noteId: noteId,
+      name: 'volta.txt',
+      mimeType: 'text/plain',
+      bytes: Uint8List.fromList(utf8.encode('conteudo')),
+    );
+    expect(attachment, isNotNull);
+
+    await database.deleteAttachment(attachment!.id);
+    expect(await database.getAttachment(attachment.id), isNull);
+    expect(
+      (await database.allTombstones()).any(
+        (row) => row.entity == 'attachment' && row.syncId == attachment.id,
+      ),
+      isTrue,
+    );
+
+    await database.restoreAttachment(attachment);
+    final restored = await database.getAttachment(attachment.id);
+    expect(restored, isNotNull);
+    expect(restored!.bytes, utf8.encode('conteudo'));
+    expect(
+      (await database.allTombstones()).any(
+        (row) => row.entity == 'attachment' && row.syncId == attachment.id,
+      ),
+      isFalse,
+    );
+  });
 }

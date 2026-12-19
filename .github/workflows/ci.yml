@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, dev]
   pull_request:
@@ -51,6 +52,13 @@ jobs:
       - run: flutter build web --release
       - name: Verify Trusted Types in Chromium
         run: node tool/check_web_trusted_types.mjs build/web
+      - name: Upload web build
+        uses: actions/upload-artifact@v7
+        with:
+          name: forevernote-web-release
+          path: build/web
+          if-no-files-found: error
+          retention-days: 7
 
   build-android:
     name: Build Android
@@ -68,6 +76,13 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build apk --release
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: forevernote-android-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
 
   build-windows:
     name: Build Windows

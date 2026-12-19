@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- Rich editor dialog for editing note templates: rename, change the title, and
+  edit the formatted content (including tables) from the template picker.
+- Undo action after removing an attachment, restoring its bytes, pending
+  search text extraction, and clearing its sync tombstone.
+- Vault-scoped IndexedDB databases on the web: restoring another vault into a
+  browser that still holds a previous encrypted database opens a new database
+  for the new vault while preserving the old one untouched.
+- Manual `workflow_dispatch` runs in CI and downloadable web and Android build
+  artifacts.
+
+### Changed
+
+- Version bumped to `0.22.0+26`.
+
 ## [0.21.0] - 2026-12-18
 
 ### Added

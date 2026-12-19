@@ -2,18 +2,15 @@ import 'package:drift/drift.dart';
 import 'package:drift/wasm.dart';
 import 'package:sqlite3/wasm.dart';
 
+import '../security/vault_storage.dart';
 import '../services/backup/snapshot_document.dart';
 import 'app_database.dart';
 import 'database_key_gate_web.dart';
 import 'database_key_store.dart';
+import 'web_database_name.dart';
 
-const String _legacyDatabaseName = 'forevernote';
-
-/// Database created by migrating an old plaintext database.
-///
-/// It has a separate name so the original database is only deleted after
-/// the encrypted copy has been restored and verified.
-const String _migratedDatabaseName = 'forevernote.encrypted';
+const String _legacyDatabaseName = legacyWebDatabaseName;
+const String _migratedDatabaseName = migratedWebDatabaseName;
 
 // Drift uses /database inside the virtual file system.
 const String _databasePath = '/database';
@@ -32,23 +29,39 @@ Future<AppDatabase> openAppDatabase() async {
       );
       final databases =
           await IndexedDbFileSystem.databases() ?? const <String>{};
+      final metadata = await VaultStorage().readMetadata();
+      final scopedName = metadata == null
+          ? null
+          : scopedWebDatabaseName(metadata.vaultId);
+
+      // Vaults restored into a browser that still holds another vault's
+      // database use their own IndexedDB database instead of reusing it.
+      if (scopedName != null && databases.contains(scopedName)) {
+        return _openEncrypted(sqlite3, scopedName, keys);
+      }
 
       if (databases.contains(_migratedDatabaseName)) {
-        final executor = await _openEncrypted(
-          sqlite3,
-          _migratedDatabaseName,
-          keys,
-        );
-        // Cleanup of a previous migration that failed to delete the plaintext
-        // database. Only happens after the encrypted copy has opened.
-        if (databases.contains(_legacyDatabaseName)) {
-          try {
-            await IndexedDbFileSystem.deleteDatabase(_legacyDatabaseName);
-          } catch (_) {
-            // Best effort; the encrypted database is already in use.
+        try {
+          final executor = await _openEncrypted(
+            sqlite3,
+            _migratedDatabaseName,
+            keys,
+          );
+          // Cleanup of a previous migration that failed to delete the
+          // plaintext database. Only happens after the encrypted copy opened.
+          if (databases.contains(_legacyDatabaseName)) {
+            try {
+              await IndexedDbFileSystem.deleteDatabase(_legacyDatabaseName);
+            } catch (_) {
+              // Best effort; the encrypted database is already in use.
+            }
+          }
+          return executor;
+        } on StateError {
+          if (scopedName == null) {
+            rethrow;
           }
         }
-        return executor;
       }
 
       if (databases.contains(_legacyDatabaseName)) {
@@ -59,15 +72,22 @@ Future<AppDatabase> openAppDatabase() async {
         if (await _isPlaintext(fileSystem)) {
           return _migratePlaintext(sqlite3, fileSystem, keys);
         }
-        return _openEncrypted(
-          sqlite3,
-          _legacyDatabaseName,
-          keys,
-          fileSystem: fileSystem,
-        );
+        try {
+          return await _openEncrypted(
+            sqlite3,
+            _legacyDatabaseName,
+            keys,
+            fileSystem: fileSystem,
+          );
+        } on StateError {
+          if (scopedName == null) {
+            rethrow;
+          }
+          await fileSystem.close();
+        }
       }
 
-      return _openEncrypted(sqlite3, _legacyDatabaseName, keys);
+      return _openEncrypted(sqlite3, scopedName ?? _legacyDatabaseName, keys);
     }),
   );
 }

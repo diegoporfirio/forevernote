@@ -180,6 +180,22 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<void> updateTemplate(
+    int id, {
+    required String name,
+    required String title,
+    required String content,
+  }) {
+    return (update(noteTemplates)..where((row) => row.id.equals(id))).write(
+      NoteTemplatesCompanion(
+        name: Value(name.trim()),
+        title: Value(title),
+        content: Value(content),
+        plainText: Value(plainTextFromDeltaJson(content)),
+      ),
+    );
+  }
+
   Future<void> deleteTemplate(int id) {
     return (delete(noteTemplates)..where((row) => row.id.equals(id))).go();
   }
@@ -1112,6 +1128,37 @@ class AppDatabase extends _$AppDatabase {
     final ids = rows.map((row) => row.attachmentId).toSet();
     final all = await allAttachments();
     return all.where((attachment) => ids.contains(attachment.id)).toList();
+  }
+
+  Future<void> restoreAttachment(Attachment attachment) async {
+    await transaction(() async {
+      await into(attachments).insertOnConflictUpdate(
+        AttachmentsCompanion.insert(
+          id: attachment.id,
+          noteId: attachment.noteId,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          size: attachment.size,
+          sha256: attachment.sha256,
+          bytes: attachment.bytes,
+          createdAt: Value(attachment.createdAt),
+        ),
+      );
+      await into(attachmentTexts).insert(
+        AttachmentTextsCompanion.insert(
+          attachmentId: attachment.id,
+          noteId: attachment.noteId,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+      await (delete(syncTombstones)..where(
+            (row) =>
+                row.entity.equals('attachment') &
+                row.syncId.equals(attachment.id),
+          ))
+          .go();
+      await touchNote(attachment.noteId);
+    });
   }
 
   Future<void> deleteAttachment(String id) async {

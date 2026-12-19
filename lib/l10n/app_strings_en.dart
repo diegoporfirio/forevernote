@@ -533,6 +533,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Anexos': 'Attachments',
 
   'Anexo adicionado.': 'Attachment added.',
+  'Anexo removido.': 'Attachment removed.',
 
   'Não foi possível compartilhar o PDF: {error}':
       'Could not share the PDF: {error}',
@@ -596,6 +597,11 @@ const Map<String, String> englishStrings = <String, String>{
       'No templates available. Save a note as a template from the note menu.',
 
   'Excluir modelo': 'Delete template',
+  'Editar modelo': 'Edit template',
+  'Modelo atualizado.': 'Template updated.',
+  'Conteúdo do modelo…': 'Template content…',
+  'Não foi possível salvar o modelo: {error}':
+      'Could not save the template: {error}',
 
   'Excluir modelo?': 'Delete template?',
 

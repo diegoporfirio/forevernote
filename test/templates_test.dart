@@ -117,4 +117,29 @@ void main() {
     expect(names, contains('Modelo A'));
     expect(names, contains('Modelo B'));
   });
+
+  test('updates a template name, title, and content', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final id = await db.createTemplate(
+      name: 'Antigo',
+      title: 'Título antigo',
+      content: _delta('conteúdo antigo'),
+    );
+
+    await db.updateTemplate(
+      id,
+      name: '  Novo modelo  ',
+      title: 'Novo título',
+      content: _delta('conteúdo novo'),
+    );
+
+    final template = (await db.allTemplates()).firstWhere(
+      (row) => row.id == id,
+    );
+    expect(template.name, 'Novo modelo');
+    expect(template.title, 'Novo título');
+    expect(template.plainText, contains('conteúdo novo'));
+    expect(template.plainText, isNot(contains('conteúdo antigo')));
+  });
 }

@@ -59,4 +59,60 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.runAsync(database.close);
   });
+
+  testWidgets('edits a template name and title from the picker', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(() => _FakeVault()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            FlutterQuillLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('pt', 'BR')],
+          locale: const Locale('pt', 'BR'),
+          home: const Scaffold(body: NotesArea()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Novo a partir de modelo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Editar modelo').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Editar modelo'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('template-editor-name')),
+      'Reunião semanal',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('template-editor-title')),
+      'Pauta da semana',
+    );
+    await tester.tap(find.byKey(const ValueKey('template-editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Modelo atualizado.'), findsOneWidget);
+    expect(find.text('Reunião semanal'), findsWidgets);
+    final templates = await tester.runAsync(() => database.allTemplates());
+    final updated = templates!.firstWhere(
+      (row) => row.name == 'Reunião semanal',
+    );
+    expect(updated.title, 'Pauta da semana');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(database.close);
+  });
 }

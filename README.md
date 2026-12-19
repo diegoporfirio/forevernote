@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.21.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.22.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -24,7 +24,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot (an explicit attachment deletion propagates as a tombstone).
 - **Note version history** with restore.
 - **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. While encrypted, snippets are never indexed or shown without the password; decrypting inserts the original text back into the note.
-- **Note templates** (meeting, journal, idea, checklist), create from a template, and save any note as a template.
+- **Note templates** (meeting, journal, idea, checklist), create from a template, edit templates in the rich editor, and save any note as a template.
 - **Share notes** through the system sheet as text, HTML, or PDF.
 - **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.
 - **Web clipper:** paste a URL and turn the readable page into a note.
@@ -158,7 +158,6 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Two devices syncing at the exact same time can create a conflict copy. The algorithm is optimistic and does not use a distributed lock.
 - Covered deltas are pruned after the configured retention; a full snapshot is kept for new-device restore. A device that missed pruned deltas bootstraps from the latest snapshot.
 - Renaming a tag locally is not propagated to other devices yet.
-- On the **web**, restoring a different vault in a browser that already has an old local database requires clearing site data; the database is encrypted with the previous vault's key. A clean browser restores normally.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build enforces a Content Security Policy and Trusted Types allowlist for script sinks, blocks inline scripts, and pins the Tesseract.js CDN script with SRI.
 - Quick unlock is available on Android, iOS, and macOS (bound to Android Keystore/Apple Keychain biometric access control). Windows unlocks with the vault password.
