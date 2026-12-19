@@ -9,6 +9,7 @@ import '../../providers.dart';
 import '../../widgets/app_logo.dart';
 import '../../l10n/app_strings.dart';
 import '../../widgets/dialogs.dart';
+import '../backup/selective_export_dialog.dart';
 import '../backup/sync_status_widgets.dart';
 import '../notes/notes_actions.dart';
 import '../notes/notes_providers.dart';
@@ -211,6 +212,18 @@ class Sidebar extends ConsumerWidget {
                     onTap: () {
                       _afterNavigate(context);
                       context.push('/reminders');
+                    },
+                  ),
+                  _NavItem(
+                    icon: Icons.file_download_outlined,
+                    label: context.tr('Exportar notas'),
+                    selected: false,
+                    onTap: () {
+                      showSelectiveExportDialog(
+                        context,
+                        ref,
+                        initialNotebookId: filter.notebookId,
+                      );
                     },
                   ),
                   const SizedBox(height: 18),

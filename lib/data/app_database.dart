@@ -1510,6 +1510,40 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Attachment>> allAttachments() => select(attachments).get();
 
+  Future<List<Note>> notesByIds(Iterable<int> ids) async {
+    final values = ids.toSet().toList();
+    if (values.isEmpty) {
+      return const <Note>[];
+    }
+    return (select(notes)..where((row) => row.id.isIn(values))).get();
+  }
+
+  Future<List<NoteVersion>> noteVersionsForNotes(Iterable<int> noteIds) async {
+    final values = noteIds.toSet().toList();
+    if (values.isEmpty) {
+      return const <NoteVersion>[];
+    }
+    return (select(
+      noteVersions,
+    )..where((row) => row.noteId.isIn(values))).get();
+  }
+
+  Future<List<Attachment>> attachmentsForNotes(Iterable<int> noteIds) async {
+    final values = noteIds.toSet().toList();
+    if (values.isEmpty) {
+      return const <Attachment>[];
+    }
+    return (select(attachments)..where((row) => row.noteId.isIn(values))).get();
+  }
+
+  Future<List<Reminder>> remindersForNotes(Iterable<int> noteIds) async {
+    final values = noteIds.toSet().toList();
+    if (values.isEmpty) {
+      return const <Reminder>[];
+    }
+    return (select(reminders)..where((row) => row.noteId.isIn(values))).get();
+  }
+
   Future<Attachment?> getAttachment(String id) {
     return (select(
       attachments,

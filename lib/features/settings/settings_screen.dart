@@ -16,6 +16,8 @@ import '../../services/service_providers.dart';
 import '../../security/vault_models.dart';
 import '../../widgets/dialogs.dart';
 import '../vault/recovery_key_dialog.dart';
+import '../backup/selective_export_dialog.dart';
+import '../notes/notes_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -483,6 +485,20 @@ class SettingsScreen extends ConsumerWidget {
                               args: {'date': _formatDate(backup.lastBackupAt!)},
                             ),
                       onTap: () => context.push('/backup'),
+                    ),
+                    _SettingsTile(
+                      icon: Icons.ios_share_outlined,
+                      title: context.tr('Exportar por caderno ou seleção'),
+                      subtitle: context.tr(
+                        'Backup .fnec seletivo ou ZIP com Markdown/HTML e anexos.',
+                      ),
+                      onTap: () => showSelectiveExportDialog(
+                        context,
+                        ref,
+                        initialNotebookId: ref
+                            .read(notesFilterProvider)
+                            .notebookId,
+                      ),
                     ),
                     _SettingsTile(
                       icon: Icons.file_download_outlined,

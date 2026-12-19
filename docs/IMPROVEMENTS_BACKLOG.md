@@ -37,7 +37,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 3 | 2 |
-| New features | 10 | 4 | 6 |
+| New features | 10 | 5 | 5 |
 
 Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
@@ -424,7 +424,7 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
 - [ ] **F-3 — Multi-select and bulk actions**
   - Move, tag, pin, export, trash with aggregated undo; useful after partial
     or duplicated imports.
-- [ ] **F-4 — Export by notebook/selection**
+- [x] **F-4 — Export by notebook/selection**
   - Selective `.fnec` and portable ZIP with Markdown/HTML + attachments,
     without exporting the whole vault.
 - [x] **F-5 — Saved searches and structural filters**
@@ -529,3 +529,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | F-1 | Added persisted backup health metadata (last attempt/success/operation/error), Drive used-space refresh (snapshots + deltas), a backup health card in Backup with error/status and refresh, and a safe restore test that downloads/decrypts/restores the latest snapshot into a disposable database. | `backup_controller_test` health persistence/failure/space + disposable restore test; `file_backup_status_test` health UI card; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-2 | Added recurrence to reminders (DB v14 migration + sync/snapshot merge), recurring completion advances next occurrence, snooze/edit support, a Reminder center route/list with overdue/upcoming sections, note open, edit dialog with recurrence chips, snooze actions, completion/deletion, and explicit platform capability banner; access from sidebar/settings. | `reminders_test` recurrence rollover/month clamp/snooze/update/snapshot recurrence; `reminder_center_test` UI sections/capability; `snapshot_merge_test` recurrence sync; migration tests; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-5 | Extended note filters with no notebook/no tag/has attachments/overdue reminder/updated within 7/30 days and sorting, implemented SQL + FTS query support, persisted saved searches in settings, and added a filters/saved-searches dialog with chip toggles and header badge. | `notes_filter_test` JSON/filter SQL/saved search persistence/dialog widget; analyzer/formatter | Stage 4 partial commit |
+| 2026-12-19 | F-4 | Added `SelectiveExportService` for encrypted selective `.fnec` snapshots (notes + related notebook/tags/attachments/versions/reminders/media) and portable ZIPs (Markdown, HTML, attachments, manifest); added export dialog with notebook/selection scope and format options accessible from sidebar/settings. | `selective_export_test` subset snapshot/restore + ZIP contents; `selective_export_dialog_test` widget; analyzer/formatter | Stage 4 partial commit |

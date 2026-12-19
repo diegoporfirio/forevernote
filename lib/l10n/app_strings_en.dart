@@ -1438,6 +1438,26 @@ const Map<String, String> englishStrings = <String, String>{
   'Filtros salvos': 'Saved filters',
   'Excluir busca': 'Delete search',
   'Limpar filtros': 'Clear filters',
+  'Exportar notas': 'Export notes',
+  'Exportar por caderno ou seleção': 'Export by notebook or selection',
+  'Backup .fnec seletivo ou ZIP com Markdown/HTML e anexos.':
+      'Selective .fnec backup or ZIP with Markdown/HTML and attachments.',
+  'Exporte apenas as notas escolhidas sem incluir o cofre inteiro.':
+      'Export only the chosen notes without including the whole vault.',
+  'Notas a exportar': 'Notes to export',
+  'Notas selecionadas ({count})': 'Selected notes ({count})',
+  'Todas as notas ativas': 'All active notes',
+  'Backup seletivo (.fnec)': 'Selective backup (.fnec)',
+  'Criptografado, contém só as notas escolhidas.':
+      'Encrypted, contains only the chosen notes.',
+  'ZIP portátil': 'Portable ZIP',
+  'Markdown/HTML e anexos, sem criptografia.':
+      'Markdown/HTML and attachments, unencrypted.',
+  'Nenhuma nota para exportar.': 'No notes to export.',
+  'Exportar': 'Export',
+  'Exportação .fnec concluída.': '.fnec export completed.',
+  'Exportação ZIP concluída.': 'ZIP export completed.',
+  'Não foi possível exportar: {error}': 'Could not export: {error}',
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
