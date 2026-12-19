@@ -1303,6 +1303,12 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<void> setPinned(int id, bool pinned) {
+    return (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(isPinned: Value(pinned), updatedAt: Value(DateTime.now())),
+    );
+  }
+
   Future<void> setTrashed(int id, bool trashed) {
     return (update(notes)..where((t) => t.id.equals(id))).write(
       NotesCompanion(
@@ -1399,6 +1405,13 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<NoteTag>> allNoteTags() => select(noteTags).get();
+
+  Future<List<int>> noteTagsFor(int noteId) async {
+    final rows = await (select(
+      noteTags,
+    )..where((row) => row.noteId.equals(noteId))).get();
+    return rows.map((row) => row.tagId).toList();
+  }
 
   Future<void> setNoteTags(
     int noteId,

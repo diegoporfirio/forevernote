@@ -37,7 +37,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 3 | 2 |
-| New features | 10 | 5 | 5 |
+| New features | 10 | 6 | 4 |
 
 Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
@@ -421,7 +421,7 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
 - [x] **F-2 — Reminder center**
   - Upcoming/overdue, edit, snooze, recurrence, open note from notification;
     platform capabilities explicitly surfaced.
-- [ ] **F-3 — Multi-select and bulk actions**
+- [x] **F-3 — Multi-select and bulk actions**
   - Move, tag, pin, export, trash with aggregated undo; useful after partial
     or duplicated imports.
 - [x] **F-4 — Export by notebook/selection**
@@ -530,3 +530,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | F-2 | Added recurrence to reminders (DB v14 migration + sync/snapshot merge), recurring completion advances next occurrence, snooze/edit support, a Reminder center route/list with overdue/upcoming sections, note open, edit dialog with recurrence chips, snooze actions, completion/deletion, and explicit platform capability banner; access from sidebar/settings. | `reminders_test` recurrence rollover/month clamp/snooze/update/snapshot recurrence; `reminder_center_test` UI sections/capability; `snapshot_merge_test` recurrence sync; migration tests; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-5 | Extended note filters with no notebook/no tag/has attachments/overdue reminder/updated within 7/30 days and sorting, implemented SQL + FTS query support, persisted saved searches in settings, and added a filters/saved-searches dialog with chip toggles and header badge. | `notes_filter_test` JSON/filter SQL/saved search persistence/dialog widget; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-4 | Added `SelectiveExportService` for encrypted selective `.fnec` snapshots (notes + related notebook/tags/attachments/versions/reminders/media) and portable ZIPs (Markdown, HTML, attachments, manifest); added export dialog with notebook/selection scope and format options accessible from sidebar/settings. | `selective_export_test` subset snapshot/restore + ZIP contents; `selective_export_dialog_test` widget; analyzer/formatter | Stage 4 partial commit |
+| 2026-12-19 | F-3 | Added multi-select mode in the notes list (long-press/menu), bulk action toolbar with select-all/clear, pin/unpin, move to notebook, add tags, trash/restore, export selected; `NotesBulkActions` snapshots prior state and restores it for one aggregated undo snackbar. | `notes_bulk_actions_test` service state/undo + widget selection/bulk pin/undo; analyzer/formatter | Stage 4 partial commit |

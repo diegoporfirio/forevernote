@@ -15,6 +15,9 @@ import 'attachment_viewer.dart';
 import 'notes_actions.dart';
 import 'web_clip_dialog.dart';
 import 'template_picker_dialog.dart';
+import 'tag_picker_dialog.dart';
+import 'notes_bulk_actions.dart';
+import '../backup/selective_export_dialog.dart';
 import 'notes_filter_dialog.dart';
 import 'notes_providers.dart';
 
@@ -38,7 +41,178 @@ class NotesListPanel extends ConsumerStatefulWidget {
 
 class _NotesListPanelState extends ConsumerState<NotesListPanel> {
   final _searchController = TextEditingController();
+  final Set<int> _selectedIds = {};
+  bool _selecting = false;
   Timer? _searchDebounce;
+
+  void _startSelection(int noteId) {
+    setState(() {
+      _selecting = true;
+      _selectedIds.add(noteId);
+    });
+  }
+
+  void _toggleSelection(int noteId) {
+    setState(() {
+      if (_selectedIds.contains(noteId)) {
+        _selectedIds.remove(noteId);
+      } else {
+        _selectedIds.add(noteId);
+      }
+      if (_selectedIds.isEmpty) {
+        _selecting = false;
+      }
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selectedIds.clear();
+    });
+  }
+
+  Future<int?> _pickNotebook() async {
+    final notebooks = await ref.read(databaseProvider).allNotebooks();
+    if (!mounted) {
+      return null;
+    }
+    return showDialog<int>(
+      context: context,
+      builder: (context) {
+        var value = -1;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text(context.tr('Mover para caderno')),
+              content: SizedBox(
+                width: 360,
+                child: RadioGroup<int>(
+                  groupValue: value,
+                  onChanged: (next) => setDialogState(() => value = next ?? -1),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      RadioListTile<int>(
+                        value: -1,
+                        title: Text(context.tr('Sem caderno')),
+                        dense: true,
+                      ),
+                      for (final notebook in notebooks)
+                        RadioListTile<int>(
+                          value: notebook.id,
+                          title: Text(notebook.name),
+                          dense: true,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(context.tr('Cancelar')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(value),
+                  child: Text(context.tr('Mover')),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _bulkAction(String action, List<Note> visibleNotes) async {
+    final selected = visibleNotes
+        .where((note) => _selectedIds.contains(note.id))
+        .toList();
+    if (selected.isEmpty) {
+      _exitSelection();
+      return;
+    }
+    final ids = selected.map((note) => note.id).toSet();
+    if (action == 'export') {
+      await showSelectiveExportDialog(context, ref, selectedNoteIds: ids);
+      return;
+    }
+    final service = ref.read(notesBulkActionsProvider);
+    final snapshots = await service.snapshot(ids);
+    if (!mounted) {
+      return;
+    }
+    String message;
+    try {
+      switch (action) {
+        case 'pin':
+          final pin = !selected.every((note) => note.isPinned);
+          message = pin
+              ? AppStrings.tr('Notas fixadas.')
+              : AppStrings.tr('Notas desafixadas.');
+          await service.setPinned(ids, pin);
+        case 'move':
+          final notebookId = await _pickNotebook();
+          if (notebookId == null || !mounted) {
+            return;
+          }
+          await service.moveToNotebook(
+            ids,
+            notebookId == -1 ? null : notebookId,
+          );
+          if (!mounted) {
+            return;
+          }
+          message = AppStrings.tr('Notas movidas.');
+        case 'tags':
+          final tags = await showBulkTagPickerDialog(context, ref);
+          if (tags == null || tags.isEmpty || !mounted) {
+            return;
+          }
+          await service.addTags(ids, tags);
+          if (!mounted) {
+            return;
+          }
+          message = AppStrings.tr('Tags adicionadas.');
+        case 'trash':
+          final trash = !selected.every((note) => note.isTrashed);
+          message = trash
+              ? AppStrings.tr('Notas movidas para a lixeira.')
+              : AppStrings.tr('Notas restauradas.');
+          await service.setTrashed(ids, trash);
+          if (trash && ids.contains(ref.read(selectedNoteIdProvider))) {
+            ref.read(selectedNoteIdProvider.notifier).clear();
+          }
+        default:
+          return;
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    _exitSelection();
+    showAppSnack(
+      context,
+      message,
+      actionLabel: AppStrings.tr('Desfazer'),
+      onAction: () async {
+        await service.restore(snapshots);
+      },
+    );
+  }
 
   @override
   void dispose() {
@@ -146,95 +320,198 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
         right: false,
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.showSidebarButton)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4, top: 2),
-                      child: IconButton(
-                        tooltip: context.tr('Menu'),
-                        onPressed: widget.onOpenSidebar,
-                        icon: const Icon(Icons.menu, size: 21),
+            if (_selecting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: context.tr('Fechar seleção'),
+                      onPressed: _exitSelection,
+                      icon: const Icon(Icons.close, size: 20),
+                    ),
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          '{count} selecionada(s)',
+                          args: {'count': _selectedIds.length},
+                        ),
+                        style: context.texts.titleSmall,
                       ),
                     ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.texts.headlineSmall?.copyWith(
-                            fontFamily: 'Lora',
-                            fontWeight: FontWeight.w600,
-                            fontSize: 24,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 2,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              notes.length == 1
-                                  ? context.tr('1 nota')
-                                  : context.tr(
-                                      '{count} notas',
-                                      args: {'count': notes.length},
-                                    ),
-                              style: context.texts.bodySmall?.copyWith(
-                                color: palette.inkMuted,
-                              ),
+                    IconButton(
+                      tooltip:
+                          notes.isNotEmpty &&
+                              notes.every(
+                                (note) => _selectedIds.contains(note.id),
+                              )
+                          ? context.tr('Limpar seleção')
+                          : context.tr('Selecionar todas'),
+                      onPressed: () {
+                        setState(() {
+                          final allSelected =
+                              notes.isNotEmpty &&
+                              notes.every(
+                                (note) => _selectedIds.contains(note.id),
+                              );
+                          _selectedIds.clear();
+                          if (!allSelected) {
+                            _selectedIds.addAll(notes.map((note) => note.id));
+                          }
+                          _selecting = _selectedIds.isNotEmpty;
+                        });
+                      },
+                      icon: Icon(
+                        notes.isNotEmpty &&
+                                notes.every(
+                                  (note) => _selectedIds.contains(note.id),
+                                )
+                            ? Icons.check_box
+                            : Icons.check_box_outline_blank,
+                        size: 20,
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: context.tr('Ações em lote'),
+                      onSelected: (value) => _bulkAction(value, notes),
+                      itemBuilder: (context) {
+                        final selectedNotes = notes
+                            .where((note) => _selectedIds.contains(note.id))
+                            .toList();
+                        final allPinned =
+                            selectedNotes.isNotEmpty &&
+                            selectedNotes.every((note) => note.isPinned);
+                        final allTrashed =
+                            selectedNotes.isNotEmpty &&
+                            selectedNotes.every((note) => note.isTrashed);
+                        return [
+                          PopupMenuItem(
+                            value: 'pin',
+                            child: Text(
+                              allPinned
+                                  ? context.tr('Desafixar selecionadas')
+                                  : context.tr('Fixar selecionadas'),
                             ),
-                            if (filter.view == NotesView.trash &&
-                                notes.isNotEmpty)
-                              InkWell(
-                                onTap: _emptyTrash,
-                                child: Text(
-                                  context.tr('Esvaziar'),
-                                  style: context.texts.bodySmall?.copyWith(
-                                    color: Theme.of(context).colorScheme.error,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                          ),
+                          PopupMenuItem(
+                            value: 'move',
+                            child: Text(context.tr('Mover selecionadas')),
+                          ),
+                          PopupMenuItem(
+                            value: 'tags',
+                            child: Text(context.tr('Adicionar tags')),
+                          ),
+                          PopupMenuItem(
+                            value: 'export',
+                            child: Text(context.tr('Exportar selecionadas')),
+                          ),
+                          PopupMenuItem(
+                            value: 'trash',
+                            child: Text(
+                              allTrashed
+                                  ? context.tr('Restaurar selecionadas')
+                                  : context.tr('Mover para lixeira'),
+                            ),
+                          ),
+                        ];
+                      },
+                      icon: const Icon(Icons.more_vert, size: 20),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.showSidebarButton)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4, top: 2),
+                        child: IconButton(
+                          tooltip: context.tr('Menu'),
+                          onPressed: widget.onOpenSidebar,
+                          icon: const Icon(Icons.menu, size: 21),
+                        ),
+                      ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.texts.headlineSmall?.copyWith(
+                              fontFamily: 'Lora',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 24,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                notes.length == 1
+                                    ? context.tr('1 nota')
+                                    : context.tr(
+                                        '{count} notas',
+                                        args: {'count': notes.length},
+                                      ),
+                                style: context.texts.bodySmall?.copyWith(
+                                  color: palette.inkMuted,
                                 ),
                               ),
-                          ],
-                        ),
-                      ],
+                              if (filter.view == NotesView.trash &&
+                                  notes.isNotEmpty)
+                                InkWell(
+                                  onTap: _emptyTrash,
+                                  child: Text(
+                                    context.tr('Esvaziar'),
+                                    style: context.texts.bodySmall?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('Filtros e buscas salvas'),
-                    onPressed: () => showNotesFilterDialog(context, ref),
-                    icon: Badge(
-                      isLabelVisible: filter.hasStructuralFilters,
-                      child: const Icon(Icons.tune, size: 20),
+                    IconButton(
+                      tooltip: context.tr('Filtros e buscas salvas'),
+                      onPressed: () => showNotesFilterDialog(context, ref),
+                      icon: Badge(
+                        isLabelVisible: filter.hasStructuralFilters,
+                        child: const Icon(Icons.tune, size: 20),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('Novo a partir de modelo'),
-                    onPressed: _newFromTemplate,
-                    icon: const Icon(Icons.auto_awesome_outlined, size: 20),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('Recortar página da web'),
-                    onPressed: () => showWebClipDialog(context, ref),
-                    icon: const Icon(Icons.link, size: 20),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('Nova nota'),
-                    onPressed: () => createNewNote(ref, context),
-                    icon: const Icon(Icons.add_circle_outline, size: 21),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: context.tr('Novo a partir de modelo'),
+                      onPressed: _newFromTemplate,
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Recortar página da web'),
+                      onPressed: () => showWebClipDialog(context, ref),
+                      icon: const Icon(Icons.link, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Nova nota'),
+                      onPressed: () => createNewNote(ref, context),
+                      icon: const Icon(Icons.add_circle_outline, size: 21),
+                    ),
+                  ],
+                ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: TextField(
@@ -312,12 +589,20 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                           note: note,
                           query: filter.query,
                           selected: note.id == selectedId,
+                          selectionMode: _selecting,
+                          checked: _selectedIds.contains(note.id),
                           notebook: note.notebookId == null
                               ? null
                               : notebooksById[note.notebookId],
                           showNotebook:
                               filter.notebookId == null && filter.tagId == null,
-                          onTap: () => widget.onOpenNote(note),
+                          onTap: _selecting
+                              ? () => _toggleSelection(note.id)
+                              : () => widget.onOpenNote(note),
+                          onLongPress: _selecting
+                              ? null
+                              : () => _startSelection(note.id),
+                          onToggleSelect: () => _toggleSelection(note.id),
                           onTogglePin: () =>
                               ref.read(databaseProvider).togglePinned(note),
                           onMove: () => moveNoteToNotebook(ref, context, note),
@@ -445,9 +730,13 @@ class _NoteListItem extends ConsumerWidget {
     required this.note,
     required this.query,
     required this.selected,
+    required this.selectionMode,
+    required this.checked,
     required this.notebook,
     required this.showNotebook,
     required this.onTap,
+    this.onLongPress,
+    required this.onToggleSelect,
     required this.onTogglePin,
     required this.onMove,
     required this.onTrash,
@@ -457,9 +746,13 @@ class _NoteListItem extends ConsumerWidget {
   final Note note;
   final String query;
   final bool selected;
+  final bool selectionMode;
+  final bool checked;
   final Notebook? notebook;
   final bool showNotebook;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback onToggleSelect;
   final VoidCallback onTogglePin;
   final VoidCallback onMove;
   final VoidCallback onTrash;
@@ -501,6 +794,7 @@ class _NoteListItem extends ConsumerWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
             decoration: BoxDecoration(
@@ -515,7 +809,18 @@ class _NoteListItem extends ConsumerWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (note.isPinned) ...[
+                    if (selectionMode) ...[
+                      SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Checkbox(
+                          value: checked,
+                          onChanged: (_) => onToggleSelect(),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ] else if (note.isPinned) ...[
                       Icon(
                         Icons.push_pin,
                         size: 13,
@@ -550,6 +855,8 @@ class _NoteListItem extends ConsumerWidget {
                       icon: Icon(Icons.more_vert, color: palette.inkMuted),
                       onSelected: (value) {
                         switch (value) {
+                          case 'select':
+                            onToggleSelect();
                           case 'pin':
                             onTogglePin();
                           case 'move':
@@ -562,6 +869,10 @@ class _NoteListItem extends ConsumerWidget {
                         }
                       },
                       itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'select',
+                          child: Text(context.tr('Selecionar')),
+                        ),
                         PopupMenuItem(
                           value: 'pin',
                           child: Text(
