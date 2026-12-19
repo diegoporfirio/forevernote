@@ -203,6 +203,46 @@ void main() {
   });
 
   test(
+    'pending recovery key does not replace metadata until committed',
+    () async {
+      final storage = _FakeVaultStorage();
+      final container = _container(storage);
+      addTearDown(container.dispose);
+      await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+      final controller = container.read(vaultControllerProvider.notifier);
+      final creation = await controller.createVault(password: 'senha-recovery');
+      await controller.adoptVault(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      final originalMetadata = storage.metadata;
+
+      final pending = await controller.prepareRecoveryKeyRegeneration(
+        currentPassword: 'senha-recovery',
+      );
+      expect(pending.recoveryKey, isNot(creation.recoveryKey));
+      expect(storage.metadata, same(originalMetadata));
+
+      controller.lock();
+      await controller.unlockWithRecoveryKey(creation.recoveryKey);
+      expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+
+      await controller.commitRecoveryKeyRegeneration(pending);
+      expect(storage.metadata?.vaultId, creation.metadata.vaultId);
+      expect(storage.metadata, isNot(same(originalMetadata)));
+
+      controller.lock();
+      await expectLater(
+        controller.unlockWithRecoveryKey(creation.recoveryKey),
+        throwsA(isA<VaultUnlockException>()),
+      );
+      await controller.unlockWithRecoveryKey(pending.recoveryKey);
+      expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+    },
+  );
+
+  test(
     'regenerates the recovery key and invalidates the previous one',
     () async {
       final storage = _FakeVaultStorage();

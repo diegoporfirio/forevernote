@@ -130,173 +130,178 @@ class SnapshotDocument {
   }
 
   static Future<SnapshotDocument> capture(AppDatabase database) async {
-    await database.ensureAllSyncIds();
-    final deviceId = await database.getOrCreateDeviceId();
-    final notebooks = await database.allNotebooks();
-    final notes = await database.allNotes();
-    final tags = await database.allTags();
-    final noteTags = await database.allNoteTags();
-    final attachments = await database.allAttachments();
-    final settings = await database.allSettings();
-    final syncIds = await database.allSyncIds();
-    final tombstones = await database.allTombstones();
-    final templates = await database.allTemplates();
-    final noteVersions = await database.allNoteVersions();
-    final reminders = await database.allReminders();
+    return database.transaction(() async {
+      await database.ensureAllSyncIds();
+      final deviceId = await database.getOrCreateDeviceId();
+      final notebooks = await database.allNotebooks();
+      final notes = await database.allNotes();
+      final tags = await database.allTags();
+      final noteTags = await database.allNoteTags();
+      final attachments = await database.allAttachments();
+      final settings = await database.allSettings();
+      final syncIds = await database.allSyncIds();
+      final tombstones = await database.allTombstones();
+      final templates = await database.allTemplates();
+      final noteVersions = await database.allNoteVersions();
+      final reminders = await database.allReminders();
 
-    final liveSyncIds = <String>{
-      for (final row in syncIds)
-        if ((row.entity == 'notebook' &&
-                notebooks.any((item) => item.id == row.localId)) ||
-            (row.entity == 'note' &&
-                notes.any((item) => item.id == row.localId)) ||
-            (row.entity == 'tag' && tags.any((item) => item.id == row.localId)))
-          '${row.entity}:${row.syncId}',
-    };
-    final liveTombstones = tombstones
-        .where((row) => !liveSyncIds.contains('${row.entity}:${row.syncId}'))
-        .toList();
+      final liveSyncIds = <String>{
+        for (final row in syncIds)
+          if ((row.entity == 'notebook' &&
+                  notebooks.any((item) => item.id == row.localId)) ||
+              (row.entity == 'note' &&
+                  notes.any(
+                    (item) => item.id == row.localId && !item.isTrashed,
+                  )) ||
+              (row.entity == 'tag' &&
+                  tags.any((item) => item.id == row.localId)))
+            '${row.entity}:${row.syncId}',
+      };
+      final liveTombstones = tombstones
+          .where((row) => !liveSyncIds.contains('${row.entity}:${row.syncId}'))
+          .toList();
 
-    return SnapshotDocument(
-      schemaVersion: currentSchemaVersion,
-      createdAt: DateTime.now().toUtc(),
-      deviceId: deviceId,
-      appVersion: AppConfig.appVersion,
-      notebooks: notebooks
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'name': row.name,
-              'color': row.color,
-              'sortOrder': row.sortOrder,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-              'updatedAt': row.updatedAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      notes: notes
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'notebookId': row.notebookId,
-              'title': row.title,
-              'content': row.content,
-              'plainText': row.plainText,
-              'isPinned': row.isPinned,
-              'isTrashed': row.isTrashed,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-              'updatedAt': row.updatedAt.toUtc().toIso8601String(),
-              'revision': row.revision,
-            },
-          )
-          .toList(),
-      tags: tags
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'name': row.name,
-              'color': row.color,
-            },
-          )
-          .toList(),
-      noteTags: noteTags
-          .map(
-            (row) => <String, dynamic>{
-              'noteId': row.noteId,
-              'tagId': row.tagId,
-            },
-          )
-          .toList(),
-      attachments: attachments
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'noteId': row.noteId,
-              'name': row.name,
-              'mimeType': row.mimeType,
-              'size': row.size,
-              'sha256': row.sha256,
-              'bytes': base64Encode(row.bytes),
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      settings: settings
-          .where(
-            (row) => !const {
-              'deviceId',
-              'lastSyncAt',
-              'lastBackupAt',
-              'lastCloudSnapshotAt',
-              'lastOwnSnapshotId',
-              'appliedDeltaFiles',
-              'autoSyncOnOpen',
-              'backupRetentionCount',
-              'noteSyncBaselines',
-              'noteSyncBaselinesUpdatedAt',
-              'noteSyncBaselinesRevision',
-            }.contains(row.key),
-          )
-          .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
-          .toList(),
-      syncIds: syncIds
-          .map(
-            (row) => <String, dynamic>{
-              'entity': row.entity,
-              'localId': row.localId,
-              'syncId': row.syncId,
-            },
-          )
-          .toList(),
-      tombstones: liveTombstones
-          .map(
-            (row) => <String, dynamic>{
-              'entity': row.entity,
-              'syncId': row.syncId,
-              'deletedAt': row.deletedAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      templates: templates
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'name': row.name,
-              'title': row.title,
-              'content': row.content,
-              'plainText': row.plainText,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      noteVersions: noteVersions
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'noteId': row.noteId,
-              'title': row.title,
-              'content': row.content,
-              'plainText': row.plainText,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      reminders: reminders
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'noteId': row.noteId,
-              'remindAt': row.remindAt.toUtc().toIso8601String(),
-              'message': row.message,
-              'done': row.done,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-              'updatedAt': (row.updatedAt ?? row.createdAt)
-                  .toUtc()
-                  .toIso8601String(),
-            },
-          )
-          .toList(),
-    );
+      return SnapshotDocument(
+        schemaVersion: currentSchemaVersion,
+        createdAt: DateTime.now().toUtc(),
+        deviceId: deviceId,
+        appVersion: AppConfig.appVersion,
+        notebooks: notebooks
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'name': row.name,
+                'color': row.color,
+                'sortOrder': row.sortOrder,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        notes: notes
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'notebookId': row.notebookId,
+                'title': row.title,
+                'content': row.content,
+                'plainText': row.plainText,
+                'isPinned': row.isPinned,
+                'isTrashed': row.isTrashed,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+                'revision': row.revision,
+              },
+            )
+            .toList(),
+        tags: tags
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'name': row.name,
+                'color': row.color,
+              },
+            )
+            .toList(),
+        noteTags: noteTags
+            .map(
+              (row) => <String, dynamic>{
+                'noteId': row.noteId,
+                'tagId': row.tagId,
+              },
+            )
+            .toList(),
+        attachments: attachments
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'noteId': row.noteId,
+                'name': row.name,
+                'mimeType': row.mimeType,
+                'size': row.size,
+                'sha256': row.sha256,
+                'bytes': base64Encode(row.bytes),
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        settings: settings
+            .where(
+              (row) => !const {
+                'deviceId',
+                'lastSyncAt',
+                'lastBackupAt',
+                'lastCloudSnapshotAt',
+                'lastOwnSnapshotId',
+                'appliedDeltaFiles',
+                'autoSyncOnOpen',
+                'backupRetentionCount',
+                'noteSyncBaselines',
+                'noteSyncBaselinesUpdatedAt',
+                'noteSyncBaselinesRevision',
+              }.contains(row.key),
+            )
+            .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
+            .toList(),
+        syncIds: syncIds
+            .map(
+              (row) => <String, dynamic>{
+                'entity': row.entity,
+                'localId': row.localId,
+                'syncId': row.syncId,
+              },
+            )
+            .toList(),
+        tombstones: liveTombstones
+            .map(
+              (row) => <String, dynamic>{
+                'entity': row.entity,
+                'syncId': row.syncId,
+                'deletedAt': row.deletedAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        templates: templates
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'name': row.name,
+                'title': row.title,
+                'content': row.content,
+                'plainText': row.plainText,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        noteVersions: noteVersions
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'noteId': row.noteId,
+                'title': row.title,
+                'content': row.content,
+                'plainText': row.plainText,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        reminders: reminders
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'noteId': row.noteId,
+                'remindAt': row.remindAt.toUtc().toIso8601String(),
+                'message': row.message,
+                'done': row.done,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': (row.updatedAt ?? row.createdAt)
+                    .toUtc()
+                    .toIso8601String(),
+              },
+            )
+            .toList(),
+      );
+    });
   }
 
   /// Captures only what changed since [since], for incremental sync.

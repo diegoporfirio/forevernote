@@ -70,6 +70,15 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _total = 0;
     });
     try {
+      final length = await file.length();
+      if (length > EnexImporter.defaultMaxFileBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'Arquivo .enex muito grande (limite de {size} bytes).',
+            args: {'size': EnexImporter.defaultMaxFileBytes},
+          ),
+        );
+      }
       final content = await file.readAsString();
       final result = await ref
           .read(enexImporterProvider)

@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/backup/recovery_point_service.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
 
 String _delta(String text) => jsonEncode([
   {'insert': '$text\n'},
@@ -64,6 +65,42 @@ void main() {
     expect(points, hasLength(5));
     expect(points.map((row) => row.reason), contains('Ponto 6'));
     expect(points.map((row) => row.reason), isNot(contains('Ponto 0')));
+  });
+
+  test('validates the size limit before inserting or pruning points', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    for (var index = 0; index < 5; index++) {
+      await database.addRecoveryPoint(
+        reason: 'Ponto $index',
+        data: Uint8List.fromList([index]),
+        noteCount: 0,
+        attachmentCount: 0,
+        keep: 5,
+      );
+    }
+    final document = await SnapshotDocument.capture(database);
+    final encodedLength = encodeSnapshotJson(document).length;
+    final tooSmall = RecoveryPointService(
+      database,
+      maxDecodedBytes: encodedLength - 1,
+    );
+    await expectLater(
+      tooSmall.capture('Grande demais'),
+      throwsA(isA<FormatException>()),
+    );
+    final points = await database.allRecoveryPoints();
+    expect(points, hasLength(5));
+    expect(points.map((row) => row.reason), contains('Ponto 0'));
+
+    final exact = RecoveryPointService(
+      database,
+      maxDecodedBytes: encodedLength,
+    );
+    final point = await exact.capture('No limite');
+    expect(await exact.decode(point), isNotNull);
+    await expectLater(tooSmall.decode(point), throwsA(anything));
   });
 
   test('points survive a backup restore', () async {

@@ -33,13 +33,13 @@ Definition of done for every checked item (see `AGENTS.md`):
 | Area | Total | Done | Pending |
 |---|---:|---:|---:|
 | P0 | 1 | 1 | 0 |
-| P1 | 15 | 5 | 10 |
+| P1 | 15 | 11 | 4 |
 | P2 | 19 | 0 | 19 |
 | P3 | 6 | 0 | 6 |
 | Structural improvements | 5 | 0 | 5 |
 | New features | 10 | 0 | 10 |
 
-Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
+Last updated: 2026-12-19 (Stage 2 complete; full Flutter suite passing with 361 tests).
 
 ---
 
@@ -131,24 +131,24 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
   - Required test: "read fails, write would succeed" must neither generate nor
     persist a key.
 
-- [ ] **P1-06 — Sync does not converge in real scenarios**
-  - [ ] **P1-06a — Metadata and attachments**
+- [x] **P1-06 — Sync does not converge in real scenarios**
+  - [x] **P1-06a — Metadata and attachments**
     - Evidence: `lib/services/sync/snapshot_merge_service.dart:250-405,680-705`.
     - Baseline primarily tracks title/content; isolated changes to notebook,
       pinned, trash, tags or attachments may not apply the remote version.
     - Test: build baseline A/B and change each field separately.
-  - [ ] **P1-06b — Revision 1 replay**
+  - [x] **P1-06b — Revision 1 replay**
     - Evidence: `snapshot_merge_service.dart:273-297`.
     - Guard requires `remoteNote.revision > 1`; v1 → v2 → replay v1 can restore
       old content without conflict. Current test only covers revisions 2 and 3.
-  - [ ] **P1-06c — Tomstones omitted on receiving device**
+  - [x] **P1-06c — Tomstones omitted on receiving device**
     - Evidence: `lib/services/backup/snapshot_document.dart:103-129`,
       `snapshot_merge_service.dart:227-247`.
     - If A deletes, B receives tombstone and keeps note in trash, B's next
       snapshot treats the note as "alive" and omits the tombstone; a third
       device can re-import deleted note/reminders.
     - Required test: mandatory three-device scenario.
-  - [ ] **P1-06d — Non-atomic deletions and mappings**
+  - [x] **P1-06d — Non-atomic deletions and mappings**
     - Evidence: `lib/data/app_database.dart:536-541,974-997`.
     - `deleteNotePermanently` deletes before writing tombstone, outside a
       transaction; cascade deletes reminders without clearing SyncIds;
@@ -156,13 +156,13 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
       failure can resurrect/duplicate identities.
     - Fix: one transaction covering IDs, deletions, tombstones and mappings,
       including reminders before the cascade.
-  - [ ] **P1-06e — Inconsistent capture**
+  - [x] **P1-06e — Inconsistent capture**
     - Evidence: `lib/services/backup/snapshot_document.dart:103-116`.
     - Notes, attachments and reminders are read separately; a write between
       queries can yield attachment without note or omit related rows.
     - Fix: capture inside one SQLite transaction with a consistent view.
 
-- [ ] **P1-07 — Autosave loops forever when the database fails**
+- [x] **P1-07 — Autosave loops forever when the database fails**
   - Evidence: `lib/features/notes/note_editor.dart:288-301,408-429`.
   - Problem: `_persist()` catches the error and restores `_lastSavedContent`;
     the editor still differs so `_save()` retries immediately with no limit or
@@ -173,7 +173,7 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
   - Test: transient and persistent DB failure; finite attempts and text
     preserved.
 
-- [ ] **P1-08 — Resolving a conflict can discard unsaved typing**
+- [x] **P1-08 — Resolving a conflict can discard unsaved typing**
   - Evidence: `lib/features/notes/note_conflict_banner.dart:71-79,123-153`,
     `lib/features/notes/note_editor.dart:247-253,320-324`.
   - Problem: "Keep current" and restore-conflict reload the editor without
@@ -182,7 +182,7 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
   - Fix: save before any conflict action, or block those actions while changes
     are pending.
 
-- [ ] **P1-09 — Regenerating recovery key can invalidate the old one without showing the new**
+- [x] **P1-09 — Regenerating recovery key can invalidate the old one without showing the new**
   - Evidence: `lib/features/settings/settings_screen.dart:629-645,801-812`,
     `lib/security/vault_controller.dart:369-391`.
   - Problem: closing the dialog during the async operation can persist new
@@ -191,7 +191,7 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
     that the new key was stored. User must always have access to the active
     recovery key before committing the change.
 
-- [ ] **P1-10 — App can create backups/recovery points it cannot open itself**
+- [x] **P1-10 — App can create backups/recovery points it cannot open itself**
   - Evidence: `lib/services/backup/snapshot_file.dart:47-77,129-141`,
     `lib/services/backup/recovery_point_service.dart:18-28,31-37`.
   - Problem: write is unlimited while read decompression is capped at 512 MiB;
@@ -239,7 +239,7 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
     limits. Apply same care to exported HTML, which is not always
     self-contained.
 
-- [ ] **P1-13 — ENEX import is neither atomic nor fully data-preserving**
+- [x] **P1-13 — ENEX import is neither atomic nor fully data-preserving**
   - Evidence: `lib/services/enex_importer.dart:57-165`,
     `lib/data/app_database.dart:1044-1068,1090-1100`,
     `lib/providers/service_providers.dart:57-61`.
@@ -451,7 +451,7 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
   3. Cross-vault restore in staging.
   4. Authenticated snapshot/delta purpose and manifest hashes.
   5. Secure storage fail-closed.
-- [ ] **Stage 2 — Data integrity**
+- [x] **Stage 2 — Data integrity**
   1. Autosave loop and conflict with pending text.
   2. Safe recovery key regeneration.
   3. Revision 1, metadata, tombstones and orphan mappings.
@@ -472,7 +472,7 @@ Last updated: 2026-12-19 (Stage 1 complete; full Flutter suite passing).
 ## Validation still pending from the audit
 
 - [x] `dart format`, `flutter analyze` and `flutter test` on the audited tree.
-  (Re-run on 2026-12-19 after Stage 1: formatter clean, analyzer clean, 343
+  (Re-run on 2026-12-19 after Stage 2: formatter clean, analyzer clean, 361
   tests passing.)
 - [ ] macOS/iOS/Android/Windows integrations.
 - [ ] `flutter pub outdated`, OSV and license audit. (`flutter pub outdated` run
@@ -499,3 +499,9 @@ Append entries as items are completed, for example:
 | 2026-12-19 | P1-04 | Manifest format v2 with artifact ID/name/kind/SHA-256/sequence; sync validates all remote artifacts before recovery point or merge; manifest writer hashes legacy files on upgrade and carries verified entries. | `manifest rejects a replaced snapshot...` in `backup_controller_test`; manifest artifact assertions; `sync_manifest_test`; full suite 343 passing | Stage 1 commit |
 | 2026-12-19 | P1-05 | `DatabaseKeyStore` now aborts on secure read failure, injects `SecureKeyStorage` for tests, migrates legacy fallback only after secure write and removes the weak copy. | `database_key_store_test` (read failure no write, migration cleanup, failed migration) | Stage 1 commit |
 | 2026-12-19 | Stage 1 validation | `fvm dart format --set-exit-if-changed lib test integration_test`, `fvm flutter analyze --no-pub`, `fvm flutter test --no-pub` (343 passing), `fvm flutter pub outdated` reviewed. | All green | Stage 1 commit |
+| 2026-12-19 | P1-07 / P1-08 | Autosave stops after a failed write, preserves dirty text and exposes explicit retry; manual sync aborts on save error; conflict banner flushes/saves pending edits before resolving or restoring conflicts and blocks on failure. | `note_editor_save_test` (failed autosave finite attempts + retry; conflict while pending typing; restore keeps pending typing in history) | Stage 2 commit |
+| 2026-12-19 | P1-09 | Split recovery key regeneration into prepare/commit: metadata is only written after the user sees and confirms the new key; `PopScope` blocks dialog/back dismissal while busy or before confirmation in recovery key dialog. | `vault_controller_test` pending-key test; `recovery_regeneration_test` widget flow with blocked back navigation | Stage 2 commit |
+| 2026-12-19 | P1-06 | Versioned baseline hash includes notebook, pinned, trash, tags and attachments; applies isolated remote metadata changes; revision 1 replay rejected; snapshots retain tombstones for trashed notes; unknown tombstones recorded; permanent deletion/emptyTrash transactional and record reminder tombstones/mappings; snapshot capture runs in one transaction. | `snapshot_merge_test` isolated fields/replay/tombstones three-device; `database_crud_test` deletion rollback with triggers; full baseline tests | Stage 2 commit |
+| 2026-12-19 | P1-10 | Snapshot seal/parse/decrypt and recovery point capture/decode share an injectable decoded-size limit and reject oversized data before publish/insert/prune. | `snapshot_file_test` limit-1/=/+1; `recovery_point_service_test` oversized capture preserves existing points and decode limit | Stage 2 commit |
+| 2026-12-19 | P1-13 | ENEX import runs in one transaction (rollback on failure), preserves imported createdAt/updatedAt by disabling touchNote on tags/attachments, keeps unreferenced small inline images as attachments, enforces global file-size limit before parsing, and indexes imported notes immediately. | `enex_importer_test` rollback/retry, timestamps, orphan image, size limit, immediate indexing | Stage 2 commit |
+| 2026-12-19 | Stage 2 validation | `fvm dart format --set-exit-if-changed lib test integration_test`, `fvm flutter analyze --no-pub`, `fvm flutter test --no-pub` (361 passing). | All green | Stage 2 commit |

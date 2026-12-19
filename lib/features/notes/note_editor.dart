@@ -300,7 +300,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             _saveError = null;
           });
         }
-        await _persist(content, title);
+        final saved = await _persist(content, title);
+        if (!saved) {
+          break;
+        }
         if (mounted && !_disposed) {
           unawaited(
             ref
@@ -317,6 +320,29 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       }
       done.complete();
     }
+  }
+
+  Future<void> _retrySave() async {
+    if (_saveInFlight) {
+      return;
+    }
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    await _save();
+  }
+
+  Future<bool> _saveBeforeConflict() async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    await _save();
+    if (_disposed) {
+      return false;
+    }
+    final controller = _quill;
+    if (controller != null && _editorDiffersFromSaved(controller)) {
+      return false;
+    }
+    return _saveError == null;
   }
 
   Future<void> _reloadNote() async {
@@ -373,6 +399,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       if (!mounted) {
         return;
       }
+      if (_saveError != null) {
+        showAppSnack(context, _saveError!, error: true);
+        return;
+      }
       final ok = await ref
           .read(backupControllerProvider.notifier)
           .syncNow(session);
@@ -407,7 +437,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
-  Future<void> _persist(String content, String title) async {
+  Future<bool> _persist(String content, String title) async {
     final previousContent = _lastSavedContent;
     final previousTitle = _lastSavedTitle;
     final encryptionSecrets = List<String>.of(_pendingEncryptionSecrets);
@@ -433,10 +463,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       }
       _savedAt = DateTime.now();
       _saveError = null;
+      return true;
     } catch (error) {
       _lastSavedContent = previousContent;
       _lastSavedTitle = previousTitle;
       _saveError = AppStrings.tr('Não foi possível salvar.');
+      return false;
     }
   }
 
@@ -935,6 +967,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               saving: _saving,
               saveError: _saveError,
               savedAt: _savedAt,
+              onRetrySave: _retrySave,
               compact: compact,
               syncing: _syncingFromNote || syncBusy,
               onSync: _syncFromNote,
@@ -1004,7 +1037,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                   ref.read(reminderServiceProvider).complete(reminder),
               onDelete: (reminder) => _deleteReminder(reminder),
             ),
-          NoteConflictBanner(noteId: note.id, onReload: _reloadNote),
+          NoteConflictBanner(
+            noteId: note.id,
+            onReload: _reloadNote,
+            onBeforeAction: _saveBeforeConflict,
+          ),
           if (!note.isTrashed)
             EditorToolbar(
               controller: quill,
@@ -1136,6 +1173,7 @@ class _EditorHeader extends StatelessWidget {
     required this.saving,
     required this.saveError,
     required this.savedAt,
+    required this.onRetrySave,
     required this.compact,
     required this.syncing,
     required this.onSync,
@@ -1165,6 +1203,7 @@ class _EditorHeader extends StatelessWidget {
   final bool saving;
   final String? saveError;
   final DateTime? savedAt;
+  final VoidCallback onRetrySave;
   final bool compact;
   final bool syncing;
   final VoidCallback onSync;
@@ -1547,6 +1586,7 @@ class _EditorHeader extends StatelessWidget {
                       saving: saving,
                       error: saveError,
                       savedAt: savedAt,
+                      onRetry: onRetrySave,
                       compact: true,
                     ),
                     const SizedBox(width: 6),
@@ -1577,7 +1617,12 @@ class _EditorHeader extends StatelessWidget {
           for (final tag in tags) _tagChip(context, tag),
           _addTagButton(context),
           const SizedBox(width: 4),
-          _SaveIndicator(saving: saving, error: saveError, savedAt: savedAt),
+          _SaveIndicator(
+            saving: saving,
+            error: saveError,
+            savedAt: savedAt,
+            onRetry: onRetrySave,
+          ),
           const SizedBox(width: 6),
           NoteSyncBadge(note: note),
           const SizedBox(width: 4),
@@ -1596,12 +1641,14 @@ class _SaveIndicator extends StatelessWidget {
     required this.saving,
     required this.error,
     required this.savedAt,
+    this.onRetry,
     this.compact = false,
   });
 
   final bool saving;
   final String? error;
   final DateTime? savedAt;
+  final VoidCallback? onRetry;
   final bool compact;
 
   @override
@@ -1609,9 +1656,13 @@ class _SaveIndicator extends StatelessWidget {
     final palette = context.palette;
     if (compact) {
       if (error != null) {
-        return Tooltip(
-          message: error!,
-          child: Icon(
+        return IconButton(
+          key: const ValueKey('note-save-retry'),
+          tooltip: context.tr('Não foi possível salvar. Tentar novamente'),
+          onPressed: onRetry,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          icon: Icon(
             Icons.error_outline,
             size: 15,
             color: Theme.of(context).colorScheme.error,
@@ -1657,6 +1708,17 @@ class _SaveIndicator extends StatelessWidget {
               color: Theme.of(context).colorScheme.error,
             ),
           ),
+          if (onRetry != null)
+            TextButton(
+              key: const ValueKey('note-save-retry'),
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(context.tr('Tentar novamente')),
+            ),
         ],
       );
     }

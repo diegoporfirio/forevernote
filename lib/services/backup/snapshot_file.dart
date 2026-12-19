@@ -27,12 +27,14 @@ class SnapshotFile {
     required this.headerBytes,
     required this.sealedPayload,
     this.kind = SnapshotDocumentKind.snapshot,
+    this.maxDecodedBytes = defaultMaxDecodedBytes,
   });
 
   static const List<int> magic = [0x46, 0x4E, 0x45, 0x43]; // FNEC
   static const int currentVersion = 1;
   static const int _maxHeaderBytes = 64 * 1024;
-  static const int maxBackupBytes = 512 * 1024 * 1024;
+  static const int defaultMaxDecodedBytes = 512 * 1024 * 1024;
+  static const int maxBackupBytes = defaultMaxDecodedBytes;
 
   static const String _snapshotHeaderKind = 'forevernote-snapshot';
   static const String _deltaHeaderKind = 'forevernote-delta';
@@ -41,6 +43,7 @@ class SnapshotFile {
   final Uint8List headerBytes;
   final Uint8List sealedPayload;
   final SnapshotDocumentKind kind;
+  final int maxDecodedBytes;
 
   static String fileNameFor(DateTime date) {
     final local = date.toLocal();
@@ -53,6 +56,7 @@ class SnapshotFile {
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
+    int maxDecodedBytes = defaultMaxDecodedBytes,
   }) async {
     final kind = document.documentKind;
     final headerJson = jsonEncode(<String, dynamic>{
@@ -66,6 +70,14 @@ class SnapshotFile {
     final headerHash = sha256.convert(headerBytes).bytes;
     final aad = _aadFor(headerHash, kind);
     final snapshotJson = encodeSnapshotJson(document);
+    if (snapshotJson.length > maxDecodedBytes) {
+      throw FormatException(
+        AppStrings.tr(
+          'O backup excede o limite de tamanho permitido ({size} bytes).',
+          args: {'size': maxDecodedBytes},
+        ),
+      );
+    }
     final compressed = GZipEncoder().encodeBytes(snapshotJson);
     final sealed = await VaultCrypto.seal(
       keyBytes: masterKey,
@@ -85,7 +97,10 @@ class SnapshotFile {
     return builder.toBytes();
   }
 
-  static SnapshotFile parse(Uint8List bytes) {
+  static SnapshotFile parse(
+    Uint8List bytes, {
+    int maxDecodedBytes = defaultMaxDecodedBytes,
+  }) {
     if (bytes.length < magic.length + 1 + 4 + 12 + 16) {
       throw _formatError('Arquivo de backup muito curto ou corrompido.');
     }
@@ -138,6 +153,7 @@ class SnapshotFile {
       headerBytes: headerBytes,
       sealedPayload: sealedPayload,
       kind: kind,
+      maxDecodedBytes: maxDecodedBytes,
     );
   }
 
@@ -161,7 +177,7 @@ class SnapshotFile {
     final decompressed = GZipDecoder().decodeBytes(
       clear,
       verify: true,
-      maxOutputSize: maxBackupBytes,
+      maxOutputSize: maxDecodedBytes,
     );
     final document = decodeSnapshotJson(decompressed);
     if (!document.legacyDocumentKind && document.documentKind != kind) {

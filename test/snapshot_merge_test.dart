@@ -388,6 +388,185 @@ void main() {
     expect(await a.allReminders(), isEmpty);
   });
 
+  test('applies isolated metadata, tag, and attachment changes', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final originalNotebook = await a.createNotebook('Original');
+    final newNotebook = await a.createNotebook('Novo');
+    final tag1 = await a.ensureTag('um');
+    final tag2 = await a.ensureTag('dois');
+    final noteA = await a.createNote(
+      notebookId: originalNotebook,
+      title: 'Nota com metadados',
+      content: _delta('conteúdo estável'),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+
+    Future<Note> noteB() => _noteByTitle(b, 'Nota com metadados');
+
+    await a.setNoteNotebook(noteA, newNotebook);
+    var result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.conflicts, 0);
+    final bNotebookId = (await noteB()).notebookId;
+    expect(
+      (await b.allNotebooks()).firstWhere((row) => row.id == bNotebookId).name,
+      'Novo',
+    );
+
+    await a.togglePinned((await a.getNote(noteA))!);
+    result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.conflicts, 0);
+    expect((await noteB()).isPinned, isTrue);
+
+    await a.setTrashed(noteA, true);
+    result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.conflicts, 0);
+    expect((await noteB()).isTrashed, isTrue);
+    await a.setTrashed(noteA, false);
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    expect((await noteB()).isTrashed, isFalse);
+
+    await a.setNoteTags(noteA, [tag1.id, tag2.id]);
+    result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.conflicts, 0);
+    final bNoteId = (await noteB()).id;
+    final bTags = (await b.watchNoteTags(bNoteId).first)
+        .map((tag) => tag.name)
+        .toSet();
+    expect(bTags, containsAll(['um', 'dois']));
+
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-meta',
+        noteId: noteA,
+        name: 'meta.bin',
+        mimeType: 'application/octet-stream',
+        size: 2,
+        sha256: 'sha-meta',
+        bytes: Uint8List.fromList([4, 5]),
+      ),
+    );
+    result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.conflicts, 0);
+    expect(
+      (await b.allAttachments())
+          .where((row) => row.noteId == bNoteId)
+          .map((row) => row.id),
+      contains('att-meta'),
+    );
+
+    await a.deleteAttachment('att-meta');
+    result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.conflicts, 0);
+    expect(
+      (await b.allAttachments()).where((row) => row.noteId == bNoteId),
+      isEmpty,
+    );
+  });
+
+  test('ignores a revision 1 snapshot replayed after revision 2', () async {
+    final remote = AppDatabase(NativeDatabase.memory());
+    final local = AppDatabase(NativeDatabase.memory());
+    addTearDown(remote.close);
+    addTearDown(local.close);
+
+    final remoteNoteId = await remote.createNote(
+      title: 'Replay rev1',
+      content: _delta('versão 1'),
+    );
+    final v1 = await SnapshotDocument.capture(remote);
+    await SnapshotMergeService(local).merge(v1);
+
+    await remote.updateNoteContent(remoteNoteId, _delta('versão 2'));
+    final v2 = await SnapshotDocument.capture(remote);
+    await SnapshotMergeService(local).merge(v2);
+    expect(
+      (await _noteByTitle(local, 'Replay rev1')).content,
+      contains('versão 2'),
+    );
+
+    final replay = await SnapshotMergeService(local).merge(v1);
+    expect(replay.conflicts, 0);
+    expect(
+      (await _noteByTitle(local, 'Replay rev1')).content,
+      contains('versão 2'),
+    );
+    expect(
+      (await _noteByTitle(local, 'Replay rev1')).content,
+      isNot(contains('versão 1')),
+    );
+  });
+
+  test('three devices do not resurrect a deleted note and reminders', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    final c = AppDatabase(NativeDatabase.memory());
+    final fresh = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+    addTearDown(c.close);
+    addTearDown(fresh.close);
+
+    final noteA = await a.createNote(
+      title: 'Apagada em A',
+      content: _delta('conteúdo apagado'),
+    );
+    await a.createReminder(
+      noteId: noteA,
+      remindAt: DateTime.utc(2027, 2, 1, 9),
+      message: 'Lembrete apagado',
+    );
+    final initial = await SnapshotDocument.capture(a);
+    await SnapshotMergeService(b).merge(initial);
+    await SnapshotMergeService(c).merge(initial);
+    final syncId = await a.ensureSyncId('note', noteA);
+
+    await a.deleteNotePermanently(noteA);
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+
+    final bNote = await _noteByTitle(b, 'Apagada em A');
+    expect(bNote.isTrashed, isTrue);
+    expect(await b.allReminders(), isEmpty);
+    final snapshotB = await SnapshotDocument.capture(b);
+    expect(
+      snapshotB.tombstones.any(
+        (row) => row['entity'] == 'note' && row['syncId'] == syncId,
+      ),
+      isTrue,
+    );
+    expect(
+      snapshotB.tombstones.any((row) => row['entity'] == 'reminder'),
+      isTrue,
+    );
+
+    await SnapshotMergeService(c).merge(snapshotB);
+    final cNote = await _noteByTitle(c, 'Apagada em A');
+    expect(cNote.isTrashed, isTrue);
+    expect(await c.allReminders(), isEmpty);
+
+    await SnapshotMergeService(fresh).merge(snapshotB);
+    expect(
+      (await fresh.allNotes()).any((note) => note.title == 'Apagada em A'),
+      isFalse,
+    );
+    expect(await fresh.allReminders(), isEmpty);
+    expect(
+      (await fresh.allTombstones()).any(
+        (row) => row.entity == 'note' && row.syncId == syncId,
+      ),
+      isTrue,
+    );
+  });
+
   test('propagates permanent deletion through a tombstone', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());

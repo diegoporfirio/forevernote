@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -8,6 +9,7 @@ import 'package:xml/xml.dart';
 
 import '../data/app_database.dart';
 import '../l10n/app_strings.dart';
+import 'search/search_index_service.dart';
 
 class EnexImportResult {
   const EnexImportResult({
@@ -24,17 +26,33 @@ class EnexImportResult {
 }
 
 class EnexImporter {
-  EnexImporter(this._database);
+  EnexImporter(
+    this._database, {
+    this.searchIndex,
+    this.maxFileBytes = defaultMaxFileBytes,
+  });
 
   final AppDatabase _database;
+  final SearchIndexService? searchIndex;
+  final int maxFileBytes;
 
   static const int _maxInlineImageBytes = 3 * 1024 * 1024;
+  static const int defaultMaxFileBytes = 200 * 1024 * 1024;
 
   Future<EnexImportResult> import({
     required String xmlContent,
     required String notebookName,
     void Function(int current, int total)? onProgress,
   }) async {
+    if (xmlContent.length > maxFileBytes ||
+        utf8.encode(xmlContent).length > maxFileBytes) {
+      throw FormatException(
+        AppStrings.tr(
+          'Arquivo .enex muito grande (limite de {size} bytes).',
+          args: {'size': maxFileBytes},
+        ),
+      );
+    }
     final XmlDocument document;
     try {
       document = XmlDocument.parse(xmlContent);
@@ -54,94 +72,121 @@ class EnexImporter {
       );
     }
 
-    final notebookId = await _database.ensureNotebook(notebookName);
-    final knownTags = <String, int>{};
-    var notesImported = 0;
-    var attachmentsImported = 0;
+    final importedNoteIds = <int>[];
+    final result = await _database.transaction(() async {
+      final notebookId = await _database.ensureNotebook(notebookName);
+      final knownTags = <String, int>{};
+      var notesImported = 0;
+      var attachmentsImported = 0;
 
-    for (var index = 0; index < noteElements.length; index++) {
-      final note = noteElements[index];
-      final title = _firstText(note, 'title')?.trim();
-      final rawContent = _firstText(note, 'content') ?? '';
-      final createdAt = _parseEnexDate(_firstText(note, 'created'));
-      final updatedAt =
-          _parseEnexDate(_firstText(note, 'updated')) ?? createdAt;
-      final tags = note
-          .findElements('tag')
-          .map((element) => element.innerText.trim())
-          .where((tag) => tag.isNotEmpty)
-          .toSet();
+      for (var index = 0; index < noteElements.length; index++) {
+        final note = noteElements[index];
+        final title = _firstText(note, 'title')?.trim();
+        final rawContent = _firstText(note, 'content') ?? '';
+        final createdAt = _parseEnexDate(_firstText(note, 'created'));
+        final updatedAt =
+            _parseEnexDate(_firstText(note, 'updated')) ?? createdAt;
+        final tags = note
+            .findElements('tag')
+            .map((element) => element.innerText.trim())
+            .where((tag) => tag.isNotEmpty)
+            .toSet();
 
-      final resources = note.findElements('resource').toList();
-      final inlineImages = <String, String>{};
-      final storedResources = <_EnexResource>[];
+        final resources = note.findElements('resource').toList();
+        final inlineImages = <String, String>{};
+        final inlineResources = <String, _EnexResource>{};
+        final storedResources = <_EnexResource>[];
 
-      for (final resource in resources) {
-        final parsed = _parseResource(resource);
-        if (parsed == null) {
-          continue;
+        for (final resource in resources) {
+          final parsed = _parseResource(resource);
+          if (parsed == null) {
+            continue;
+          }
+          final isInline =
+              parsed.isImage &&
+              parsed.bytes.length <= _maxInlineImageBytes &&
+              _supportsInline(parsed.mimeType);
+          if (isInline) {
+            inlineImages[parsed.hash] =
+                'data:${parsed.mimeType};base64,${base64Encode(parsed.bytes)}';
+            inlineResources[parsed.hash] = parsed;
+          } else {
+            storedResources.add(parsed);
+          }
         }
-        final isInline =
-            parsed.isImage &&
-            parsed.bytes.length <= _maxInlineImageBytes &&
-            _supportsInline(parsed.mimeType);
-        if (isInline) {
-          inlineImages[parsed.hash] =
-              'data:${parsed.mimeType};base64,${base64Encode(parsed.bytes)}';
-        } else {
-          storedResources.add(parsed);
-        }
-      }
 
-      final html = _prepareHtml(rawContent, inlineImages);
-      final content = _htmlToDeltaJson(html);
-      final noteId = await _database.createNote(
-        notebookId: notebookId,
-        title: title == null || title.isEmpty
-            ? AppStrings.tr('Sem título')
-            : title,
-        content: content,
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-      );
-
-      final tagIds = <int>[];
-      for (final tag in tags) {
-        final cached = knownTags[tag];
-        if (cached != null) {
-          tagIds.add(cached);
-          continue;
-        }
-        final entity = await _database.ensureTag(tag);
-        knownTags[tag] = entity.id;
-        tagIds.add(entity.id);
-      }
-      if (tagIds.isNotEmpty) {
-        await _database.setNoteTags(noteId, tagIds);
-      }
-
-      for (final resource in storedResources) {
-        final saved = await _databaseAttachment(
-          noteId: noteId,
-          name: resource.fileName,
-          mimeType: resource.mimeType,
-          bytes: resource.bytes,
+        final usedInlineHashes = <String>{};
+        final html = _prepareHtml(
+          rawContent,
+          inlineImages,
+          usedInlineHashes: usedInlineHashes,
         );
-        if (saved) {
-          attachmentsImported++;
+        // Small images not referenced by <en-media> must not disappear.
+        for (final entry in inlineResources.entries) {
+          if (!usedInlineHashes.contains(entry.key)) {
+            storedResources.add(entry.value);
+          }
         }
+        final content = _htmlToDeltaJson(html);
+        final noteId = await _database.createNote(
+          notebookId: notebookId,
+          title: title == null || title.isEmpty
+              ? AppStrings.tr('Sem título')
+              : title,
+          content: content,
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+        );
+        importedNoteIds.add(noteId);
+
+        final tagIds = <int>[];
+        for (final tag in tags) {
+          final cached = knownTags[tag];
+          if (cached != null) {
+            tagIds.add(cached);
+            continue;
+          }
+          final entity = await _database.ensureTag(tag);
+          knownTags[tag] = entity.id;
+          tagIds.add(entity.id);
+        }
+        if (tagIds.isNotEmpty) {
+          await _database.setNoteTags(noteId, tagIds, touchNote: false);
+        }
+
+        for (final resource in storedResources) {
+          final saved = await _databaseAttachment(
+            noteId: noteId,
+            name: resource.fileName,
+            mimeType: resource.mimeType,
+            bytes: resource.bytes,
+          );
+          if (saved) {
+            attachmentsImported++;
+          }
+        }
+
+        notesImported++;
+        onProgress?.call(index + 1, noteElements.length);
       }
 
-      notesImported++;
-      onProgress?.call(index + 1, noteElements.length);
-    }
+      return EnexImportResult(
+        notebookName: notebookName,
+        notesImported: notesImported,
+        attachmentsImported: attachmentsImported,
+        tagsCreated: knownTags.length,
+      );
+    });
 
-    return EnexImportResult(
-      notebookName: notebookName,
-      notesImported: notesImported,
-      attachmentsImported: attachmentsImported,
-      tagsCreated: knownTags.length,
-    );
+    final index = searchIndex;
+    if (index != null && importedNoteIds.isNotEmpty) {
+      try {
+        await index.indexNotes(importedNoteIds);
+      } catch (_) {
+        // The import succeeded; startup processing retries pending indexing.
+      }
+    }
+    return result;
   }
 
   Future<bool> _databaseAttachment({
@@ -161,6 +206,7 @@ class EnexImporter {
         sha256: sha256.convert(bytes).toString(),
         bytes: bytes,
       ),
+      touchNote: false,
     );
     return true;
   }
@@ -180,7 +226,11 @@ class EnexImporter {
     }
   }
 
-  String _prepareHtml(String rawContent, Map<String, String> inlineImages) {
+  String _prepareHtml(
+    String rawContent,
+    Map<String, String> inlineImages, {
+    Set<String>? usedInlineHashes,
+  }) {
     var html = rawContent;
     html = html.replaceFirst(RegExp(r'<\?xml[^>]*\?>'), '');
     html = html.replaceFirst(RegExp(r'<!DOCTYPE[^>]*>'), '');
@@ -200,6 +250,9 @@ class EnexImporter {
         final dataUri = hash == null ? null : inlineImages[hash];
         if (dataUri == null) {
           return '';
+        }
+        if (hash != null) {
+          usedInlineHashes?.add(hash);
         }
         return '<img src="$dataUri" />';
       },

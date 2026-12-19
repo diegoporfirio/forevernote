@@ -534,10 +534,12 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> deleteNotebook(int id) async {
-    final syncId = await ensureSyncId('notebook', id);
-    await (delete(notebooks)..where((t) => t.id.equals(id))).go();
-    await recordTombstone('notebook', syncId);
-    await deleteSyncMapping('notebook', id);
+    await transaction(() async {
+      final syncId = await ensureSyncId('notebook', id);
+      await (delete(notebooks)..where((t) => t.id.equals(id))).go();
+      await recordTombstone('notebook', syncId);
+      await deleteSyncMapping('notebook', id);
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -982,29 +984,45 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<void> _recordDeletionSideEffects(int noteId) async {
+    final noteSyncId = await ensureSyncId('note', noteId);
+    final remindersForNote = await (select(
+      reminders,
+    )..where((row) => row.noteId.equals(noteId))).get();
+    for (final reminder in remindersForNote) {
+      final reminderSyncId = await ensureSyncId('reminder', reminder.id);
+      await recordTombstone('reminder', reminderSyncId);
+      await deleteSyncMapping('reminder', reminder.id);
+    }
+    await recordTombstone('note', noteSyncId);
+    await deleteSyncMapping('note', noteId);
+  }
+
   Future<void> deleteNotePermanently(int id) async {
-    final syncId = await ensureSyncId('note', id);
-    await (delete(notes)..where((t) => t.id.equals(id))).go();
-    await recordTombstone('note', syncId);
-    await deleteSyncMapping('note', id);
+    await transaction(() async {
+      final exists = await (select(
+        notes,
+      )..where((row) => row.id.equals(id))).getSingleOrNull();
+      if (exists == null) {
+        return;
+      }
+      await _recordDeletionSideEffects(id);
+      await (delete(notes)..where((t) => t.id.equals(id))).go();
+    });
   }
 
   Future<void> emptyTrash() async {
-    final trashed = await (select(
-      notes,
-    )..where((t) => t.isTrashed.equals(true))).get();
-    if (trashed.isEmpty) {
-      return;
-    }
     await transaction(() async {
+      final trashed = await (select(
+        notes,
+      )..where((t) => t.isTrashed.equals(true))).get();
+      if (trashed.isEmpty) {
+        return;
+      }
       for (final note in trashed) {
-        final syncId = await ensureSyncId('note', note.id);
-        await recordTombstone('note', syncId);
+        await _recordDeletionSideEffects(note.id);
       }
       await (delete(notes)..where((t) => t.isTrashed.equals(true))).go();
-      for (final note in trashed) {
-        await deleteSyncMapping('note', note.id);
-      }
     });
   }
 
@@ -1033,10 +1051,12 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> deleteTag(int id) async {
-    final syncId = await ensureSyncId('tag', id);
-    await (delete(tags)..where((t) => t.id.equals(id))).go();
-    await recordTombstone('tag', syncId);
-    await deleteSyncMapping('tag', id);
+    await transaction(() async {
+      final syncId = await ensureSyncId('tag', id);
+      await (delete(tags)..where((t) => t.id.equals(id))).go();
+      await recordTombstone('tag', syncId);
+      await deleteSyncMapping('tag', id);
+    });
   }
 
   Stream<List<Tag>> watchNoteTags(int noteId) {
@@ -1052,7 +1072,11 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<NoteTag>> allNoteTags() => select(noteTags).get();
 
-  Future<void> setNoteTags(int noteId, Iterable<int> tagIds) async {
+  Future<void> setNoteTags(
+    int noteId,
+    Iterable<int> tagIds, {
+    bool touchNote = true,
+  }) async {
     await transaction(() async {
       await (delete(noteTags)..where((t) => t.noteId.equals(noteId))).go();
       final unique = tagIds.toSet();
@@ -1069,7 +1093,9 @@ class AppDatabase extends _$AppDatabase {
           );
         });
       }
-      await touchNote(noteId);
+      if (touchNote) {
+        await this.touchNote(noteId);
+      }
     });
   }
 
@@ -1098,7 +1124,10 @@ class AppDatabase extends _$AppDatabase {
     )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
-  Future<void> insertAttachment(AttachmentsCompanion attachment) async {
+  Future<void> insertAttachment(
+    AttachmentsCompanion attachment, {
+    bool touchNote = true,
+  }) async {
     await into(attachments).insert(attachment);
     await into(attachmentTexts).insert(
       AttachmentTextsCompanion.insert(
@@ -1107,7 +1136,9 @@ class AppDatabase extends _$AppDatabase {
       ),
       mode: InsertMode.insertOrIgnore,
     );
-    await touchNote(attachment.noteId.value);
+    if (touchNote) {
+      await this.touchNote(attachment.noteId.value);
+    }
   }
 
   Future<AttachmentText?> getAttachmentText(String attachmentId) {

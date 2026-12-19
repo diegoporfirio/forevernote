@@ -69,7 +69,10 @@ final attachmentServiceProvider = Provider<AttachmentService>((ref) {
 });
 
 final enexImporterProvider = Provider<EnexImporter>((ref) {
-  return EnexImporter(ref.watch(databaseProvider));
+  return EnexImporter(
+    ref.watch(databaseProvider),
+    searchIndex: ref.watch(searchIndexServiceProvider),
+  );
 });
 
 final markdownServiceProvider = Provider<MarkdownService>((ref) {

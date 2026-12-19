@@ -19,6 +19,14 @@ class VaultSession {
   final Uint8List masterKey;
 }
 
+/// A recovery key and matching metadata generated in memory, not yet written.
+class PendingRecoveryKey {
+  const PendingRecoveryKey({required this.metadata, required this.recoveryKey});
+
+  final VaultMetadata metadata;
+  final String recoveryKey;
+}
+
 class VaultState {
   const VaultState({
     required this.status,
@@ -366,7 +374,7 @@ class VaultController extends Notifier<VaultState> {
     );
   }
 
-  Future<String> regenerateRecoveryKey({
+  Future<PendingRecoveryKey> prepareRecoveryKeyRegeneration({
     required String currentPassword,
   }) async {
     final session = state.session;
@@ -378,17 +386,39 @@ class VaultController extends Notifier<VaultState> {
       metadata: session.metadata,
       masterKey: session.masterKey,
     );
-    await _storage.writeMetadata(updated);
+    return PendingRecoveryKey(metadata: updated, recoveryKey: recovery);
+  }
+
+  Future<String> commitRecoveryKeyRegeneration(
+    PendingRecoveryKey pending,
+  ) async {
+    final session = state.session;
+    if (session == null) {
+      throw _unlockError('Desbloqueie o cofre primeiro.');
+    }
+    if (session.metadata.vaultId != pending.metadata.vaultId) {
+      throw _unlockError('O cofre mudou durante a operação.');
+    }
+    await _storage.writeMetadata(pending.metadata);
     state = VaultState(
       status: VaultStatus.unlocked,
-      metadata: updated,
+      metadata: pending.metadata,
       masterKey: session.masterKey,
       biometricsAvailable: state.biometricsAvailable,
       biometricsEnabled: state.biometricsEnabled,
       hasCachedKey: state.hasCachedKey,
       biometricType: state.biometricType,
     );
-    return recovery;
+    return pending.recoveryKey;
+  }
+
+  Future<String> regenerateRecoveryKey({
+    required String currentPassword,
+  }) async {
+    final pending = await prepareRecoveryKeyRegeneration(
+      currentPassword: currentPassword,
+    );
+    return commitRecoveryKeyRegeneration(pending);
   }
 
   /// Removes the vault metadata and cached keys from this device.

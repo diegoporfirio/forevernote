@@ -15,10 +15,30 @@ class NoteConflictBanner extends ConsumerWidget {
     super.key,
     required this.noteId,
     required this.onReload,
+    this.onBeforeAction,
   });
 
   final int noteId;
   final Future<void> Function() onReload;
+  final Future<bool> Function()? onBeforeAction;
+
+  Future<bool> _ensureSaved(BuildContext context) async {
+    final before = onBeforeAction;
+    if (before == null) {
+      return true;
+    }
+    final ok = await before();
+    if (!ok && context.mounted) {
+      showAppSnack(
+        context,
+        context.tr(
+          'Não foi possível salvar. Resolva o erro antes de continuar.',
+        ),
+        error: true,
+      );
+    }
+    return ok;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -70,6 +90,12 @@ class NoteConflictBanner extends ConsumerWidget {
         TextButton(
           onPressed: () async {
             for (final conflict in conflicts) {
+              if (!context.mounted) {
+                return;
+              }
+              if (!await _ensureSaved(context)) {
+                return;
+              }
               await ref.read(databaseProvider).resolveNoteConflict(conflict.id);
             }
             await onReload();
@@ -118,6 +144,12 @@ class NoteConflictBanner extends ConsumerWidget {
       builder: (context) => _ConflictDialog(conflict: conflict),
     );
     if (action == null || !context.mounted) {
+      return;
+    }
+    if (action != _ConflictAction.openCopy && !await _ensureSaved(context)) {
+      return;
+    }
+    if (!context.mounted) {
       return;
     }
     final database = ref.read(databaseProvider);

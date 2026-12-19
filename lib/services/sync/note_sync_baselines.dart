@@ -39,6 +39,44 @@ class NoteSyncBaselines {
     return sha256.convert(utf8.encode('$title\u0000$content')).toString();
   }
 
+  /// Canonical signature of an attachment inside a note hash.
+  static String attachmentSignature({
+    required String id,
+    required String sha256,
+    required String name,
+    required int size,
+  }) {
+    return '$id|$sha256|$name|$size';
+  }
+
+  /// Versioned hash covering content plus all synced note metadata.
+  ///
+  /// The `v2:` prefix lets the merge keep reading baselines written by older
+  /// versions that only hashed title + content.
+  static String hashNoteState({
+    required String title,
+    required String content,
+    String? notebookSyncId,
+    bool isPinned = false,
+    bool isTrashed = false,
+    Iterable<String> tagSyncIds = const <String>[],
+    Iterable<String> attachmentSignatures = const <String>[],
+  }) {
+    final tags = tagSyncIds.toSet().toList()..sort();
+    final attachments = attachmentSignatures.toSet().toList()..sort();
+    final payload = jsonEncode(<Object?>[
+      2,
+      title,
+      content,
+      notebookSyncId ?? '',
+      isPinned,
+      isTrashed,
+      tags,
+      attachments,
+    ]);
+    return 'v2:${sha256.convert(utf8.encode(payload))}';
+  }
+
   /// Returns only the content hashes keyed by note sync id.
   ///
   /// Kept for callers and data written by older versions that only stored
@@ -171,6 +209,50 @@ class NoteSyncBaselines {
     SnapshotDocument document,
   ) {
     final noteSyncIds = _noteSyncIds(document);
+    final notebookSyncIds = <int, String>{};
+    final tagSyncIds = <int, String>{};
+    for (final row in document.syncIds) {
+      final entity = row['entity'];
+      final localId = row['localId'];
+      final syncId = row['syncId'];
+      if (localId is! int || syncId is! String) {
+        continue;
+      }
+      if (entity == 'notebook') {
+        notebookSyncIds[localId] = syncId;
+      } else if (entity == 'tag') {
+        tagSyncIds[localId] = syncId;
+      }
+    }
+    final tagsByNote = <int, List<String>>{};
+    for (final row in document.noteTags) {
+      final noteId = row['noteId'];
+      final tagId = row['tagId'];
+      if (noteId is! int || tagId is! int) {
+        continue;
+      }
+      final syncId = tagSyncIds[tagId];
+      if (syncId != null) {
+        tagsByNote.putIfAbsent(noteId, () => []).add(syncId);
+      }
+    }
+    final attachmentsByNote = <int, List<String>>{};
+    for (final row in document.attachments) {
+      final noteId = row['noteId'];
+      if (noteId is! int) {
+        continue;
+      }
+      attachmentsByNote
+          .putIfAbsent(noteId, () => [])
+          .add(
+            attachmentSignature(
+              id: row['id'] as String? ?? '',
+              sha256: row['sha256'] as String? ?? '',
+              name: row['name'] as String? ?? 'anexo',
+              size: row['size'] as int? ?? 0,
+            ),
+          );
+    }
     for (final row in document.notes) {
       final localId = row['id'];
       if (localId is! int) {
@@ -180,12 +262,20 @@ class NoteSyncBaselines {
       if (syncId == null) {
         continue;
       }
+      final notebookLocalId = row['notebookId'];
       record(
         baselines,
         syncId,
-        hashNote(
-          row['title'] as String? ?? '',
-          row['content'] as String? ?? '',
+        hashNoteState(
+          title: row['title'] as String? ?? '',
+          content: row['content'] as String? ?? '',
+          notebookSyncId: notebookLocalId is int
+              ? notebookSyncIds[notebookLocalId]
+              : null,
+          isPinned: row['isPinned'] as bool? ?? false,
+          isTrashed: row['isTrashed'] as bool? ?? false,
+          tagSyncIds: tagsByNote[localId] ?? const [],
+          attachmentSignatures: attachmentsByNote[localId] ?? const [],
         ),
         _date(row['updatedAt']),
         revision: row['revision'] is int ? row['revision'] as int : null,
@@ -238,6 +328,53 @@ class NoteSyncBaselines {
     return null;
   }
 
+  Future<Map<int, String>> _localNoteHashes(List<Note> notes) async {
+    await _db.ensureAllSyncIds();
+    final mappings = await _db.allSyncIds();
+    final notebookSyncIds = <int, String>{
+      for (final row in mappings)
+        if (row.entity == 'notebook') row.localId: row.syncId,
+    };
+    final tagSyncIds = <int, String>{
+      for (final row in mappings)
+        if (row.entity == 'tag') row.localId: row.syncId,
+    };
+    final tagsByNote = <int, List<String>>{};
+    for (final row in await _db.allNoteTags()) {
+      final syncId = tagSyncIds[row.tagId];
+      if (syncId != null) {
+        tagsByNote.putIfAbsent(row.noteId, () => []).add(syncId);
+      }
+    }
+    final attachmentsByNote = <int, List<String>>{};
+    for (final attachment in await _db.allAttachments()) {
+      attachmentsByNote
+          .putIfAbsent(attachment.noteId, () => [])
+          .add(
+            attachmentSignature(
+              id: attachment.id,
+              sha256: attachment.sha256,
+              name: attachment.name,
+              size: attachment.size,
+            ),
+          );
+    }
+    return {
+      for (final note in notes)
+        note.id: hashNoteState(
+          title: note.title,
+          content: note.content,
+          notebookSyncId: note.notebookId == null
+              ? null
+              : notebookSyncIds[note.notebookId!],
+          isPinned: note.isPinned,
+          isTrashed: note.isTrashed,
+          tagSyncIds: tagsByNote[note.id] ?? const [],
+          attachmentSignatures: attachmentsByNote[note.id] ?? const [],
+        ),
+    };
+  }
+
   /// Local notes whose current content differs from the last synced baseline.
   ///
   /// Used as an extra safety net so an edit is uploaded even when its local
@@ -247,20 +384,27 @@ class NoteSyncBaselines {
     if (baselines.isEmpty) {
       return <int>{};
     }
+    final notes = await _db.allNotes();
+    final hashes = await _localNoteHashes(notes);
     final mappings = await _db.allSyncIds();
     final syncIdByLocalId = <int, String>{
       for (final row in mappings)
         if (row.entity == 'note') row.localId: row.syncId,
     };
     final changed = <int>{};
-    for (final note in await _db.allNotes()) {
+    for (final note in notes) {
       final syncId = syncIdByLocalId[note.id];
       if (syncId == null) {
         continue;
       }
       final baseline = baselines[syncId];
-      if (baseline != null &&
-          hashNote(note.title, note.content) != baseline.hash) {
+      if (baseline == null) {
+        continue;
+      }
+      final hash = baseline.hash.startsWith('v2:')
+          ? hashes[note.id]!
+          : hashNote(note.title, note.content);
+      if (hash != baseline.hash) {
         changed.add(note.id);
       }
     }
@@ -272,6 +416,8 @@ class NoteSyncBaselines {
   /// delta/snapshot to record.
   Future<void> fillMissing({required DateTime stableBefore}) async {
     final baselines = await loadBaselines();
+    final notes = await _db.allNotes();
+    final hashes = await _localNoteHashes(notes);
     final mappings = await _db.allSyncIds();
     final noteSyncIds = <int, String>{
       for (final row in mappings)
@@ -281,7 +427,7 @@ class NoteSyncBaselines {
     final previousLength = baselines.length;
     baselines.removeWhere((syncId, _) => !existingSyncIds.contains(syncId));
     var changed = baselines.length != previousLength;
-    for (final note in await _db.allNotes()) {
+    for (final note in notes) {
       final syncId = noteSyncIds[note.id];
       if (syncId == null || baselines.containsKey(syncId)) {
         continue;
@@ -290,7 +436,7 @@ class NoteSyncBaselines {
         continue;
       }
       baselines[syncId] = NoteSyncBaseline(
-        hash: hashNote(note.title, note.content),
+        hash: hashes[note.id]!,
         updatedAt: note.updatedAt,
         revision: note.revision,
       );

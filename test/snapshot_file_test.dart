@@ -133,6 +133,71 @@ void main() {
     },
   );
 
+  test(
+    'snapshot seal and open enforce the same injectable size limit',
+    () async {
+      final creation = await crypto.createVault(password: 'senha-limite');
+      final document = SnapshotDocument(
+        schemaVersion: SnapshotDocument.currentSchemaVersion,
+        createdAt: DateTime.utc(2026, 1, 2),
+        deviceId: 'device-limit',
+        appVersion: '0.22.5',
+        notebooks: const [],
+        notes: const [],
+        tags: const [],
+        noteTags: const [],
+        attachments: const [],
+        settings: const [],
+        syncIds: const [],
+        tombstones: const [],
+      );
+      final encodedLength = encodeSnapshotJson(document).length;
+
+      await expectLater(
+        SnapshotFile.seal(
+          document: document,
+          metadata: creation.metadata,
+          masterKey: creation.masterKey,
+          maxDecodedBytes: encodedLength - 1,
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      final atLimit = await SnapshotFile.seal(
+        document: document,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+        maxDecodedBytes: encodedLength,
+      );
+      final aboveLimit = await SnapshotFile.seal(
+        document: document,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+        maxDecodedBytes: encodedLength + 1,
+      );
+      expect(
+        (await SnapshotFile.parse(
+          atLimit,
+          maxDecodedBytes: encodedLength,
+        ).decrypt(creation.masterKey)).notes,
+        isEmpty,
+      );
+      expect(
+        (await SnapshotFile.parse(
+          aboveLimit,
+          maxDecodedBytes: encodedLength + 1,
+        ).decrypt(creation.masterKey)).notes,
+        isEmpty,
+      );
+      await expectLater(
+        SnapshotFile.parse(
+          atLimit,
+          maxDecodedBytes: encodedLength - 1,
+        ).decrypt(creation.masterKey),
+        throwsA(anything),
+      );
+    },
+  );
+
   test('decrypts a legacy snapshot without document kind', () async {
     final creation = await crypto.createVault(password: 'senha-legado');
     final legacy = SnapshotDocument(

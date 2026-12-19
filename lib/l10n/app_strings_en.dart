@@ -530,7 +530,12 @@ const Map<String, String> englishStrings = <String, String>{
   'Escolha uma nota ao lado ou crie uma nova para começar a escrever.':
       'Choose a note on the side or create a new one to start writing.',
 
+  'Confirme que guardou a nova chave para concluir a alteração.':
+      'Confirm that you stored the new key to complete the change.',
   'Não foi possível salvar.': 'Could not save.',
+  'Não foi possível salvar. Tentar novamente': 'Could not save. Try again',
+  'Não foi possível salvar. Resolva o erro antes de continuar.':
+      'Could not save. Resolve the error before continuing.',
 
   'Imagens': 'Images',
 
@@ -954,6 +959,12 @@ const Map<String, String> englishStrings = <String, String>{
   'O vault.json remoto está corrompido.': 'The remote vault.json is corrupted.',
   'O vault.json remoto está corrompido: {error}':
       'The remote vault.json is corrupted: {error}',
+  'O backup excede o limite de tamanho permitido ({size} bytes).':
+      'The backup exceeds the allowed size limit ({size} bytes).',
+  'O ponto de recuperação excede o limite de tamanho permitido ({size} bytes).':
+      'The recovery point exceeds the allowed size limit ({size} bytes).',
+  'Arquivo .enex muito grande (limite de {size} bytes).':
+      'ENEX file is too large (limit {size} bytes).',
 
   'Arquivo .enex inválido: {error}': 'Invalid .enex file: {error}',
 

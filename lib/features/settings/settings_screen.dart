@@ -630,20 +630,18 @@ class SettingsScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final result = await showDialog<String>(
+    final changed = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => const _RegenerateRecoveryDialog(),
     );
-    if (result != null && context.mounted) {
-      await showRecoveryKeyDialog(context, recoveryKey: result);
-      if (context.mounted) {
-        showAppSnack(
-          context,
-          context.tr(
-            'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.',
-          ),
-        );
-      }
+    if (changed == true && context.mounted) {
+      showAppSnack(
+        context,
+        context.tr(
+          'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.',
+        ),
+      );
     }
   }
 }
@@ -799,16 +797,40 @@ class _RegenerateRecoveryDialogState
   }
 
   Future<void> _submit() async {
+    if (_busy) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
+    final notifier = ref.read(vaultControllerProvider.notifier);
     try {
-      final key = await ref
-          .read(vaultControllerProvider.notifier)
-          .regenerateRecoveryKey(currentPassword: _password.text);
+      final pending = await notifier.prepareRecoveryKeyRegeneration(
+        currentPassword: _password.text,
+      );
+      if (!mounted) {
+        // Nothing was committed yet; the previous recovery key remains valid.
+        return;
+      }
+      final confirmed = await showRecoveryKeyDialog(
+        context,
+        recoveryKey: pending.recoveryKey,
+        title: context.tr('Nova chave de recuperação'),
+      );
+      if (!confirmed) {
+        if (mounted) {
+          setState(
+            () => _error = AppStrings.tr(
+              'Confirme que guardou a nova chave para concluir a alteração.',
+            ),
+          );
+        }
+        return;
+      }
+      await notifier.commitRecoveryKeyRegeneration(pending);
       if (mounted) {
-        Navigator.of(context).pop(key);
+        Navigator.of(context).pop(true);
       }
     } on VaultUnlockException catch (error) {
       if (mounted) {
@@ -832,54 +854,58 @@ class _RegenerateRecoveryDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(context.tr('Nova chave de recuperação')),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              context.tr(
-                'A chave atual será invalidada. Informe sua senha para confirmar.',
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _password,
-              obscureText: true,
-              autofocus: true,
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                labelText: context.tr('Senha do cofre'),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(context.tr('Nova chave de recuperação')),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                context.tr(
+                  'A chave atual será invalidada. Informe sua senha para confirmar.',
+                ),
               ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _password,
+                obscureText: true,
+                autofocus: true,
+                enabled: !_busy,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  labelText: context.tr('Senha do cofre'),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+            child: Text(context.tr('Cancelar')),
+          ),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(context.tr('Gerar chave')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(context.tr('Cancelar')),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(context.tr('Gerar chave')),
-        ),
-      ],
     );
   }
 }

@@ -180,5 +180,155 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'permanent deletion records reminder tombstones and mappings',
+      () async {
+        final noteId = await db.createNote(title: 'Nota apagada');
+        final reminder = await db.createReminder(
+          noteId: noteId,
+          remindAt: DateTime.utc(2027, 1, 1, 10),
+        );
+        await db.ensureAllSyncIds();
+        final noteSyncId = await db.ensureSyncId('note', noteId);
+        final reminderSyncId = await db.ensureSyncId('reminder', reminder.id);
+
+        await db.deleteNotePermanently(noteId);
+
+        expect(await db.getNote(noteId), isNull);
+        expect(await db.allReminders(), isEmpty);
+        final tombstones = await db.allTombstones();
+        expect(
+          tombstones.any(
+            (row) => row.entity == 'note' && row.syncId == noteSyncId,
+          ),
+          isTrue,
+        );
+        expect(
+          tombstones.any(
+            (row) => row.entity == 'reminder' && row.syncId == reminderSyncId,
+          ),
+          isTrue,
+        );
+        final mappings = await db.allSyncIds();
+        expect(
+          mappings.any((row) => row.entity == 'note' && row.localId == noteId),
+          isFalse,
+        );
+        expect(
+          mappings.any(
+            (row) => row.entity == 'reminder' && row.localId == reminder.id,
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'empty trash records note and reminder tombstones atomically',
+      () async {
+        final noteId = await db.createNote(title: 'Lixeira com lembrete');
+        final reminder = await db.createReminder(
+          noteId: noteId,
+          remindAt: DateTime.utc(2027, 1, 1, 11),
+        );
+        await db.ensureAllSyncIds();
+        final noteSyncId = await db.ensureSyncId('note', noteId);
+        final reminderSyncId = await db.ensureSyncId('reminder', reminder.id);
+        await db.setTrashed(noteId, true);
+
+        await db.emptyTrash();
+
+        expect(await db.getNote(noteId), isNull);
+        expect(await db.allReminders(), isEmpty);
+        final tombstones = await db.allTombstones();
+        expect(
+          tombstones.map((row) => '${row.entity}:${row.syncId}'),
+          containsAll(['note:$noteSyncId', 'reminder:$reminderSyncId']),
+        );
+        final mappings = await db.allSyncIds();
+        expect(
+          mappings.any(
+            (row) =>
+                (row.entity == 'note' && row.localId == noteId) ||
+                (row.entity == 'reminder' && row.localId == reminder.id),
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'failed permanent deletion rolls back note, reminders, and tombstones',
+      () async {
+        final noteId = await db.createNote(title: 'Rollback');
+        final reminder = await db.createReminder(
+          noteId: noteId,
+          remindAt: DateTime.utc(2027, 1, 1, 12),
+        );
+        await db.ensureAllSyncIds();
+        await db.customStatement('''
+        CREATE TRIGGER fail_sync_delete BEFORE DELETE ON sync_ids
+        BEGIN
+          SELECT RAISE(ABORT, 'blocked');
+        END;
+      ''');
+
+        await expectLater(db.deleteNotePermanently(noteId), throwsA(anything));
+
+        expect(await db.getNote(noteId), isNotNull);
+        expect(
+          (await db.allReminders()).any((row) => row.id == reminder.id),
+          isTrue,
+        );
+        expect(await db.allTombstones(), isEmpty);
+        expect(
+          (await db.allSyncIds()).any(
+            (row) => row.entity == 'note' && row.localId == noteId,
+          ),
+          isTrue,
+        );
+        expect(
+          (await db.allSyncIds()).any(
+            (row) => row.entity == 'reminder' && row.localId == reminder.id,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'failed empty trash keeps trashed notes and mappings intact',
+      () async {
+        final noteId = await db.createNote(title: 'Rollback lixeira');
+        final reminder = await db.createReminder(
+          noteId: noteId,
+          remindAt: DateTime.utc(2027, 1, 1, 13),
+        );
+        await db.ensureAllSyncIds();
+        await db.setTrashed(noteId, true);
+        await db.customStatement('''
+        CREATE TRIGGER fail_sync_delete_trash BEFORE DELETE ON sync_ids
+        BEGIN
+          SELECT RAISE(ABORT, 'blocked');
+        END;
+      ''');
+
+        await expectLater(db.emptyTrash(), throwsA(anything));
+
+        expect((await db.getNote(noteId))?.isTrashed, isTrue);
+        expect(
+          (await db.allReminders()).any((row) => row.id == reminder.id),
+          isTrue,
+        );
+        expect(await db.allTombstones(), isEmpty);
+        expect(
+          (await db.allSyncIds()).any(
+            (row) => row.entity == 'note' && row.localId == noteId,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

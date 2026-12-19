@@ -185,6 +185,19 @@ class SearchIndexService {
     );
   }
 
+  /// Queues and indexes inline images for imported notes immediately, then
+  /// drains pending attachments/inline images once.
+  Future<void> indexNotes(Iterable<int> noteIds) async {
+    await initialize();
+    for (final noteId in noteIds) {
+      final note = await database.getNote(noteId);
+      if (note != null) {
+        await _syncInlineImagesForNote(note);
+      }
+    }
+    await processPending();
+  }
+
   Future<void> indexInlineImagesForNote(int noteId) async {
     final note = await database.getNote(noteId);
     if (note == null) {
