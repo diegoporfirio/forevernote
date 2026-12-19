@@ -356,6 +356,7 @@ class SnapshotDocument {
                 'remindAt': row.remindAt.toUtc().toIso8601String(),
                 'message': row.message,
                 'done': row.done,
+                'recurrence': row.recurrence,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
                 'updatedAt': (row.updatedAt ?? row.createdAt)
                     .toUtc()
@@ -776,6 +777,7 @@ class SnapshotDocument {
                 remindAt: _date(remindAt),
                 message: Value(row['message'] as String? ?? ''),
                 done: Value(row['done'] as bool? ?? false),
+                recurrence: Value(row['recurrence'] as String? ?? 'none'),
                 createdAt: Value(createdAt),
                 updatedAt: Value(updatedAt),
               ),

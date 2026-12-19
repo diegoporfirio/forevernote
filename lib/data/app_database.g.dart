@@ -4054,6 +4054,18 @@ class $RemindersTable extends Reminders
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _recurrenceMeta = const VerificationMeta(
+    'recurrence',
+  );
+  @override
+  late final GeneratedColumn<String> recurrence = GeneratedColumn<String>(
+    'recurrence',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('none'),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -4084,6 +4096,7 @@ class $RemindersTable extends Reminders
     remindAt,
     message,
     done,
+    recurrence,
     createdAt,
     updatedAt,
   ];
@@ -4130,6 +4143,12 @@ class $RemindersTable extends Reminders
         done.isAcceptableOrUnknown(data['done']!, _doneMeta),
       );
     }
+    if (data.containsKey('recurrence')) {
+      context.handle(
+        _recurrenceMeta,
+        recurrence.isAcceptableOrUnknown(data['recurrence']!, _recurrenceMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -4171,6 +4190,10 @@ class $RemindersTable extends Reminders
         DriftSqlType.bool,
         data['${effectivePrefix}done'],
       )!,
+      recurrence: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recurrence'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -4194,6 +4217,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
   final DateTime remindAt;
   final String message;
   final bool done;
+  final String recurrence;
   final DateTime createdAt;
   final DateTime? updatedAt;
   const Reminder({
@@ -4202,6 +4226,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     required this.remindAt,
     required this.message,
     required this.done,
+    required this.recurrence,
     required this.createdAt,
     this.updatedAt,
   });
@@ -4213,6 +4238,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     map['remind_at'] = Variable<DateTime>(remindAt);
     map['message'] = Variable<String>(message);
     map['done'] = Variable<bool>(done);
+    map['recurrence'] = Variable<String>(recurrence);
     map['created_at'] = Variable<DateTime>(createdAt);
     if (!nullToAbsent || updatedAt != null) {
       map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -4227,6 +4253,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       remindAt: Value(remindAt),
       message: Value(message),
       done: Value(done),
+      recurrence: Value(recurrence),
       createdAt: Value(createdAt),
       updatedAt: updatedAt == null && nullToAbsent
           ? const Value.absent()
@@ -4245,6 +4272,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       remindAt: serializer.fromJson<DateTime>(json['remindAt']),
       message: serializer.fromJson<String>(json['message']),
       done: serializer.fromJson<bool>(json['done']),
+      recurrence: serializer.fromJson<String>(json['recurrence']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
     );
@@ -4258,6 +4286,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       'remindAt': serializer.toJson<DateTime>(remindAt),
       'message': serializer.toJson<String>(message),
       'done': serializer.toJson<bool>(done),
+      'recurrence': serializer.toJson<String>(recurrence),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime?>(updatedAt),
     };
@@ -4269,6 +4298,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     DateTime? remindAt,
     String? message,
     bool? done,
+    String? recurrence,
     DateTime? createdAt,
     Value<DateTime?> updatedAt = const Value.absent(),
   }) => Reminder(
@@ -4277,6 +4307,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     remindAt: remindAt ?? this.remindAt,
     message: message ?? this.message,
     done: done ?? this.done,
+    recurrence: recurrence ?? this.recurrence,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
   );
@@ -4287,6 +4318,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       remindAt: data.remindAt.present ? data.remindAt.value : this.remindAt,
       message: data.message.present ? data.message.value : this.message,
       done: data.done.present ? data.done.value : this.done,
+      recurrence: data.recurrence.present
+          ? data.recurrence.value
+          : this.recurrence,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -4300,6 +4334,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           ..write('remindAt: $remindAt, ')
           ..write('message: $message, ')
           ..write('done: $done, ')
+          ..write('recurrence: $recurrence, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -4307,8 +4342,16 @@ class Reminder extends DataClass implements Insertable<Reminder> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, noteId, remindAt, message, done, createdAt, updatedAt);
+  int get hashCode => Object.hash(
+    id,
+    noteId,
+    remindAt,
+    message,
+    done,
+    recurrence,
+    createdAt,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4318,6 +4361,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           other.remindAt == this.remindAt &&
           other.message == this.message &&
           other.done == this.done &&
+          other.recurrence == this.recurrence &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -4328,6 +4372,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
   final Value<DateTime> remindAt;
   final Value<String> message;
   final Value<bool> done;
+  final Value<String> recurrence;
   final Value<DateTime> createdAt;
   final Value<DateTime?> updatedAt;
   const RemindersCompanion({
@@ -4336,6 +4381,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     this.remindAt = const Value.absent(),
     this.message = const Value.absent(),
     this.done = const Value.absent(),
+    this.recurrence = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -4345,6 +4391,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     required DateTime remindAt,
     this.message = const Value.absent(),
     this.done = const Value.absent(),
+    this.recurrence = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   }) : noteId = Value(noteId),
@@ -4355,6 +4402,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Expression<DateTime>? remindAt,
     Expression<String>? message,
     Expression<bool>? done,
+    Expression<String>? recurrence,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
   }) {
@@ -4364,6 +4412,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       if (remindAt != null) 'remind_at': remindAt,
       if (message != null) 'message': message,
       if (done != null) 'done': done,
+      if (recurrence != null) 'recurrence': recurrence,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -4375,6 +4424,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Value<DateTime>? remindAt,
     Value<String>? message,
     Value<bool>? done,
+    Value<String>? recurrence,
     Value<DateTime>? createdAt,
     Value<DateTime?>? updatedAt,
   }) {
@@ -4384,6 +4434,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       remindAt: remindAt ?? this.remindAt,
       message: message ?? this.message,
       done: done ?? this.done,
+      recurrence: recurrence ?? this.recurrence,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -4407,6 +4458,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     if (done.present) {
       map['done'] = Variable<bool>(done.value);
     }
+    if (recurrence.present) {
+      map['recurrence'] = Variable<String>(recurrence.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4424,6 +4478,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
           ..write('remindAt: $remindAt, ')
           ..write('message: $message, ')
           ..write('done: $done, ')
+          ..write('recurrence: $recurrence, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -9938,6 +9993,7 @@ typedef $$RemindersTableCreateCompanionBuilder = RemindersCompanion Function({
   required DateTime remindAt,
   Value<String> message,
   Value<bool> done,
+  Value<String> recurrence,
   Value<DateTime> createdAt,
   Value<DateTime?> updatedAt,
 });
@@ -9947,6 +10003,7 @@ typedef $$RemindersTableUpdateCompanionBuilder = RemindersCompanion Function({
   Value<DateTime> remindAt,
   Value<String> message,
   Value<bool> done,
+  Value<String> recurrence,
   Value<DateTime> createdAt,
   Value<DateTime?> updatedAt,
 });
@@ -9999,6 +10056,11 @@ class $$RemindersTableFilterComposer
 
   ColumnFilters<bool> get done => $composableBuilder(
     column: $table.done,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10065,6 +10127,11 @@ class $$RemindersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -10119,6 +10186,11 @@ class $$RemindersTableAnnotationComposer
 
   GeneratedColumn<bool> get done =>
       $composableBuilder(column: $table.done, builder: (column) => column);
+
+  GeneratedColumn<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -10183,6 +10255,7 @@ class $$RemindersTableTableManager
                 Value<DateTime> remindAt = const Value.absent(),
                 Value<String> message = const Value.absent(),
                 Value<bool> done = const Value.absent(),
+                Value<String> recurrence = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
               }) => RemindersCompanion(
@@ -10191,6 +10264,7 @@ class $$RemindersTableTableManager
                 remindAt: remindAt,
                 message: message,
                 done: done,
+                recurrence: recurrence,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),
@@ -10201,6 +10275,7 @@ class $$RemindersTableTableManager
                 required DateTime remindAt,
                 Value<String> message = const Value.absent(),
                 Value<bool> done = const Value.absent(),
+                Value<String> recurrence = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
               }) => RemindersCompanion.insert(
@@ -10209,6 +10284,7 @@ class $$RemindersTableTableManager
                 remindAt: remindAt,
                 message: message,
                 done: done,
+                recurrence: recurrence,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),

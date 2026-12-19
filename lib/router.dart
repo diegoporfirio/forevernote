@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/backup/backup_screen.dart';
+import 'features/reminders/reminder_center_screen.dart';
 import 'features/import/import_screen.dart';
 import 'features/notes/note_editor.dart';
 import 'features/settings/settings_screen.dart';
@@ -35,6 +36,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/backup',
             builder: (context, state) => const BackupScreen(),
+          ),
+          GoRoute(
+            path: '/reminders',
+            builder: (context, state) => const ReminderCenterScreen(),
           ),
           GoRoute(
             path: '/import',

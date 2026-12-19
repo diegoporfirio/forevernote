@@ -1379,6 +1379,44 @@ const Map<String, String> englishStrings = <String, String>{
       'No full backup found on Drive.',
   'Restauração de teste concluída: {notes} nota(s), {attachments} anexo(s) em {duration}.': 'Test restore completed: {notes} note(s), {attachments} attachment(s) in {duration}.',
   'Restauração de teste falhou: {error}': 'Test restore failed: {error}',
+  'Central de lembretes': 'Reminder center',
+  'Próximos, vencidos, adiar, editar e recorrência.':
+      'Upcoming, overdue, snooze, edit and recurrence.',
+  'Lembretes': 'Reminders',
+  'Repetição': 'Repeat',
+  'Diariamente': 'Daily',
+  'Semanalmente': 'Weekly',
+  'Mensalmente': 'Monthly',
+  'Não repetir': 'Do not repeat',
+  'Ao concluir um lembrete recorrente, o próximo é agendado automaticamente.':
+      'Completing a recurring reminder automatically schedules the next one.',
+  'Lembrete atualizado.': 'Reminder updated.',
+  'Lembrete concluído.': 'Reminder completed.',
+  'Próximo lembrete recorrente agendado.': 'Next recurring reminder scheduled.',
+  'Lembrete excluído.': 'Reminder deleted.',
+  'Lembrete adiado.': 'Reminder snoozed.',
+  'Não foi possível concluir o lembrete: {error}':
+      'Could not complete the reminder: {error}',
+  'Não foi possível adiar o lembrete: {error}':
+      'Could not snooze the reminder: {error}',
+  'Excluir lembrete?': 'Delete reminder?',
+  'O lembrete será removido desta nota.':
+      'The reminder will be removed from this note.',
+  'Este aparelho agenda notificações do sistema; os lembretes aparecem mesmo com o app fechado quando a permissão está ativa.': 'This device schedules system notifications; reminders appear even with the app closed when permission is granted.',
+  'Neste navegador os lembretes aparecem apenas com o app aberto. Notificações com o app fechado não são suportadas.': 'In this browser reminders only appear while the app is open. Notifications with the app closed are not supported.',
+  'Nenhum lembrete pendente': 'No pending reminders',
+  'Crie um lembrete no editor de uma nota para vê-lo aqui.':
+      'Create a reminder in a note editor to see it here.',
+  'Vencidos': 'Overdue',
+  'Próximos': 'Upcoming',
+  'Ações do lembrete': 'Reminder actions',
+  'Abrir nota': 'Open note',
+  'Editar lembrete': 'Edit reminder',
+  'Adiar 10 minutos': 'Snooze 10 minutes',
+  'Adiar 1 hora': 'Snooze 1 hour',
+  'Adiar para amanhã': 'Snooze until tomorrow',
+  'O backup mais recente no Drive pertence a outro cofre.':
+      'The newest backup on Drive belongs to another vault.',
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',

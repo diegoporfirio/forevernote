@@ -466,6 +466,14 @@ class SettingsScreen extends ConsumerWidget {
                       onTap: () => showRecoveryPointsDialog(context, ref),
                     ),
                     _SettingsTile(
+                      icon: Icons.notifications_outlined,
+                      title: context.tr('Central de lembretes'),
+                      subtitle: context.tr(
+                        'Próximos, vencidos, adiar, editar e recorrência.',
+                      ),
+                      onTap: () => context.push('/reminders'),
+                    ),
+                    _SettingsTile(
                       icon: Icons.cloud_outlined,
                       title: context.tr('Backup criptografado'),
                       subtitle: backup.lastBackupAt == null

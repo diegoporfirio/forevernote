@@ -204,6 +204,15 @@ class Sidebar extends ConsumerWidget {
                       _afterNavigate(context);
                     },
                   ),
+                  _NavItem(
+                    icon: Icons.notifications_outlined,
+                    label: context.tr('Lembretes'),
+                    selected: false,
+                    onTap: () {
+                      _afterNavigate(context);
+                      context.push('/reminders');
+                    },
+                  ),
                   const SizedBox(height: 18),
                   _SectionHeader(
                     label: context.tr('Cadernos'),

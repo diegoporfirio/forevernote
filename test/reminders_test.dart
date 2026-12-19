@@ -139,6 +139,7 @@ void main() {
       noteId: sourceNoteId,
       remindAt: DateTime.utc(2027, 1, 1),
       message: 'Revisar',
+      recurrence: 'monthly',
     );
 
     final snapshot = await SnapshotDocument.capture(source);
@@ -149,6 +150,7 @@ void main() {
     expect(restored, hasLength(1));
     expect(restored.single.id, reminder.id);
     expect(restored.single.message, 'Revisar');
+    expect(restored.single.recurrence, 'monthly');
     expect(restored.single.updatedAt, isNotNull);
     final sourceSyncId = (await source.allSyncIds()).firstWhere(
       (row) => row.entity == 'reminder' && row.localId == reminder.id,
@@ -200,6 +202,7 @@ void main() {
       remindAt: at,
       message: '',
       done: done,
+      recurrence: 'none',
       createdAt: now,
     );
     expect(nextReminderDelay(const [], now), isNull);
@@ -217,5 +220,90 @@ void main() {
       ], now),
       const Duration(minutes: 15),
     );
+  });
+
+  test(
+    'recurring reminders reschedule on completion and clamp months',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final scheduler = _FakeScheduler();
+      final fixedNow = DateTime(2026, 12, 19, 10);
+      final service = ReminderService(
+        database: database,
+        scheduler: scheduler,
+        now: () => fixedNow,
+      );
+      final noteId = await database.createNote(
+        title: 'Recorrente',
+        content: '[{"insert":"texto\\n"}]',
+      );
+      final reminder = await service.create(
+        noteId: noteId,
+        remindAt: fixedNow.add(const Duration(hours: 1)),
+        noteTitle: 'Recorrente',
+        recurrence: 'daily',
+      );
+      expect(reminder.recurrence, 'daily');
+
+      await service.complete(reminder);
+      final pending = await database.pendingReminders();
+      expect(pending, hasLength(1));
+      expect(pending.single.recurrence, 'daily');
+      expect(pending.single.remindAt.isAfter(reminder.remindAt), isTrue);
+      expect(scheduler.cancelled, contains(reminder.id));
+      expect(scheduler.scheduled.where((id) => id == reminder.id).length, 2);
+
+      expect(
+        nextReminderOccurrence(DateTime(2026, 1, 31, 9), 'monthly'),
+        DateTime(2026, 2, 28, 9),
+      );
+      expect(
+        nextReminderOccurrence(DateTime(2026, 1, 1), 'weekly'),
+        DateTime(2026, 1, 8),
+      );
+      expect(nextReminderOccurrence(DateTime(2026, 1, 1), 'none'), isNull);
+    },
+  );
+
+  test('snoozing and editing reminders updates time and recurrence', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeScheduler();
+    final fixedNow = DateTime(2026, 12, 19, 10);
+    final service = ReminderService(
+      database: database,
+      scheduler: scheduler,
+      now: () => fixedNow,
+    );
+    final noteId = await database.createNote(
+      title: 'Nota',
+      content: '[{"insert":"texto\\n"}]',
+    );
+    final reminder = await service.create(
+      noteId: noteId,
+      remindAt: fixedNow.add(const Duration(hours: 2)),
+      noteTitle: 'Nota',
+      message: 'Revisar',
+    );
+    await service.snooze(
+      reminder,
+      duration: const Duration(minutes: 15),
+      noteTitle: 'Nota',
+    );
+    var pending = await database.pendingReminders();
+    expect(pending.single.remindAt, fixedNow.add(const Duration(minutes: 15)));
+
+    await service.update(
+      reminder: pending.single,
+      remindAt: fixedNow.add(const Duration(days: 1)),
+      message: 'Revisar depois',
+      noteTitle: 'Nota',
+      recurrence: 'weekly',
+    );
+    pending = await database.pendingReminders();
+    expect(pending.single.recurrence, 'weekly');
+    expect(pending.single.message, 'Revisar depois');
+    expect(pending.single.remindAt, fixedNow.add(const Duration(days: 1)));
   });
 }

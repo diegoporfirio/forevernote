@@ -347,6 +347,7 @@ void main() {
       noteId: noteA,
       remindAt: DateTime.utc(2027, 1, 2, 10),
       message: 'Revisar',
+      recurrence: 'daily',
     );
     await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
 
@@ -355,6 +356,7 @@ void main() {
     expect(reminderB.noteId, noteB.id);
     expect(reminderB.message, 'Revisar');
     expect(reminderB.done, isFalse);
+    expect(reminderB.recurrence, 'daily');
 
     await Future<void>.delayed(const Duration(seconds: 1));
     final since = DateTime.now().subtract(const Duration(seconds: 1));
@@ -362,6 +364,7 @@ void main() {
       id: reminder.id,
       remindAt: DateTime.utc(2027, 1, 3, 11),
       message: 'Revisar depois',
+      recurrence: 'weekly',
     );
     final delta = await SnapshotDocument.captureDelta(a, since: since);
     expect(delta, isNotNull);
@@ -369,6 +372,7 @@ void main() {
     await SnapshotMergeService(b).merge(delta);
     final updatedB = (await b.allReminders()).single;
     expect(updatedB.message, 'Revisar depois');
+    expect(updatedB.recurrence, 'weekly');
     expect(updatedB.remindAt.toUtc(), DateTime.utc(2027, 1, 3, 11));
 
     await Future<void>.delayed(const Duration(seconds: 1));

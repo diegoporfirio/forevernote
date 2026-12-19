@@ -74,7 +74,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -154,6 +154,10 @@ class AppDatabase extends _$AppDatabase {
       if (from >= 6 && from < 11) {
         await migrator.addColumn(reminders, reminders.updatedAt);
       }
+      if (from >= 4 && from < 13) {
+        await migrator.addColumn(noteVersions, noteVersions.label);
+        await migrator.addColumn(noteVersions, noteVersions.isCheckpoint);
+      }
       if (from < 12) {
         await migrator.createTable(mediaBlobs);
         final versions = await select(noteVersions).get();
@@ -165,6 +169,9 @@ class AppDatabase extends _$AppDatabase {
                 .write(NoteVersionsCompanion(content: Value(dehydrated)));
           }
         }
+      }
+      if (from >= 6 && from < 14) {
+        await migrator.addColumn(reminders, reminders.recurrence);
       }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations
@@ -1698,6 +1705,12 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Reminder>> allReminders() => select(reminders).get();
 
+  Stream<List<Reminder>> watchAllReminders() {
+    return (select(
+      reminders,
+    )..orderBy([(row) => OrderingTerm(expression: row.remindAt)])).watch();
+  }
+
   Future<List<Reminder>> pendingReminders() {
     return (select(reminders)
           ..where((row) => row.done.equals(false))
@@ -1720,6 +1733,7 @@ class AppDatabase extends _$AppDatabase {
     required int noteId,
     required DateTime remindAt,
     String message = '',
+    String recurrence = 'none',
   }) async {
     final now = DateTime.now();
     final id = await into(reminders).insert(
@@ -1727,6 +1741,7 @@ class AppDatabase extends _$AppDatabase {
         noteId: noteId,
         remindAt: remindAt,
         message: Value(message),
+        recurrence: Value(recurrence),
         updatedAt: Value(now),
       ),
     );
@@ -1738,12 +1753,16 @@ class AppDatabase extends _$AppDatabase {
     required int id,
     required DateTime remindAt,
     required String message,
+    String? recurrence,
   }) {
     return (update(reminders)..where((row) => row.id.equals(id))).write(
       RemindersCompanion(
         remindAt: Value(remindAt),
         message: Value(message),
         done: const Value(false),
+        recurrence: recurrence == null
+            ? const Value.absent()
+            : Value(recurrence),
         updatedAt: Value(DateTime.now()),
       ),
     );

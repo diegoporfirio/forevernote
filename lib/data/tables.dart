@@ -144,6 +144,7 @@ class Reminders extends Table {
   DateTimeColumn get remindAt => dateTime()();
   TextColumn get message => text().withDefault(const Constant(''))();
   BoolColumn get done => boolean().withDefault(const Constant(false))();
+  TextColumn get recurrence => text().withDefault(const Constant('none'))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().nullable()();
 }

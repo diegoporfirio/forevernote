@@ -37,7 +37,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 3 | 2 |
-| New features | 10 | 2 | 8 |
+| New features | 10 | 3 | 7 |
 
 Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
@@ -418,7 +418,7 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
 - [x] **F-1 — Backup health center (top priority)**
   - Last attempt/success/error, space used and restore test in a disposable
     namespace without touching the real vault.
-- [ ] **F-2 — Reminder center**
+- [x] **F-2 — Reminder center**
   - Upcoming/overdue, edit, snooze, recurrence, open note from notification;
     platform capabilities explicitly surfaced.
 - [ ] **F-3 — Multi-select and bulk actions**
@@ -527,3 +527,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | S-1 / S-2 | Confirmed coordinator mutex/cancellation/change-generation (P0-1, P2-01) and authenticated document kinds, manifest hashes, staging restore and atomic adoption (P1-02/P1-03/P1-04) already covered by their dedicated suites; marked structural items done. | Existing `delete_all_sync_race_test`, `auto_sync_scope_test`, `snapshot_file_test`, `backup_controller_test` | Stage 4 partial commit |
 | 2026-12-19 | S-4 / F-6 | Added named history checkpoints (`label`/`isCheckpoint`, DB v13 migration, pruning preserves checkpoints), text diff engine, history dialog checkpoint save/delete and side-by-side diff before restoring, snapshot/restore of checkpoint metadata. | `text_diff_test`; `note_versions_test` checkpoint prune/snapshot/restore; `note_history_dialog_test` UI diff/checkpoint; `database_migration_test`; formatter/analyzer | Stage 4 partial commit |
 | 2026-12-19 | F-1 | Added persisted backup health metadata (last attempt/success/operation/error), Drive used-space refresh (snapshots + deltas), a backup health card in Backup with error/status and refresh, and a safe restore test that downloads/decrypts/restores the latest snapshot into a disposable database. | `backup_controller_test` health persistence/failure/space + disposable restore test; `file_backup_status_test` health UI card; analyzer/formatter | Stage 4 partial commit |
+| 2026-12-19 | F-2 | Added recurrence to reminders (DB v14 migration + sync/snapshot merge), recurring completion advances next occurrence, snooze/edit support, a Reminder center route/list with overdue/upcoming sections, note open, edit dialog with recurrence chips, snooze actions, completion/deletion, and explicit platform capability banner; access from sidebar/settings. | `reminders_test` recurrence rollover/month clamp/snooze/update/snapshot recurrence; `reminder_center_test` UI sections/capability; `snapshot_merge_test` recurrence sync; migration tests; analyzer/formatter | Stage 4 partial commit |

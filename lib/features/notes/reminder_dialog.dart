@@ -15,14 +15,46 @@ Future<void> showReminderDialog(
 ) async {
   await showDialog<void>(
     context: context,
-    builder: (context) => _ReminderDialog(note: note),
+    builder: (context) =>
+        _ReminderDialog(noteId: note.id, noteTitle: note.title),
   );
 }
 
-class _ReminderDialog extends ConsumerStatefulWidget {
-  const _ReminderDialog({required this.note});
+Future<void> showEditReminderDialog(
+  BuildContext context,
+  WidgetRef ref,
+  Reminder reminder,
+  String noteTitle,
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (context) => _ReminderDialog(
+      noteId: reminder.noteId,
+      noteTitle: noteTitle,
+      existing: reminder,
+    ),
+  );
+}
 
-  final Note note;
+String reminderRecurrenceLabel(BuildContext context, String recurrence) {
+  return switch (recurrence) {
+    'daily' => context.tr('Diariamente'),
+    'weekly' => context.tr('Semanalmente'),
+    'monthly' => context.tr('Mensalmente'),
+    _ => context.tr('Não repetir'),
+  };
+}
+
+class _ReminderDialog extends ConsumerStatefulWidget {
+  const _ReminderDialog({
+    required this.noteId,
+    required this.noteTitle,
+    this.existing,
+  });
+
+  final int noteId;
+  final String noteTitle;
+  final Reminder? existing;
 
   @override
   ConsumerState<_ReminderDialog> createState() => _ReminderDialogState();
@@ -30,6 +62,7 @@ class _ReminderDialog extends ConsumerStatefulWidget {
 
 class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
   late DateTime _when;
+  late String _recurrence;
   final _message = TextEditingController();
   bool _busy = false;
   String? _error;
@@ -38,9 +71,16 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _when = DateTime(now.year, now.month, now.day, now.hour + 1, now.minute);
-    if (_when.isBefore(now)) {
-      _when = now.add(const Duration(hours: 1));
+    if (widget.existing != null) {
+      _when = widget.existing!.remindAt;
+      _message.text = widget.existing!.message;
+      _recurrence = widget.existing!.recurrence;
+    } else {
+      _when = DateTime(now.year, now.month, now.day, now.hour + 1, now.minute);
+      if (_when.isBefore(now)) {
+        _when = now.add(const Duration(hours: 1));
+      }
+      _recurrence = 'none';
     }
   }
 
@@ -54,7 +94,7 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
-      initialDate: _when,
+      initialDate: _when.isBefore(now) ? now : _when,
       firstDate: now,
       lastDate: now.add(const Duration(days: 3650)),
     );
@@ -101,17 +141,34 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
       _error = null;
     });
     try {
-      await ref
-          .read(reminderServiceProvider)
-          .create(
-            noteId: widget.note.id,
-            remindAt: _when,
-            noteTitle: widget.note.title,
-            message: _message.text.trim(),
-          );
+      final service = ref.read(reminderServiceProvider);
+      if (widget.existing != null) {
+        await service.update(
+          reminder: widget.existing!,
+          remindAt: _when,
+          message: _message.text.trim(),
+          noteTitle: widget.noteTitle,
+          recurrence: _recurrence,
+        );
+      } else {
+        await service.create(
+          noteId: widget.noteId,
+          remindAt: _when,
+          noteTitle: widget.noteTitle,
+          message: _message.text.trim(),
+          recurrence: _recurrence,
+        );
+      }
       if (mounted) {
         Navigator.of(context).pop();
-        showAppSnack(context, context.tr('Lembrete criado.'));
+        showAppSnack(
+          context,
+          context.tr(
+            widget.existing != null
+                ? 'Lembrete atualizado.'
+                : 'Lembrete criado.',
+          ),
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -183,6 +240,44 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
                 hintText: context.tr('Ex.: revisar antes da reunião'),
               ),
             ),
+            const SizedBox(height: 12),
+            Text(
+              context.tr('Repetição'),
+              style: context.texts.labelMedium?.copyWith(
+                color: palette.inkMuted,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final option in const [
+                  'none',
+                  'daily',
+                  'weekly',
+                  'monthly',
+                ])
+                  ChoiceChip(
+                    label: Text(reminderRecurrenceLabel(context, option)),
+                    selected: _recurrence == option,
+                    onSelected: _busy
+                        ? null
+                        : (_) => setState(() => _recurrence = option),
+                  ),
+              ],
+            ),
+            if (_recurrence != 'none') ...[
+              const SizedBox(height: 6),
+              Text(
+                context.tr(
+                  'Ao concluir um lembrete recorrente, o próximo é agendado automaticamente.',
+                ),
+                style: context.texts.bodySmall?.copyWith(
+                  color: palette.inkMuted,
+                ),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(

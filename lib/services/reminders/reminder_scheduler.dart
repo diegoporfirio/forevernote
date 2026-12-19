@@ -23,6 +23,54 @@ int? reminderNoteIdFromPayload(String? payload) {
   return id != null && id > 0 ? id : null;
 }
 
+/// Calculates the next occurrence of a recurring reminder.
+DateTime? nextReminderOccurrence(
+  DateTime from,
+  String recurrence, {
+  DateTime? now,
+}) {
+  if (recurrence == 'none' || recurrence.isEmpty) {
+    return null;
+  }
+  DateTime step(DateTime current) {
+    switch (recurrence) {
+      case 'daily':
+        return current.add(const Duration(days: 1));
+      case 'weekly':
+        return current.add(const Duration(days: 7));
+      case 'monthly':
+        final targetMonth = current.month + 1;
+        final targetYear = current.year + (targetMonth - 1) ~/ 12;
+        final month = (targetMonth - 1) % 12 + 1;
+        final lastDay = DateTime(targetYear, month + 1, 0).day;
+        return DateTime(
+          targetYear,
+          month,
+          current.day > lastDay ? lastDay : current.day,
+          current.hour,
+          current.minute,
+          current.second,
+          current.millisecond,
+          current.microsecond,
+        );
+      default:
+        return current;
+    }
+  }
+
+  var next = step(from);
+  final limit = now;
+  if (limit == null) {
+    return next;
+  }
+  var guard = 0;
+  while (!next.isAfter(limit) && guard < 1000) {
+    next = step(next);
+    guard++;
+  }
+  return next;
+}
+
 /// Time until the next future reminder, or null when there is none.
 Duration? nextReminderDelay(Iterable<Reminder> reminders, DateTime now) {
   Duration? shortest;

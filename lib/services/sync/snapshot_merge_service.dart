@@ -471,6 +471,7 @@ class SnapshotMergeService {
                   remindAt: remoteReminder.remindAt,
                   message: Value(remoteReminder.message),
                   done: Value(remoteReminder.done),
+                  recurrence: Value(remoteReminder.recurrence),
                   createdAt: Value(remoteReminder.createdAt),
                   updatedAt: Value(remoteReminder.updatedAt),
                 ),
@@ -495,6 +496,7 @@ class SnapshotMergeService {
               remindAt: Value(remoteReminder.remindAt),
               message: Value(remoteReminder.message),
               done: Value(remoteReminder.done),
+              recurrence: Value(remoteReminder.recurrence),
               createdAt: Value(remoteReminder.createdAt),
               updatedAt: Value(remoteReminder.updatedAt),
             ),
@@ -1206,6 +1208,7 @@ class _RemoteSnapshotData {
           remindAt: remindAt,
           message: row['message'] as String? ?? '',
           done: row['done'] as bool? ?? false,
+          recurrence: row['recurrence'] as String? ?? 'none',
           createdAt: createdAt,
           updatedAt: row['updatedAt'] is String
               ? SnapshotMergeService._date(row['updatedAt'])
@@ -1319,6 +1322,7 @@ class _RemoteReminder {
     required this.remindAt,
     required this.message,
     required this.done,
+    required this.recurrence,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -1328,6 +1332,7 @@ class _RemoteReminder {
   final DateTime remindAt;
   final String message;
   final bool done;
+  final String recurrence;
   final DateTime createdAt;
   final DateTime updatedAt;
 }

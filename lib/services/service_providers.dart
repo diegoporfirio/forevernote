@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../data/app_database.dart';
 import '../providers.dart';
 import 'attachment_service.dart';
 import 'enex_importer.dart';
@@ -113,6 +114,10 @@ final externalImageServiceProvider = Provider<ExternalImageService>((ref) {
   final client = http.Client();
   ref.onDispose(client.close);
   return ExternalImageService(client: client);
+});
+
+final allRemindersProvider = StreamProvider<List<Reminder>>((ref) {
+  return ref.watch(databaseProvider).watchAllReminders();
 });
 
 final reminderServiceProvider = Provider<ReminderService>((ref) {

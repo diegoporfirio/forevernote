@@ -51,12 +51,14 @@ class ReminderService {
     required DateTime remindAt,
     required String noteTitle,
     String message = '',
+    String recurrence = 'none',
   }) async {
     await scheduler.requestPermissions();
     final reminder = await database.createReminder(
       noteId: noteId,
       remindAt: remindAt,
       message: message,
+      recurrence: recurrence,
     );
     try {
       await scheduler.schedule(reminder, noteTitle);
@@ -72,12 +74,14 @@ class ReminderService {
     required DateTime remindAt,
     required String message,
     required String noteTitle,
+    String? recurrence,
   }) async {
     await scheduler.cancel(reminder.id);
     await database.updateReminder(
       id: reminder.id,
       remindAt: remindAt,
       message: message,
+      recurrence: recurrence,
     );
     try {
       await scheduler.schedule(
@@ -87,7 +91,9 @@ class ReminderService {
           remindAt: remindAt,
           message: message,
           done: false,
+          recurrence: recurrence ?? reminder.recurrence,
           createdAt: reminder.createdAt,
+          updatedAt: DateTime.now(),
         ),
         noteTitle,
       );
@@ -98,8 +104,41 @@ class ReminderService {
   }
 
   Future<void> complete(Reminder reminder) async {
+    final next = reminder.done
+        ? null
+        : nextReminderOccurrence(
+            reminder.remindAt,
+            reminder.recurrence,
+            now: now(),
+          );
+    if (next != null) {
+      final note = await database.getNote(reminder.noteId);
+      if (note != null) {
+        await update(
+          reminder: reminder,
+          remindAt: next,
+          message: reminder.message,
+          noteTitle: note.title,
+          recurrence: reminder.recurrence,
+        );
+        return;
+      }
+    }
     await scheduler.cancel(reminder.id);
     await database.setReminderDone(reminder.id, true);
+  }
+
+  Future<void> snooze(
+    Reminder reminder, {
+    required Duration duration,
+    required String noteTitle,
+  }) {
+    return update(
+      reminder: reminder,
+      remindAt: now().add(duration),
+      message: reminder.message,
+      noteTitle: noteTitle,
+    );
   }
 
   Future<void> delete(Reminder reminder) async {

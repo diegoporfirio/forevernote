@@ -112,6 +112,11 @@ void main() {
       'ALTER TABLE attachment_texts DROP COLUMN page_starts',
     );
     await seed.customStatement('ALTER TABLE reminders DROP COLUMN updated_at');
+    await seed.customStatement('ALTER TABLE reminders DROP COLUMN recurrence');
+    await seed.customStatement('ALTER TABLE note_versions DROP COLUMN label');
+    await seed.customStatement(
+      'ALTER TABLE note_versions DROP COLUMN is_checkpoint',
+    );
     await seed.customStatement('PRAGMA user_version = 7');
     await seed.close();
 
@@ -167,6 +172,11 @@ void main() {
           ),
         );
     await seed.customStatement('DROP TABLE media_blobs');
+    await seed.customStatement('ALTER TABLE reminders DROP COLUMN recurrence');
+    await seed.customStatement('ALTER TABLE note_versions DROP COLUMN label');
+    await seed.customStatement(
+      'ALTER TABLE note_versions DROP COLUMN is_checkpoint',
+    );
     await seed.customStatement('PRAGMA user_version = 11');
     await seed.close();
 
