@@ -480,7 +480,7 @@ Last updated: 2026-12-19 (all P1, P2 and P3 items complete; 418 tests passing; r
   license audit still pending.)
 - [ ] Real OAuth, hosting headers, physical biometrics and physical
       notifications.
-- [ ] Browser reproduction of CSP/Trusted Types issues.
+- [x] Browser reproduction of CSP/Trusted Types issues. (`tool/check_web_trusted_types.mjs` in headless Chromium verifies CSP/Trusted Types and runs real self-hosted OCR.)
 
 Note: the pre-existing `AGENTS.md` modification was preserved; the audit changed
 no project files and made no commits.
