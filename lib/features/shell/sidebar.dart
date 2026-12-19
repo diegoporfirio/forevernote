@@ -14,6 +14,7 @@ import '../backup/sync_status_widgets.dart';
 import '../notes/notes_actions.dart';
 import '../notes/notes_providers.dart';
 import '../notes/quick_switcher_dialog.dart';
+import '../notes/quick_capture_dialog.dart';
 import '../../security/vault_controller.dart';
 
 class Sidebar extends ConsumerWidget {
@@ -210,6 +211,12 @@ class Sidebar extends ConsumerWidget {
                       ref.read(notesFilterProvider.notifier).showTrash();
                       _afterNavigate(context);
                     },
+                  ),
+                  _NavItem(
+                    icon: Icons.bolt_outlined,
+                    label: context.tr('Captura rápida'),
+                    selected: false,
+                    onTap: () => showQuickCaptureDialog(context, ref),
                   ),
                   _NavItem(
                     icon: Icons.notifications_outlined,

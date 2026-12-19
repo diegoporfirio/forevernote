@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/app_theme.dart';
 import '../notes/notes_area.dart';
 import '../notes/quick_switcher_dialog.dart';
+import '../notes/quick_capture_dialog.dart';
 import 'sidebar.dart';
 
 class AppShell extends ConsumerStatefulWidget {
@@ -28,6 +29,18 @@ class _AppShellState extends ConsumerState<AppShell> {
             showQuickSwitcherDialog(context, ref),
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
             showQuickSwitcherDialog(context, ref),
+        const SingleActivator(
+          LogicalKeyboardKey.keyN,
+          control: true,
+          shift: true,
+        ): () =>
+            showQuickCaptureDialog(context, ref),
+        const SingleActivator(
+          LogicalKeyboardKey.keyN,
+          meta: true,
+          shift: true,
+        ): () =>
+            showQuickCaptureDialog(context, ref),
       },
       child: Focus(
         autofocus: true,

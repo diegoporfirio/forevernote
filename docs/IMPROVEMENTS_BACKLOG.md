@@ -37,7 +37,7 @@ Definition of done for every checked item (see `AGENTS.md`):
 | P2 | 19 | 19 | 0 |
 | P3 | 6 | 6 | 0 |
 | Structural improvements | 5 | 3 | 2 |
-| New features | 10 | 8 | 2 |
+| New features | 10 | 9 | 1 |
 
 Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 complete; working through remaining structural/features).
 
@@ -434,7 +434,7 @@ Last updated: 2026-12-19 (P1/P2/P3 complete; structural S-1/S-2/S-4 and F-6 comp
   - Named milestones and comparison before restore, reusing conflict UI.
 - [x] **F-7 — Quick Switcher and internal links**
   - Ctrl/Cmd+K, `[[Note]]` links and locally computed backlinks.
-- [ ] **F-8 — Quick Capture and Clipper as extension**
+- [x] **F-8 — Quick Capture and Clipper as extension**
   - Android/iOS share target, desktop shortcuts and browser extension to avoid
     relying on CORS/generic proxy.
 - [x] **F-9 — Storage manager**
@@ -533,3 +533,4 @@ Append entries as items are completed, for example:
 | 2026-12-19 | F-3 | Added multi-select mode in the notes list (long-press/menu), bulk action toolbar with select-all/clear, pin/unpin, move to notebook, add tags, trash/restore, export selected; `NotesBulkActions` snapshots prior state and restores it for one aggregated undo snackbar. | `notes_bulk_actions_test` service state/undo + widget selection/bulk pin/undo; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-7 | Added Ctrl/Cmd+K (and sidebar button) quick switcher dialog filtering notes by title/content, wiki `[[Note]]` annotation into clickable internal links with stable normalization on save, editor navigation handling, and locally computed backlinks query + backlink chips in the editor. | `internal_links_test` annotate/strip/backlinks query/editor annotation + backlinks UI; `quick_switcher_test` filter/open widget; analyzer/formatter | Stage 4 partial commit |
 | 2026-12-19 | F-9 | Added `StorageManager` analysis (largest notes/attachments, SHA-256 duplicate groups, orphan media detection, trash size/30/90-day candidates), orphan-media cleanup, trash purge transaction with tombstones, and a Storage manager screen with actions linked from Settings. | `storage_manager_test` analysis/orphan cleanup/trash purge + screen widget; analyzer/formatter | Stage 4 partial commit |
+| 2026-12-19 | F-8 | Added `QuickCaptureService`/dialog/scope with Ctrl/Cmd+Shift+N desktop shortcut and sidebar entry, URL clipping/fallback, Android `ACTION_SEND` share target channel, iOS `forevernote://capture` URL-scheme channel, and Manifest V3 `browser_extension/` that extracts pages/selection via `chrome.scripting` and opens the app with capture query params (no CORS/proxy); documented in `docs/QUICK_CAPTURE.md`. | `quick_capture_test` payload parsing/clip/fallback/dialog widget/platform source checks; analyzer/formatter | Stage 4 partial commit |

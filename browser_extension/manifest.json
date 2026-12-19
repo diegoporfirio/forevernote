@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "ForeverNote Quick Capture",
+  "version": "0.22.5",
+  "description": "Send the current page or selected text to the ForeverNote web app without relying on CORS or a proxy.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "Capturar no ForeverNote",
+    "default_popup": "popup.html"
+  }
+}
