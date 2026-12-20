@@ -166,7 +166,7 @@ ${_xmlNote(title: 'Imagem órfã', content: '<div>Sem referência</div>', resour
     expect(attachment.bytes, imageBytes);
   });
 
-  test('rolls back a partial import and retrying does not duplicate', () async {
+  test('a failing note does not roll back the rest of the import', () async {
     final database = _FailingAttachmentDatabase();
     addTearDown(database.close);
     final pdfBytes = base64Encode(utf8.encode('pdf de teste'));
@@ -180,24 +180,35 @@ ${_xmlNote(title: 'Segunda nota', content: '<div>dois</div>', resources: ['<reso
 ''';
     final importer = EnexImporter(database);
 
-    await expectLater(
-      importer.import(xmlContent: xml, notebookName: 'Evernote'),
-      throwsA(isA<StateError>()),
+    // The second note's attachment insert fails: only that note rolls back.
+    final failed = await importer.import(
+      xmlContent: xml,
+      notebookName: 'Evernote',
     );
+    expect(failed.notesImported, 1);
+    expect(failed.errors, hasLength(1));
+    expect(failed.errors.single.title, 'Segunda nota');
     expect(
       (await database.allNotes()).any((note) => note.title == 'Primeira nota'),
+      isTrue,
+    );
+    expect(
+      (await database.allNotes()).any((note) => note.title == 'Segunda nota'),
       isFalse,
     );
     expect(
       (await database.allNotebooks()).any((item) => item.name == 'Evernote'),
-      isFalse,
+      isTrue,
     );
 
+    // Retrying imports only the missing note; the first is deduplicated.
     final result = await importer.import(
       xmlContent: xml,
       notebookName: 'Evernote',
     );
-    expect(result.notesImported, 2);
+    expect(result.notesImported, 1);
+    expect(result.duplicatesSkipped, 1);
+    expect(result.errors, isEmpty);
     expect(result.attachmentsImported, 1);
     final notes = await database.allNotes();
     expect(notes.where((note) => note.title == 'Primeira nota'), hasLength(1));
@@ -206,6 +217,88 @@ ${_xmlNote(title: 'Segunda nota', content: '<div>dois</div>', resources: ['<reso
       (await database.allNotebooks()).where((item) => item.name == 'Evernote'),
       hasLength(1),
     );
+  });
+
+  test('re-importing the same file deduplicates notes', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final xml =
+        '<en-export>${_xmlNote(title: 'Única', content: '<div>corpo</div>', resources: const [])}</en-export>';
+
+    final first = await EnexImporter(database)
+        .import(xmlContent: xml, notebookName: 'Evernote');
+    expect(first.notesImported, 1);
+
+    final second = await EnexImporter(database)
+        .import(xmlContent: xml, notebookName: 'Evernote');
+    expect(second.notesImported, 0);
+    expect(second.duplicatesSkipped, 1);
+    expect(
+      (await database.allNotes()).where((note) => note.title == 'Única'),
+      hasLength(1),
+    );
+  });
+
+  test('truncates over-long tag and notebook names instead of failing', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final longTag = 't' * 70;
+    final xml =
+        '<en-export>${_xmlNote(title: 'Longa', content: '<div>x</div>', resources: const [], tags: '<tag>$longTag</tag>')}</en-export>';
+
+    final result = await EnexImporter(database)
+        .import(xmlContent: xml, notebookName: 'n' * 130);
+
+    expect(result.notesImported, 1);
+    expect(result.truncatedNames, greaterThanOrEqualTo(2));
+    expect(result.notebookName.runes.length, 120);
+    final tag = (await database.allTags()).single;
+    expect(tag.name.runes.length, 60);
+  });
+
+  test('invalid resources are skipped and counted', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final xml =
+        '<en-export>${_xmlNote(title: 'Com recurso quebrado', content: '<div>x</div>', resources: const ['<resource><data encoding="base64" mime="application/pdf">!!!não-base64!!!</data><mime>application/pdf</mime></resource>'])}</en-export>';
+
+    final result = await EnexImporter(database)
+        .import(xmlContent: xml, notebookName: 'Evernote');
+
+    expect(result.notesImported, 1);
+    expect(result.skippedResources, 1);
+    expect(result.attachmentsImported, 0);
+  });
+
+  test('rejects XML with ENTITY declarations', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final xml =
+        '<!DOCTYPE en-export [ <!ENTITY boom "lolz"> ]>'
+        '<en-export>${_xmlNote(title: 'Bomba', content: '<div>&boom;</div>', resources: const [])}</en-export>';
+
+    await expectLater(
+      EnexImporter(database).import(xmlContent: xml, notebookName: 'X'),
+      throwsA(isA<FormatException>()),
+    );
+    expect(await database.allNotebooks(), hasLength(1)); // only the seed one
+  });
+
+  test('strips javascript links from imported content', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final xml =
+        '<en-export>${_xmlNote(title: 'Link malicioso', content: '<div><a href="javascript:alert(1)">clique</a> <a href="https://example.com">ok</a></div>', resources: const [])}</en-export>';
+
+    await EnexImporter(database)
+        .import(xmlContent: xml, notebookName: 'Evernote');
+
+    final note = (await database.allNotes()).firstWhere(
+      (item) => item.title == 'Link malicioso',
+    );
+    expect(note.content, isNot(contains('javascript:')));
+    expect(note.content, contains('https://example.com'));
+    expect(note.plainText, contains('clique'));
   });
 
   test('rejects a file larger than the configured limit', () async {

@@ -301,7 +301,7 @@ class SnapshotMergeService {
         if (name == null || name.isEmpty || rawContent == null) {
           continue;
         }
-        final content = remote.hydrateContent(rawContent);
+        final content = sanitizeDeltaLinks(remote.hydrateContent(rawContent));
         if (!isValidDeltaJson(content)) {
           continue;
         }
@@ -1588,9 +1588,11 @@ class _RemoteSnapshotData {
         _RemoteNote(
           syncId: syncId,
           title: row['title'] as String? ?? '',
-          content: hydrateMediaReferences(
-            row['content'] as String? ?? emptyDeltaJson,
-            mediaUris,
+          content: sanitizeDeltaLinks(
+            hydrateMediaReferences(
+              row['content'] as String? ?? emptyDeltaJson,
+              mediaUris,
+            ),
           ),
           plainText: row['plainText'] as String? ?? '',
           isPinned: row['isPinned'] as bool? ?? false,

@@ -753,9 +753,12 @@ class SnapshotDocument {
         final id = row['id'] as int;
         final rawContent = row['content'] as String? ?? emptyDeltaJson;
         final content = hydrateMediaReferences(rawContent, mediaUris);
-        final safeContent = isValidDeltaJson(content)
-            ? content
-            : emptyDeltaJson;
+        // Restored content is untrusted until sanitized: links with
+        // disallowed schemes are stripped (the row-level validation above
+        // already rejected structurally invalid content).
+        final safeContent = sanitizeDeltaLinks(
+          isValidDeltaJson(content) ? content : emptyDeltaJson,
+        );
         await database
             .into(database.notes)
             .insert(
@@ -983,10 +986,11 @@ class SnapshotDocument {
 
       for (final row in templates) {
         final name = row['name'] as String?;
-        final content = row['content'] as String?;
-        if (name == null || content == null) {
+        final rawContent = row['content'] as String?;
+        if (name == null || rawContent == null) {
           continue;
         }
+        final content = sanitizeDeltaLinks(rawContent);
         await database
             .into(database.noteTemplates)
             .insert(

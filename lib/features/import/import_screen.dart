@@ -20,6 +20,10 @@ class ImportScreen extends ConsumerStatefulWidget {
 }
 
 class _ImportScreenState extends ConsumerState<ImportScreen> {
+  /// Markdown/HTML files are parsed fully in memory, so cap them well
+  /// below the ENEX limit (which holds a whole XML tree plus blobs).
+  static const int _maxTextImportBytes = 50 * 1024 * 1024;
+
   late final TextEditingController _notebookController;
   bool _importingEnex = false;
   bool _importingMarkdown = false;
@@ -155,6 +159,15 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _error = null;
     });
     try {
+      final length = await file.length();
+      if (length > _maxTextImportBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'Arquivo muito grande (limite de {size} bytes).',
+            args: {'size': _maxTextImportBytes},
+          ),
+        );
+      }
       final content = await file.readAsString();
       final delta = ref.read(markdownServiceProvider).importMarkdown(content);
       final database = ref.read(databaseProvider);
@@ -199,6 +212,15 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _error = null;
     });
     try {
+      final length = await file.length();
+      if (length > _maxTextImportBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'Arquivo muito grande (limite de {size} bytes).',
+            args: {'size': _maxTextImportBytes},
+          ),
+        );
+      }
       final content = await file.readAsString();
       final delta = ref.read(htmlServiceProvider).importHtml(content);
       final database = ref.read(databaseProvider);
@@ -337,18 +359,45 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                             color: palette.highlight,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Text(
-                            context.tr(
-                              '{notes} nota(s) e {attachments} anexo(s) importados para "{notebook}".',
-                              args: {
-                                'notes': _result!.notesImported,
-                                'attachments': _result!.attachmentsImported,
-                                'notebook': _result!.notebookName,
-                              },
-                            ),
-                            style: context.texts.bodySmall?.copyWith(
-                              height: 1.45,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.tr(
+                                  '{notes} nota(s) e {attachments} anexo(s) importados para "{notebook}".',
+                                  args: {
+                                    'notes': _result!.notesImported,
+                                    'attachments': _result!.attachmentsImported,
+                                    'notebook': _result!.notebookName,
+                                  },
+                                ),
+                                style: context.texts.bodySmall?.copyWith(
+                                  height: 1.45,
+                                ),
+                              ),
+                              if (_result!.errors.isNotEmpty ||
+                                  _result!.duplicatesSkipped > 0 ||
+                                  _result!.skippedResources > 0 ||
+                                  _result!.truncatedNames > 0) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  context.tr(
+                                    '{errors} nota(s) não importada(s); {dups} duplicada(s) ignorada(s); {skipped} recurso(s) inválido(s); {truncated} nome(s) truncado(s).',
+                                    args: {
+                                      'errors': _result!.errors.length,
+                                      'dups': _result!.duplicatesSkipped,
+                                      'skipped': _result!.skippedResources,
+                                      'truncated': _result!.truncatedNames,
+                                    },
+                                  ),
+                                  style: context.texts.bodySmall?.copyWith(
+                                    color: palette.inkMuted,
+                                    height: 1.45,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],

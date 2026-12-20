@@ -1191,7 +1191,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                       return;
                     }
                     final uri = Uri.tryParse(url);
-                    if (uri != null) {
+                    if (uri != null && isAllowedLinkUrl(url)) {
                       await launchUrl(
                         uri,
                         mode: LaunchMode.externalApplication,

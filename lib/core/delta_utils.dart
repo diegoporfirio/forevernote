@@ -47,6 +47,51 @@ String plainTextFromDeltaJson(String content) {
   }
 }
 
+/// Whether a link URL uses an allowed scheme. Anything else (`javascript:`,
+/// `data:`, custom app schemes, ...) must never be stored in a note or
+/// handed to the OS launcher: imported/synced content is untrusted.
+bool isAllowedLinkUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || !uri.hasScheme) {
+    return false;
+  }
+  return switch (uri.scheme.toLowerCase()) {
+    'http' || 'https' || 'mailto' || 'forevernote' => true,
+    _ => false,
+  };
+}
+
+/// Strips `link` attributes with disallowed schemes from a Delta JSON
+/// document, keeping the linked text itself. Returns the input unchanged
+/// when nothing needs stripping (or it does not parse).
+String sanitizeDeltaLinks(String content) {
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return content;
+    }
+    var changed = false;
+    for (final operation in decoded) {
+      if (operation is Map) {
+        final attributes = operation['attributes'];
+        if (attributes is Map && attributes['link'] is String) {
+          final link = attributes['link'] as String;
+          if (!isAllowedLinkUrl(link)) {
+            attributes.remove('link');
+            changed = true;
+            if (attributes.isEmpty) {
+              operation.remove('attributes');
+            }
+          }
+        }
+      }
+    }
+    return changed ? jsonEncode(decoded) : content;
+  } catch (_) {
+    return content;
+  }
+}
+
 /// Validates whether the text is a Delta serialized as JSON.
 bool isValidDeltaJson(String content) {
   try {
@@ -289,7 +334,8 @@ String deltaJsonForExport(String content) {
       }
       return operation;
     }).toList();
-    return jsonEncode(sanitized);
+    // Exported HTML/Markdown must not carry active link schemes either.
+    return sanitizeDeltaLinks(jsonEncode(sanitized));
   } catch (_) {
     return content;
   }

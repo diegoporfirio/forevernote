@@ -29,6 +29,15 @@ Olá **mundo** com *ênfase*.
     expect(exported, contains('citação'));
   });
 
+  test('strips disallowed link schemes on Markdown import', () {
+    final deltaJson = service.importMarkdown(
+      '[clique](javascript:alert(1)) e [ok](https://example.com)',
+    );
+    expect(deltaJson, isNot(contains('javascript:')));
+    expect(deltaJson, contains('clique'));
+    expect(deltaJson, contains('https://example.com'));
+  });
+
   test('exports tables as Markdown and imports Markdown tables', () {
     final table = NoteTable.empty(rows: 2, columns: 2)
         .withCell(0, 0, 'Nome')

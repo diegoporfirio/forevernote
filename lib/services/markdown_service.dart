@@ -47,13 +47,13 @@ class MarkdownService {
     final converter = MarkdownToDelta(markdownDocument: document);
     final delta = converter.convert(prepared.markdown);
     if (prepared.tables.isEmpty) {
-      return jsonEncode(delta.toJson());
+      return sanitizeDeltaLinks(jsonEncode(delta.toJson()));
     }
     final ops = replaceTablePlaceholdersInDelta(
       delta.toJson(),
       prepared.tables,
     );
-    return jsonEncode(ops);
+    return sanitizeDeltaLinks(jsonEncode(ops));
   }
 }
 
