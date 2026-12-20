@@ -531,7 +531,7 @@ class BackupController extends Notifier<BackupState> {
           sha256: preparedSnapshot.sha256,
           sequence: 0,
           coversDeltaIds:
-              preparedSnapshot.document?.coversDeltaIds ??
+              preparedSnapshot.parsed?.coversDeltaIds ??
               knownArtifacts[pendingKey]?.coversDeltaIds ??
               const [],
         );
@@ -568,10 +568,10 @@ class BackupController extends Notifier<BackupState> {
 
       // New device or a snapshot newer than the last sync: start from the
       // latest full snapshot before applying deltas.
-      final snapshotDocument = preparedSnapshot?.document;
-      if (snapshotDocument != null) {
+      final snapshotParsed = preparedSnapshot?.parsed;
+      if (snapshotParsed != null) {
         mergeResult.add(
-          await SnapshotMergeService(_db).merge(snapshotDocument),
+          await SnapshotMergeService(_db).mergeParsed(snapshotParsed),
         );
       }
 
@@ -827,18 +827,36 @@ class BackupController extends Notifier<BackupState> {
         'Um delta de sincronização não pode ser restaurado como backup completo.',
       );
     }
-    final remoteDocument = await artifact.opened.decrypt(
-      session.masterKey,
-      expectedKind: SnapshotDocumentKind.snapshot,
-    );
+    final ParsedSnapshotData parsed;
+    if (remoteFile.formatVersion == SnapshotFile.currentVersion) {
+      // Streamed parse: no decoded document tree is materialized.
+      parsed = await ParsedSnapshotData.fromPlaintextStream(
+        artifact.opened.decryptStream(
+          session.masterKey,
+          expectedKind: SnapshotDocumentKind.snapshot,
+        ),
+      );
+      if (!parsed.legacyDocumentKind &&
+          parsed.documentKind != SnapshotDocumentKind.snapshot) {
+        throw FormatException(
+          AppStrings.tr('O tipo declarado no arquivo de backup não confere.'),
+        );
+      }
+    } else {
+      final remoteDocument = await artifact.opened.decrypt(
+        session.masterKey,
+        expectedKind: SnapshotDocumentKind.snapshot,
+      );
+      parsed = ParsedSnapshotData.parse(remoteDocument);
+    }
     final digest = artifact.verifyDigest();
     token.throwIfCancelled();
-    if (remoteDocument.deviceId == localDeviceId) {
+    if (parsed.deviceId == localDeviceId) {
       // A snapshot uploaded by this device is never newer than the local
       // database; merging it back only creates false conflicts.
-      return _PreparedSnapshot(document: null, sha256: digest);
+      return _PreparedSnapshot(parsed: null, sha256: digest);
     }
-    return _PreparedSnapshot(document: remoteDocument, sha256: digest);
+    return _PreparedSnapshot(parsed: parsed, sha256: digest);
   }
 
   Future<_PreparedDelta> _prepareRemoteDelta({
@@ -860,36 +878,54 @@ class BackupController extends Notifier<BackupState> {
         'Um delta de sincronização pertence a outro cofre.',
       );
     }
-    final SnapshotDocument document;
-    if (file.kind == SnapshotDocumentKind.delta) {
-      document = await artifact.opened.decrypt(
-        session.masterKey,
-        expectedKind: SnapshotDocumentKind.delta,
+    final ParsedSnapshotData parsed;
+    if (file.kind == SnapshotDocumentKind.delta &&
+        file.formatVersion == SnapshotFile.currentVersion) {
+      parsed = await ParsedSnapshotData.fromPlaintextStream(
+        artifact.opened.decryptStream(
+          session.masterKey,
+          expectedKind: SnapshotDocumentKind.delta,
+        ),
       );
-      if (document.legacyDocumentKind ||
-          document.documentKind != SnapshotDocumentKind.delta) {
+      if (parsed.legacyDocumentKind ||
+          parsed.documentKind != SnapshotDocumentKind.delta) {
         throw const FormatException(
           'Um backup completo não pode ser aplicado como delta de sincronização.',
         );
       }
     } else {
-      // Legacy files written before documentKind existed all carried the
-      // snapshot header. Accept them only when the payload itself predates
-      // documentKind; a new full snapshot is rejected in the incremental path.
-      document = await artifact.opened.decrypt(
-        session.masterKey,
-        expectedKind: SnapshotDocumentKind.snapshot,
-      );
-      if (!document.legacyDocumentKind ||
-          document.documentKind != SnapshotDocumentKind.snapshot) {
-        throw const FormatException(
-          'Um backup completo não pode ser aplicado como delta de sincronização.',
+      final SnapshotDocument document;
+      if (file.kind == SnapshotDocumentKind.delta) {
+        document = await artifact.opened.decrypt(
+          session.masterKey,
+          expectedKind: SnapshotDocumentKind.delta,
         );
+        if (document.legacyDocumentKind ||
+            document.documentKind != SnapshotDocumentKind.delta) {
+          throw const FormatException(
+            'Um backup completo não pode ser aplicado como delta de sincronização.',
+          );
+        }
+      } else {
+        // Legacy files written before documentKind existed all carried the
+        // snapshot header. Accept them only when the payload itself predates
+        // documentKind; a new full snapshot is rejected in the incremental path.
+        document = await artifact.opened.decrypt(
+          session.masterKey,
+          expectedKind: SnapshotDocumentKind.snapshot,
+        );
+        if (!document.legacyDocumentKind ||
+            document.documentKind != SnapshotDocumentKind.snapshot) {
+          throw const FormatException(
+            'Um backup completo não pode ser aplicado como delta de sincronização.',
+          );
+        }
       }
+      parsed = ParsedSnapshotData.parse(document);
     }
     final digest = artifact.verifyDigest();
     token.throwIfCancelled();
-    return _PreparedDelta(file: delta, document: document, sha256: digest);
+    return _PreparedDelta(file: delta, parsed: parsed, sha256: digest);
   }
 
   Future<int> _applyPreparedDeltas({
@@ -902,7 +938,7 @@ class BackupController extends Notifier<BackupState> {
     var appliedDeltas = 0;
     for (final prepared in preparedDeltas) {
       token.throwIfCancelled();
-      if (prepared.document.deviceId == deviceId) {
+      if (prepared.parsed.deviceId == deviceId) {
         await _db.recordAppliedDelta(
           fileId: prepared.file.id,
           fileName: prepared.file.name,
@@ -910,7 +946,9 @@ class BackupController extends Notifier<BackupState> {
         applied.record(prepared.file.id, prepared.file.name);
         continue;
       }
-      mergeResult.add(await SnapshotMergeService(_db).merge(prepared.document));
+      mergeResult.add(
+        await SnapshotMergeService(_db).mergeParsed(prepared.parsed),
+      );
       // Recorded by file ID immediately after the merge commits; replay is
       // idempotent if the process dies between the two steps.
       await _db.recordAppliedDelta(
@@ -1892,7 +1930,7 @@ class BackupController extends Notifier<BackupState> {
           token: token,
         );
         token.throwIfCancelled();
-        if (prepared.document.deviceId != deviceId) {
+        if (prepared.parsed.deviceId != deviceId) {
           return null;
         }
         final nameTimestamp = _deltaNameTimestamp(file.name);
@@ -1901,8 +1939,7 @@ class BackupController extends Notifier<BackupState> {
         }
         final oldestAllowed =
             nameTimestamp - const Duration(minutes: 5).inMilliseconds;
-        if (prepared.document.createdAt.millisecondsSinceEpoch <
-            oldestAllowed) {
+        if (prepared.parsed.createdAt.millisecondsSinceEpoch < oldestAllowed) {
           return null;
         }
         return SyncManifestArtifact(
@@ -2332,21 +2369,21 @@ class _RemoteArtifactDownload {
 }
 
 class _PreparedSnapshot {
-  const _PreparedSnapshot({required this.document, required this.sha256});
+  const _PreparedSnapshot({required this.parsed, required this.sha256});
 
-  final SnapshotDocument? document;
+  final ParsedSnapshotData? parsed;
   final String sha256;
 }
 
 class _PreparedDelta {
   const _PreparedDelta({
     required this.file,
-    required this.document,
+    required this.parsed,
     required this.sha256,
   });
 
   final DriveBackupFile file;
-  final SnapshotDocument document;
+  final ParsedSnapshotData parsed;
   final String sha256;
 }
 

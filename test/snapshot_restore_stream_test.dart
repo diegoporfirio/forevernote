@@ -9,6 +9,7 @@ import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
 import 'package:forevernote/services/backup/snapshot_restore_stream.dart';
+import 'package:forevernote/services/sync/snapshot_merge_service.dart';
 
 const _tinyPng =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
@@ -173,6 +174,56 @@ void main() {
     expect(
       (await target.allNotes()).map((note) => note.title),
       isNot(contains('Intacta')),
+    );
+  });
+
+  test('stream-parsed merge data matches the tree parse', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    final document = await _sourceDocument(source);
+    final plaintext = encodeSnapshotJson(document);
+    final chunks = [
+      for (var i = 0; i < plaintext.length; i += 733)
+        plaintext.sublist(i, (i + 733).clamp(0, plaintext.length)),
+    ];
+
+    final tree = ParsedSnapshotData.parse(document);
+    final streamed = await ParsedSnapshotData.fromPlaintextStream(
+      Stream.fromIterable(chunks),
+    );
+
+    expect(streamed.schemaVersion, tree.schemaVersion);
+    expect(streamed.deviceId, tree.deviceId);
+    expect(streamed.documentKind, tree.documentKind);
+    expect(streamed.notes, hasLength(tree.notes.length));
+    final streamedNote = streamed.notes.firstWhere(
+      (n) => n.title == 'Com imagem',
+    );
+    final treeNote = tree.notes.firstWhere((n) => n.title == 'Com imagem');
+    expect(streamedNote.content, treeNote.content);
+    expect(streamedNote.content, contains('data:image/png;base64,'));
+    expect(
+      snapshotBlobBytes(streamedNote.attachments.single['bytes']),
+      snapshotBlobBytes(treeNote.attachments.single['bytes']),
+    );
+    expect(streamed.coversDeltaIds, tree.coversDeltaIds);
+    expect(streamed.tags.map((t) => t.name), tree.tags.map((t) => t.name));
+
+    // Both paths merge into the same end state.
+    final mergedTree = AppDatabase(NativeDatabase.memory());
+    final mergedStream = AppDatabase(NativeDatabase.memory());
+    addTearDown(mergedTree.close);
+    addTearDown(mergedStream.close);
+    await SnapshotMergeService(mergedTree).merge(document);
+    await SnapshotMergeService(mergedStream).mergeParsed(streamed);
+    final treeTitles =
+        (await mergedTree.allNotes()).map((n) => n.title).toList()..sort();
+    final streamTitles =
+        (await mergedStream.allNotes()).map((n) => n.title).toList()..sort();
+    expect(streamTitles, treeTitles);
+    expect(
+      (await mergedStream.allAttachments()).single.bytes,
+      (await mergedTree.allAttachments()).single.bytes,
     );
   });
 

@@ -97,9 +97,13 @@ lib/
   post-pass. The Drive `restoreRemote` path uses the streaming restore for
   same-vault and native adopted-vault restores; legacy v1 files, the web
   adopted-vault installer, and file-picker restores keep the in-memory path.
+- Sync preparation also parses streamed plaintext directly into typed
+  merge data (`ParsedSnapshotData.fromPlaintextStream`), skipping the
+  document tree; legacy v1 payloads keep the in-memory decode fallback.
 - Capture still materializes the document lists before streaming them to
-  the encrypting writer (a consistent snapshot needs the read transaction),
-  and sync merge still consumes a decoded document.
+  the encrypting writer, because a consistent snapshot needs the read
+  transaction and the single Drift connection cannot hold it open during
+  upload without blocking the UI.
 
 ### Media
 

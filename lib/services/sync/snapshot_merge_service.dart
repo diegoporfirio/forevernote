@@ -7,6 +7,7 @@ import '../../core/delta_utils.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../backup/snapshot_document.dart';
+import '../backup/snapshot_json_stream.dart';
 import 'note_sync_baselines.dart';
 
 class SnapshotMergeException implements Exception {
@@ -92,20 +93,37 @@ class SnapshotMergeService {
         ),
       );
     }
+    return mergeParsed(ParsedSnapshotData.parse(remote), now: now);
+  }
+
+  /// Merges data already parsed from a remote snapshot/delta (see
+  /// [ParsedSnapshotData.parse] for in-memory documents and
+  /// [ParsedSnapshotData.fromPlaintextStream] for streamed ones).
+  Future<SnapshotMergeResult> mergeParsed(
+    ParsedSnapshotData remoteData, {
+    DateTime? now,
+  }) async {
+    if (remoteData.schemaVersion < 2 ||
+        (remoteData.notes.isNotEmpty && !remoteData.hasSyncIds)) {
+      throw SnapshotMergeException(
+        AppStrings.tr(
+          'O backup remoto é de uma versão anterior e não tem identificadores de sincronização. Crie um novo backup no aparelho que o gerou.',
+        ),
+      );
+    }
 
     final result = SnapshotMergeResult();
     final moment = now ?? DateTime.now();
     final lastSyncAt = DateTime.tryParse(
       await _db.getSetting('lastSyncAt') ?? '',
     );
-    final remoteData = _RemoteSnapshotData.parse(remote);
 
     await _db.transaction(() async {
       await _db.ensureAllSyncIds();
       final local = await _LocalState.load(_db);
       // Retired sync IDs travel with the document so both IDs keep resolving
       // to the same local entity on every device.
-      for (final row in remote.syncIdAliases) {
+      for (final row in remoteData.syncIdAliases) {
         final entity = row['entity'] as String?;
         final retired = row['retiredSyncId'] as String?;
         final canonical = row['canonicalSyncId'] as String?;
@@ -295,13 +313,15 @@ class SnapshotMergeService {
       // 4. Merge templates by sync ID with last-write-wins on updatedAt.
       // Documents from older versions carry no template sync ID; those fall
       // back to the historical by-name behavior (local wins).
-      for (final row in remote.templates) {
+      for (final row in remoteData.templateRows) {
         final name = row['name'] as String?;
         final rawContent = row['content'] as String?;
         if (name == null || name.isEmpty || rawContent == null) {
           continue;
         }
-        final content = sanitizeDeltaLinks(remote.hydrateContent(rawContent));
+        final content = sanitizeDeltaLinks(
+          remoteData.hydrateContent(rawContent),
+        );
         if (!isValidDeltaJson(content)) {
           continue;
         }
@@ -429,7 +449,7 @@ class SnapshotMergeService {
       // 4b. Persist content-addressed media blobs so merged inline images
       // become local blobs instead of staying duplicated as inline Base64 in
       // note content. Hash mismatches abort the merge (rolled back).
-      for (final row in remote.media) {
+      for (final row in remoteData.mediaRows) {
         final hash = row['sha256'] as String?;
         final mime = row['mimeType'] as String?;
         final bytes = snapshotBlobBytes(row['bytes']);
@@ -748,7 +768,7 @@ class SnapshotMergeService {
   }
 
   Future<bool> _applyRemoteTombstone(
-    _RemoteTombstone tombstone,
+    RemoteTombstone tombstone,
     _LocalState local,
     Map<String, NoteSyncBaseline> baselines,
     SnapshotMergeResult result,
@@ -972,7 +992,7 @@ class SnapshotMergeService {
   }
 
   Future<int> _insertRemoteNote(
-    _RemoteNote remoteNote, {
+    RemoteNote remoteNote, {
     required int? notebookId,
     required Set<int> tagIds,
     required String syncId,
@@ -1025,7 +1045,7 @@ class SnapshotMergeService {
 
   Future<void> _applyRemoteNote(
     int localId,
-    _RemoteNote remoteNote, {
+    RemoteNote remoteNote, {
     required int? notebookId,
     required Set<int> tagIds,
     required List<Map<String, dynamic>> attachments,
@@ -1469,20 +1489,66 @@ class _LocalState {
   }
 }
 
-class _RemoteSnapshotData {
-  _RemoteSnapshotData({
+/// A remote snapshot/delta resolved into typed rows, ready to merge.
+/// Produced either from a decoded [SnapshotDocument] ([parse]) or directly
+/// from a plaintext stream ([fromPlaintextStream]) without materializing
+/// the document tree.
+class ParsedSnapshotData {
+  ParsedSnapshotData({
     required this.notebooks,
     required this.tags,
     required this.notes,
     required this.tombstones,
     required this.reminders,
+    required this.templateRows,
+    required this.mediaRows,
+    required this.syncIdAliases,
+    required this.mediaBytesByHash,
+    required this.mediaMimeByHash,
+    required this.schemaVersion,
+    required this.deviceId,
+    required this.createdAt,
+    required this.coversDeltaIds,
+    required this.legacyDocumentKind,
+    required this.documentKind,
+    required this.hasSyncIds,
   });
 
-  final List<_RemoteNotebook> notebooks;
-  final List<_RemoteTag> tags;
-  final List<_RemoteNote> notes;
-  final List<_RemoteTombstone> tombstones;
-  final List<_RemoteReminder> reminders;
+  final List<RemoteNotebook> notebooks;
+  final List<RemoteTag> tags;
+  final List<RemoteNote> notes;
+  final List<RemoteTombstone> tombstones;
+  final List<RemoteReminder> reminders;
+  final List<Map<String, dynamic>> templateRows;
+  final List<Map<String, dynamic>> mediaRows;
+  final List<Map<String, dynamic>> syncIdAliases;
+  final Map<String, Uint8List> mediaBytesByHash;
+  final Map<String, String> mediaMimeByHash;
+  final int schemaVersion;
+  final String deviceId;
+  final DateTime createdAt;
+  final List<String> coversDeltaIds;
+  final bool legacyDocumentKind;
+  final SnapshotDocumentKind documentKind;
+  final bool hasSyncIds;
+
+  /// Hydrates `fnmedia:` references using only the media the content
+  /// actually references (no whole-vault data-URI materialization).
+  String hydrateContent(String content) {
+    final hashes = mediaReferenceHashesInContent(content);
+    if (hashes.isEmpty) {
+      return content;
+    }
+    final uris = <String, String>{};
+    for (final hash in hashes) {
+      final bytes = mediaBytesByHash[hash];
+      final mime = mediaMimeByHash[hash];
+      if (bytes != null && mime != null) {
+        uris[hash] = buildImageDataUri(mime, bytes);
+      }
+    }
+    return hydrateMediaReferences(content, uris);
+  }
 
   DateTime? tombstoneAt(String entity, String syncId) {
     for (final row in tombstones) {
@@ -1493,10 +1559,79 @@ class _RemoteSnapshotData {
     return null;
   }
 
-  static _RemoteSnapshotData parse(SnapshotDocument remote) {
-    final mediaUris = remote.mediaDataUris();
+  static ParsedSnapshotData parse(SnapshotDocument remote) {
+    return resolve(
+      notebooksRows: remote.notebooks,
+      notesRows: remote.notes,
+      tagsRows: remote.tags,
+      noteTagsRows: remote.noteTags,
+      attachmentsRows: remote.attachments,
+      syncIdsRows: remote.syncIds,
+      tombstonesRows: remote.tombstones,
+      templatesRows: remote.templates,
+      remindersRows: remote.reminders,
+      mediaRows: remote.media,
+      syncIdAliasesRows: remote.syncIdAliases,
+      schemaVersion: remote.schemaVersion,
+      deviceId: remote.deviceId,
+      createdAt: remote.createdAt,
+      coversDeltaIds: remote.coversDeltaIds,
+      legacyDocumentKind: remote.legacyDocumentKind,
+      documentKind: remote.documentKind,
+    );
+  }
+
+  /// Resolves raw document rows into typed merge data. Shared by the
+  /// in-memory [parse] path and the streaming [fromPlaintextStream] path so
+  /// both produce identical results.
+  static ParsedSnapshotData resolve({
+    required List<Map<String, dynamic>> notebooksRows,
+    required List<Map<String, dynamic>> notesRows,
+    required List<Map<String, dynamic>> tagsRows,
+    required List<Map<String, dynamic>> noteTagsRows,
+    required List<Map<String, dynamic>> attachmentsRows,
+    required List<Map<String, dynamic>> syncIdsRows,
+    required List<Map<String, dynamic>> tombstonesRows,
+    required List<Map<String, dynamic>> templatesRows,
+    required List<Map<String, dynamic>> remindersRows,
+    required List<Map<String, dynamic>> mediaRows,
+    required List<Map<String, dynamic>> syncIdAliasesRows,
+    required int schemaVersion,
+    required String deviceId,
+    required DateTime createdAt,
+    required List<String> coversDeltaIds,
+    required bool legacyDocumentKind,
+    required SnapshotDocumentKind documentKind,
+  }) {
+    final mediaBytesByHash = <String, Uint8List>{};
+    final mediaMimeByHash = <String, String>{};
+    for (final row in mediaRows) {
+      final hash = row['sha256'] as String?;
+      final mime = row['mimeType'] as String?;
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (hash != null && mime != null && bytes != null) {
+        mediaBytesByHash[hash] = bytes;
+        mediaMimeByHash[hash] = mime;
+      }
+    }
+    String hydrate(String content) {
+      final hashes = mediaReferenceHashesInContent(content);
+      if (hashes.isEmpty) {
+        return content;
+      }
+      final uris = <String, String>{};
+      for (final hash in hashes) {
+        final bytes = mediaBytesByHash[hash];
+        final mime = mediaMimeByHash[hash];
+        if (bytes != null && mime != null) {
+          uris[hash] = buildImageDataUri(mime, bytes);
+        }
+      }
+      return hydrateMediaReferences(content, uris);
+    }
+
     final mappings = <String, Map<int, String>>{};
-    for (final row in remote.syncIds) {
+    for (final row in syncIdsRows) {
       final entity = row['entity'] as String?;
       final localId = row['localId'] as int?;
       final syncId = row['syncId'] as String?;
@@ -1506,15 +1641,15 @@ class _RemoteSnapshotData {
       mappings.putIfAbsent(entity, () => {})[localId] = syncId;
     }
 
-    final notebooks = <_RemoteNotebook>[];
-    for (final row in remote.notebooks) {
+    final notebooks = <RemoteNotebook>[];
+    for (final row in notebooksRows) {
       final localId = row['id'] as int?;
       final syncId = localId == null ? null : mappings['notebook']?[localId];
       if (syncId == null) {
         continue;
       }
       notebooks.add(
-        _RemoteNotebook(
+        RemoteNotebook(
           syncId: syncId,
           name: row['name'] as String? ?? 'Caderno',
           color: row['color'] as String?,
@@ -1525,15 +1660,15 @@ class _RemoteSnapshotData {
       );
     }
 
-    final tags = <_RemoteTag>[];
-    for (final row in remote.tags) {
+    final tags = <RemoteTag>[];
+    for (final row in tagsRows) {
       final localId = row['id'] as int?;
       final syncId = localId == null ? null : mappings['tag']?[localId];
       if (syncId == null) {
         continue;
       }
       tags.add(
-        _RemoteTag(
+        RemoteTag(
           syncId: syncId,
           name: row['name'] as String? ?? 'tag',
           color: row['color'] as String?,
@@ -1545,12 +1680,12 @@ class _RemoteSnapshotData {
     }
 
     final tagSyncIdByLocalId = {
-      for (final row in remote.tags)
+      for (final row in tagsRows)
         if (row['id'] is int && mappings['tag']?[row['id'] as int] != null)
           row['id'] as int: mappings['tag']![row['id'] as int]!,
     };
     final noteTags = <int, List<String>>{};
-    for (final row in remote.noteTags) {
+    for (final row in noteTagsRows) {
       final noteId = row['noteId'] as int?;
       final tagId = row['tagId'] as int?;
       if (noteId == null || tagId == null) {
@@ -1564,7 +1699,7 @@ class _RemoteSnapshotData {
     }
 
     final attachments = <int, List<Map<String, dynamic>>>{};
-    for (final row in remote.attachments) {
+    for (final row in attachmentsRows) {
       final noteId = row['noteId'] as int?;
       if (noteId == null) {
         continue;
@@ -1572,8 +1707,8 @@ class _RemoteSnapshotData {
       attachments.putIfAbsent(noteId, () => []).add(row);
     }
 
-    final notes = <_RemoteNote>[];
-    for (final row in remote.notes) {
+    final notes = <RemoteNote>[];
+    for (final row in notesRows) {
       final localId = row['id'] as int?;
       final syncId = localId == null ? null : mappings['note']?[localId];
       if (syncId == null) {
@@ -1585,14 +1720,11 @@ class _RemoteSnapshotData {
         notebookSyncId = mappings['notebook']?[notebookLocalId];
       }
       notes.add(
-        _RemoteNote(
+        RemoteNote(
           syncId: syncId,
           title: row['title'] as String? ?? '',
           content: sanitizeDeltaLinks(
-            hydrateMediaReferences(
-              row['content'] as String? ?? emptyDeltaJson,
-              mediaUris,
-            ),
+            hydrate(row['content'] as String? ?? emptyDeltaJson),
           ),
           plainText: row['plainText'] as String? ?? '',
           isPinned: row['isPinned'] as bool? ?? false,
@@ -1607,8 +1739,8 @@ class _RemoteSnapshotData {
       );
     }
 
-    final reminders = <_RemoteReminder>[];
-    for (final row in remote.reminders) {
+    final reminders = <RemoteReminder>[];
+    for (final row in remindersRows) {
       final localId = row['id'] as int?;
       final syncId = localId == null ? null : mappings['reminder']?[localId];
       if (syncId == null) {
@@ -1619,32 +1751,32 @@ class _RemoteSnapshotData {
           ? null
           : mappings['note']?[noteLocalId];
       final remindAt = SnapshotMergeService._date(row['remindAt']);
-      final createdAt = SnapshotMergeService._date(row['createdAt']);
+      final createdAtValue = SnapshotMergeService._date(row['createdAt']);
       reminders.add(
-        _RemoteReminder(
+        RemoteReminder(
           syncId: syncId,
           noteSyncId: noteSyncId,
           remindAt: remindAt,
           message: row['message'] as String? ?? '',
           done: row['done'] as bool? ?? false,
           recurrence: row['recurrence'] as String? ?? 'none',
-          createdAt: createdAt,
+          createdAt: createdAtValue,
           updatedAt: row['updatedAt'] is String
               ? SnapshotMergeService._date(row['updatedAt'])
-              : createdAt,
+              : createdAtValue,
         ),
       );
     }
 
-    final tombstones = <_RemoteTombstone>[];
-    for (final row in remote.tombstones) {
+    final tombstones = <RemoteTombstone>[];
+    for (final row in tombstonesRows) {
       final entity = row['entity'] as String?;
       final syncId = row['syncId'] as String?;
       if (entity == null || syncId == null) {
         continue;
       }
       tombstones.add(
-        _RemoteTombstone(
+        RemoteTombstone(
           entity: entity,
           syncId: syncId,
           deletedAt: SnapshotMergeService._date(row['deletedAt']),
@@ -1652,18 +1784,141 @@ class _RemoteSnapshotData {
       );
     }
 
-    return _RemoteSnapshotData(
+    return ParsedSnapshotData(
       notebooks: notebooks,
       tags: tags,
       notes: notes,
       tombstones: tombstones,
       reminders: reminders,
+      templateRows: templatesRows,
+      mediaRows: mediaRows,
+      syncIdAliases: syncIdAliasesRows,
+      mediaBytesByHash: mediaBytesByHash,
+      mediaMimeByHash: mediaMimeByHash,
+      schemaVersion: schemaVersion,
+      deviceId: deviceId,
+      createdAt: createdAt,
+      coversDeltaIds: coversDeltaIds,
+      legacyDocumentKind: legacyDocumentKind,
+      documentKind: documentKind,
+      hasSyncIds: syncIdsRows.isNotEmpty,
+    );
+  }
+
+  /// Parses a snapshot/delta plaintext stream element by element into
+  /// merge-ready data, without materializing the decoded document tree.
+  /// Attachment/media blobs are decoded from Base64 as their rows arrive
+  /// so the encoded strings can be released immediately.
+  static Future<ParsedSnapshotData> fromPlaintextStream(
+    Stream<List<int>> plaintext,
+  ) async {
+    final notebooksRows = <Map<String, dynamic>>[];
+    final notesRows = <Map<String, dynamic>>[];
+    final tagsRows = <Map<String, dynamic>>[];
+    final noteTagsRows = <Map<String, dynamic>>[];
+    final attachmentsRows = <Map<String, dynamic>>[];
+    final syncIdsRows = <Map<String, dynamic>>[];
+    final tombstonesRows = <Map<String, dynamic>>[];
+    final templatesRows = <Map<String, dynamic>>[];
+    final remindersRows = <Map<String, dynamic>>[];
+    final mediaRows = <Map<String, dynamic>>[];
+    final syncIdAliasesRows = <Map<String, dynamic>>[];
+    final unknownRows = <Map<String, dynamic>>[];
+
+    List<Map<String, dynamic>> bufferFor(String key) => switch (key) {
+      'notebooks' => notebooksRows,
+      'notes' => notesRows,
+      'tags' => tagsRows,
+      'noteTags' => noteTagsRows,
+      'attachments' => attachmentsRows,
+      'syncIds' => syncIdsRows,
+      'tombstones' => tombstonesRows,
+      'templates' => templatesRows,
+      'reminders' => remindersRows,
+      'media' => mediaRows,
+      'syncIdAliases' => syncIdAliasesRows,
+      _ => unknownRows,
+    };
+
+    var schemaVersion = 1;
+    DateTime? createdAt;
+    var deviceId = '';
+    var documentKind = SnapshotDocumentKind.snapshot;
+    var legacyDocumentKind = true;
+    final covers = <String>[];
+
+    await for (final event in parseSnapshotJsonStream(plaintext)) {
+      switch (event) {
+        case SnapshotJsonScalar(:final key, :final value):
+          switch (key) {
+            case 'schemaVersion':
+              if (value is int) {
+                schemaVersion = value;
+              }
+            case 'documentKind':
+              legacyDocumentKind = false;
+              documentKind = switch (value) {
+                'delta' => SnapshotDocumentKind.delta,
+                'snapshot' => SnapshotDocumentKind.snapshot,
+                _ => throw FormatException(AppStrings.tr('Backup inválido.')),
+              };
+            case 'createdAt':
+              if (value is String) {
+                createdAt = DateTime.tryParse(value);
+              }
+            case 'deviceId':
+              if (value is String) {
+                deviceId = value;
+              }
+          }
+        case SnapshotJsonElement(:final key, :final value):
+          if (key == 'coversDeltaIds') {
+            if (value is String) {
+              covers.add(value);
+            }
+            continue;
+          }
+          if (value is! Map) {
+            continue;
+          }
+          final row = value.cast<String, dynamic>();
+          if (key == 'attachments' || key == 'media') {
+            final decoded = snapshotBlobBytes(row['bytes']);
+            if (decoded != null) {
+              row['bytes'] = decoded;
+            }
+          }
+          bufferFor(key).add(row);
+        case SnapshotJsonArrayStart():
+        case SnapshotJsonArrayEnd():
+          break;
+      }
+    }
+
+    return resolve(
+      notebooksRows: notebooksRows,
+      notesRows: notesRows,
+      tagsRows: tagsRows,
+      noteTagsRows: noteTagsRows,
+      attachmentsRows: attachmentsRows,
+      syncIdsRows: syncIdsRows,
+      tombstonesRows: tombstonesRows,
+      templatesRows: templatesRows,
+      remindersRows: remindersRows,
+      mediaRows: mediaRows,
+      syncIdAliasesRows: syncIdAliasesRows,
+      schemaVersion: schemaVersion,
+      deviceId: deviceId,
+      createdAt: createdAt ?? DateTime.now(),
+      coversDeltaIds: covers,
+      legacyDocumentKind: legacyDocumentKind,
+      documentKind: documentKind,
     );
   }
 }
 
-class _RemoteNotebook {
-  const _RemoteNotebook({
+class RemoteNotebook {
+  const RemoteNotebook({
     required this.syncId,
     required this.name,
     required this.color,
@@ -1680,8 +1935,8 @@ class _RemoteNotebook {
   final DateTime updatedAt;
 }
 
-class _RemoteTag {
-  const _RemoteTag({
+class RemoteTag {
+  const RemoteTag({
     required this.syncId,
     required this.name,
     required this.color,
@@ -1694,8 +1949,8 @@ class _RemoteTag {
   final DateTime updatedAt;
 }
 
-class _RemoteNote {
-  const _RemoteNote({
+class RemoteNote {
+  const RemoteNote({
     required this.syncId,
     required this.title,
     required this.content,
@@ -1724,8 +1979,8 @@ class _RemoteNote {
   final List<Map<String, dynamic>> attachments;
 }
 
-class _RemoteTombstone {
-  const _RemoteTombstone({
+class RemoteTombstone {
+  const RemoteTombstone({
     required this.entity,
     required this.syncId,
     required this.deletedAt,
@@ -1736,8 +1991,8 @@ class _RemoteTombstone {
   final DateTime deletedAt;
 }
 
-class _RemoteReminder {
-  const _RemoteReminder({
+class RemoteReminder {
+  const RemoteReminder({
     required this.syncId,
     required this.noteSyncId,
     required this.remindAt,
