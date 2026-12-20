@@ -278,7 +278,10 @@ void main() {
         END;
       ''');
 
-        await expectLater(db.deleteNotePermanently(noteId), throwsA(anything));
+        await expectLater(
+          db.deleteNotePermanently(noteId),
+          throwsA(isA<Exception>()),
+        );
 
         expect(await db.getNote(noteId), isNotNull);
         expect(
@@ -318,7 +321,7 @@ void main() {
         END;
       ''');
 
-        await expectLater(db.emptyTrash(), throwsA(anything));
+        await expectLater(db.emptyTrash(), throwsA(isA<Exception>()));
 
         expect((await db.getNote(noteId))?.isTrashed, isTrue);
         expect(

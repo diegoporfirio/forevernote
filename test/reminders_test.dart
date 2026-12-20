@@ -2,6 +2,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
+import 'package:forevernote/l10n/app_strings.dart';
+import 'package:forevernote/services/reminders/local_notification_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
 
@@ -339,5 +341,32 @@ void main() {
     expect(pending.single.recurrence, 'weekly');
     expect(pending.single.message, 'Revisar depois');
     expect(pending.single.remindAt, fixedNow.add(const Duration(days: 1)));
+  });
+
+  test('notification body hides content unless explicitly shown', () {
+    expect(
+      reminderNotificationBody(
+        message: 'Detalhe privado',
+        noteTitle: 'Segredo',
+        showContent: false,
+      ),
+      AppStrings.tr('Você tem um lembrete no ForeverNote.'),
+    );
+    expect(
+      reminderNotificationBody(
+        message: 'Detalhe privado',
+        noteTitle: 'Segredo',
+        showContent: true,
+      ),
+      'Detalhe privado',
+    );
+    expect(
+      reminderNotificationBody(
+        message: '  ',
+        noteTitle: 'Segredo',
+        showContent: true,
+      ),
+      'Segredo',
+    );
   });
 }

@@ -9,6 +9,20 @@ import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import 'reminder_scheduler.dart';
 
+/// Notification body for a reminder. Unless [showContent] was explicitly
+/// enabled by the user, note content never reaches the lock screen.
+String reminderNotificationBody({
+  required String message,
+  required String noteTitle,
+  required bool showContent,
+}) {
+  if (!showContent) {
+    return AppStrings.tr('Você tem um lembrete no ForeverNote.');
+  }
+  final trimmed = message.trim();
+  return trimmed.isEmpty ? noteTitle : trimmed;
+}
+
 /// Schedules reminders with the native notification system.
 class LocalNotificationReminderScheduler implements ReminderScheduler {
   LocalNotificationReminderScheduler({FlutterLocalNotificationsPlugin? plugin})
@@ -129,14 +143,11 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
       return;
     }
     await initialize();
-    final originalBody = reminder.message.trim().isEmpty
-        ? noteTitle
-        : reminder.message.trim();
-    // Default: never put note content on the lock screen. The user can
-    // opt in from Privacy settings.
-    final body = showContent
-        ? originalBody
-        : AppStrings.tr('Você tem um lembrete no ForeverNote.');
+    final body = reminderNotificationBody(
+      message: reminder.message,
+      noteTitle: noteTitle,
+      showContent: showContent,
+    );
     final when = reminder.remindAt.isAfter(DateTime.now())
         ? reminder.remindAt
         : DateTime.now().add(const Duration(seconds: 1));

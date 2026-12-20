@@ -100,7 +100,7 @@ void main() {
     );
     final point = await exact.capture('No limite');
     expect(await exact.decode(point), isNotNull);
-    await expectLater(tooSmall.decode(point), throwsA(anything));
+    await expectLater(tooSmall.decode(point), throwsA(isA<FormatException>()));
   });
 
   test('points survive a backup restore', () async {

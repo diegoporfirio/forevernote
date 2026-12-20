@@ -220,7 +220,7 @@ or replace the Windows OCR binding before publishing commercial builds.
 | sync_http | 0.3.2 | BSD (LICENSE) |
 | synchronized | 3.6.1+3 | MIT (LICENSE) |
 | term_glyph | 1.2.2 | BSD (LICENSE) |
-| tesseract_ocr | 0.6.0 | BSD (LICENSE) |
+| tesseract_ocr | 0.6.0 | BSD (LICENSE) — vendored in `third_party/` with local patches, see `third_party/tesseract_ocr/PATCHES.md` |
 | test_api | 0.7.12 | BSD (LICENSE) |
 | timezone | 0.11.2 | BSD (LICENSE) |
 | typed_data | 1.4.0 | BSD (LICENSE) |

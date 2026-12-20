@@ -27,8 +27,13 @@ Additional validation layers added for the audit backlog:
   `node tool/check_web_trusted_types.mjs build/web`. It loads the app in
   headless Chromium under CSP + Trusted Types and performs real self-hosted OCR
   of a canvas image.
-- **Native platform checks:** run integration tests on macOS, Android emulator,
-  Windows CI and iOS simulator jobs as configured in `.github/workflows/ci.yml`.
+- **Native platform checks:** run integration tests on macOS, Android emulator
+  and Windows CI jobs as configured in `.github/workflows/ci.yml`; the iOS job
+  is a simulator *build* smoke check (no integration run).
+- **Nightly checks** (`.github/workflows/nightly.yml`, Mondays + manual
+  dispatch): the scale benchmark, the Chrome web-gzip test, the OSV
+  dependency audit (`tool/osv_audit.py`) and the browser-extension Node tests
+  (`node --test browser_extension/popup.test.mjs`).
 
 - **Streaming backup encryption:** `test/chunked_aead_test.dart` covers
   multi-chunk AES-256-GCM framing, tamper/truncation/reordering rejection, and

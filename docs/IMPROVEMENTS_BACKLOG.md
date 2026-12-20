@@ -1,5 +1,11 @@
 # ForeverNote 0.22.5+31 — Audit improvement backlog
 
+> **Historical snapshot (superseded).** Written against 0.22.5+31; several
+> referenced paths (`lib/services/attachments/…`, `lib/features/sync/…`) no
+> longer exist after refactors, and most items have since been implemented.
+> Kept for provenance only — see `docs/SECURITY_AUDIT.md` and the changelog
+> for the current state.
+
 Tracking document for the read-only audit of ForeverNote **0.22.5+31**.
 Every item is initially **unchecked / pending**; mark the checkbox and the
 progress log as work lands. Line references come from the audited revision and

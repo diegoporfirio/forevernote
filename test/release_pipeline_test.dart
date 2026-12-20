@@ -48,6 +48,7 @@ void main() {
       '.github/workflows/ci.yml',
       '.github/workflows/release.yml',
       '.github/workflows/windows-artifact.yml',
+      '.github/workflows/nightly.yml',
     ]) {
       final content = File(path).readAsStringSync();
       for (final match in RegExp(r'uses:\s+([^\s]+)').allMatches(content)) {
@@ -89,6 +90,43 @@ void main() {
       contains('TargetPlatform.windows => const WindowsOcrService()'),
     );
     expect(nativeTest, isNot(contains('NoopOcrService')));
+  });
+
+  test('release signing is gated on analyze/format/test', () {
+    final release = File('.github/workflows/release.yml').readAsStringSync();
+    expect(release, contains('Analyze, format & test gate'));
+    expect(release, contains('flutter test --no-pub'));
+    expect(release, contains('needs: gate'));
+    // Every release job must depend on the gate (count the job headers).
+    for (final job in const [
+      'android-release:',
+      'macos-release:',
+      'windows-release:',
+      'ios-release:',
+    ]) {
+      final at = release.indexOf('\n  $job');
+      expect(at, isNonNegative, reason: 'missing job $job');
+      // The needs: line sits within the first lines of the job header.
+      final header = release.substring(at, at + 300);
+      expect(header, contains('needs: gate'), reason: '$job not gated');
+    }
+  });
+
+  test('CI collects coverage, enforces the lockfile, nightly audits run', () {
+    final ci = File('.github/workflows/ci.yml').readAsStringSync();
+    expect(ci, contains('flutter test --no-pub --coverage'));
+    expect(ci, contains('coverage/lcov.info'));
+    expect(ci, contains('--enforce-lockfile'));
+    expect(ci, isNot(contains('runs-on: macos-latest')));
+    expect(ci, isNot(contains('runs-on: ubuntu-latest')));
+    expect(ci, isNot(contains('runs-on: windows-latest')));
+
+    final nightly = File('.github/workflows/nightly.yml').readAsStringSync();
+    expect(nightly, contains('benchmark/scale_benchmark_test.dart'));
+    expect(nightly, contains('test/gzip_stream_web_test.dart'));
+    expect(nightly, contains('tool/osv_audit.py'));
+    expect(nightly, contains('node --test browser_extension/popup.test.mjs'));
+    expect(nightly, contains('schedule:'));
   });
 
   test('official release workflow signs and checks an iOS IPA', () {

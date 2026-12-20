@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/security/vault_crypto.dart';
+import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/services/backup/recovery_point_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_encoding.dart';
@@ -206,7 +207,7 @@ void main() {
       Future<void> expectRejected(Uint8List candidate) async {
         await expectLater(
           SnapshotFile.parse(candidate).decrypt(creation.masterKey),
-          throwsA(anything),
+          throwsA(anyOf(isA<VaultUnlockException>(), isA<FormatException>())),
         );
       }
 
@@ -329,7 +330,7 @@ void main() {
           creation.masterKey,
           expectedKind: SnapshotDocumentKind.snapshot,
         ),
-        throwsA(anything),
+        throwsA(anyOf(isA<VaultUnlockException>(), isA<FormatException>())),
       );
     },
   );

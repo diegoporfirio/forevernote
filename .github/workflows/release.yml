@@ -19,9 +19,29 @@ env:
   GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
 
 jobs:
+  gate:
+    name: Analyze, format & test gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Check formatting
+        run: dart format --set-exit-if-changed lib test integration_test
+      - name: Analyze
+        run: flutter analyze --no-pub
+      - name: Test
+        run: flutter test --no-pub
+
   android-release:
     name: Android release (signed)
-    runs-on: ubuntu-latest
+    needs: gate
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -70,7 +90,7 @@ jobs:
           with open('dart_defines.json', 'w', encoding='utf-8') as handle:
               json.dump({key: os.environ[key] for key in keys}, handle)
           PY
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: Build signed release APK
         run: flutter build apk --release --dart-define-from-file=dart_defines.json
       - name: Verify APK signature
@@ -87,13 +107,15 @@ jobs:
           name: forevernote-android-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 30
       - name: Remove signing material
         if: always()
         run: rm -f android/key.properties android/app/release.jks dart_defines.json
 
   macos-release:
     name: macOS release (Developer ID + notarized)
-    runs-on: macos-latest
+    needs: gate
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -144,7 +166,7 @@ jobs:
           with open('dart_defines.json', 'w', encoding='utf-8') as handle:
               json.dump({key: os.environ[key] for key in keys}, handle)
           PY
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: Build release app
         run: flutter build macos --release --dart-define-from-file=dart_defines.json
       - name: Verify code signature and hardened runtime
@@ -176,6 +198,7 @@ jobs:
           name: forevernote-macos-release
           path: build/macos/Build/Products/Release/ForeverNote.app
           if-no-files-found: error
+          retention-days: 30
       - name: Remove signing material
         if: always()
         run: |
@@ -184,7 +207,8 @@ jobs:
 
   windows-release:
     name: Windows release (Authenticode signed)
-    runs-on: windows-latest
+    needs: gate
+    runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -220,7 +244,7 @@ jobs:
           New-Item -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Force | Out-Null
           Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Name AllowDevelopmentWithoutDevLicense -Value 1 -Type DWord
           flutter config --enable-windows-desktop
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: Build Windows release
         run: flutter build windows --release --dart-define-from-file=dart_defines.json
       - name: Sign and verify Authenticode
@@ -242,14 +266,16 @@ jobs:
               /f "$env:RUNNER_TEMP\release.pfx" /p $env:WINDOWS_CERTIFICATE_PASSWORD $file.FullName
             if ($LASTEXITCODE -ne 0) { throw "Signing failed: $($file.FullName)" }
           }
-          $exe = Get-ChildItem $root -Filter *.exe | Select-Object -First 1
-          & $tool verify /pa /v $exe.FullName
-          if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed" }
+          foreach ($file in $files) {
+            & $tool verify /pa /v $file.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed: $($file.FullName)" }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: forevernote-windows-release
           path: build/windows/x64/runner/Release
           if-no-files-found: error
+          retention-days: 30
       - name: Remove signing material
         if: always()
         shell: pwsh
@@ -259,7 +285,8 @@ jobs:
 
   ios-release:
     name: iOS release (signed IPA)
-    runs-on: macos-latest
+    needs: gate
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -331,7 +358,7 @@ jobs:
           </dict>
           </plist>
           EOF
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: Build signed release IPA
         run: flutter build ipa --release --dart-define-from-file=dart_defines.json --export-options-plist=ios/ExportOptions.plist
       - name: Verify IPA code signature
@@ -353,6 +380,7 @@ jobs:
           name: forevernote-ios-release
           path: build/ios/ipa/*.ipa
           if-no-files-found: error
+          retention-days: 30
       - name: Remove signing material
         if: always()
         run: |

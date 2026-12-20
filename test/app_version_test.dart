@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -19,5 +20,10 @@ void main() {
 
     final readme = File('README.md').readAsStringSync();
     expect(readme, contains('MVP `${AppConfig.appVersion}`'));
+
+    final extensionManifest = jsonDecode(
+      File('browser_extension/manifest.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(extensionManifest['version'], AppConfig.appVersion);
   });
 }

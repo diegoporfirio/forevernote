@@ -62,7 +62,10 @@ void main() {
       );
       await reopened.close();
 
-      await expectLater(openDatabaseAt(file, _wrongKey), throwsA(anything));
+      await expectLater(
+        openDatabaseAt(file, _wrongKey),
+        throwsA(isA<Exception>()),
+      );
     },
   );
 

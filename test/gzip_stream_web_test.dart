@@ -57,7 +57,7 @@ void main() {
         Stream<List<int>>.value(Uint8List.fromList([1, 2, 3])),
         maxOutputSize: data.length,
       ),
-      throwsA(anything),
+      throwsA(isA<FormatException>()),
     );
   });
 }

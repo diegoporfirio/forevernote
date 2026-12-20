@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/security/vault_crypto.dart';
+import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
 
@@ -63,7 +64,7 @@ void main() {
     tampered[tampered.length - 5] ^= 0x01;
     expect(
       () => SnapshotFile.parse(tampered).decrypt(creation.masterKey),
-      throwsA(anything),
+      throwsA(isA<VaultUnlockException>()),
     );
   });
 
@@ -193,7 +194,7 @@ void main() {
           atLimit,
           maxDecodedBytes: encodedLength - 1,
         ).decrypt(creation.masterKey),
-        throwsA(anything),
+        throwsA(isA<FormatException>()),
       );
     },
   );

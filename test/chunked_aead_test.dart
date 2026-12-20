@@ -162,7 +162,7 @@ void main() {
       Future<void> expectFailure(List<int> bytes) async {
         await expectLater(
           _decrypt(bytes, key: key, aad: aad, chunkSize: 8),
-          throwsA(anything),
+          throwsA(anyOf(isA<VaultUnlockException>(), isA<FormatException>())),
         );
       }
 

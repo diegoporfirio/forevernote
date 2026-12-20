@@ -936,7 +936,13 @@ void main() {
         container
             .read(backupControllerProvider.notifier)
             .restoreBytes(bytes: bytes, password: 'senha-cofre-b'),
-        throwsA(anything),
+        throwsA(
+          anyOf(
+            isA<VaultUnlockException>(),
+            isA<StateError>(),
+            isA<Exception>(),
+          ),
+        ),
       );
 
       final titles = (await database.allNotes()).map((note) => note.title);
@@ -1064,7 +1070,13 @@ void main() {
         container
             .read(backupControllerProvider.notifier)
             .restoreBytes(bytes: bytes, password: 'senha-cofre-b'),
-        throwsA(anything),
+        throwsA(
+          anyOf(
+            isA<VaultUnlockException>(),
+            isA<StateError>(),
+            isA<Exception>(),
+          ),
+        ),
       );
 
       final titles = (await database.allNotes()).map((note) => note.title);
@@ -2068,7 +2080,13 @@ void main() {
         container
             .read(backupControllerProvider.notifier)
             .restoreBytes(bytes: bytes, password: 'senha-cofre-b'),
-        throwsA(anything),
+        throwsA(
+          anyOf(
+            isA<VaultUnlockException>(),
+            isA<StateError>(),
+            isA<Exception>(),
+          ),
+        ),
       );
 
       final titles = (await database.allNotes()).map((note) => note.title);

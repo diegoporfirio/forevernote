@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/services/sync/sync_integrity_policy.dart';
 import 'package:forevernote/services/sync/sync_manifest.dart';
 
@@ -42,13 +43,13 @@ void main() {
 
     expect(
       () => SyncManifestFile.parse(tampered).open(masterKey),
-      throwsA(anything),
+      throwsA(isA<VaultUnlockException>()),
     );
     expect(
       () =>
           SyncManifestFile.parse(bytes)
               .open(Uint8List.fromList(List<int>.filled(32, 7))),
-      throwsA(anything),
+      throwsA(isA<VaultUnlockException>()),
     );
   });
 
