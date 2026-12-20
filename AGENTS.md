@@ -49,6 +49,13 @@ fvm flutter test integration_test/app_test.dart -d macos   # UI/flow changes
   merge commit. Do not work directly on `main`.
 - Use Conventional Commits, for example `feat(sync): ...`, `fix(vault): ...`.
 
+## Release artifacts
+
+- Whenever final release builds are generated, copy the versioned artifacts to
+  the user's Desktop (`~/Desktop`) in addition to keeping them in `build/dist/`.
+  For example:
+  `cp build/dist/ForeverNote-<version>.apk build/dist/ForeverNote-<version>-macos.zip ~/Desktop/`.
+
 ## Useful commands
 
 ```bash
