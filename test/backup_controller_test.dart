@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -109,6 +110,9 @@ class _FakeDrive extends GoogleDriveService {
   bool hasSavedSessionResult = true;
   int listSnapshotsCalls = 0;
   Object? listSnapshotsError;
+  Object? uploadSyncManifestError;
+  Future<void> Function()? beforeUploadVaultMetadata;
+  Future<void> Function(Uint8List bytes)? afterUploadSyncManifest;
 
   @override
   bool get isConfigured => true;
@@ -134,6 +138,11 @@ class _FakeDrive extends GoogleDriveService {
   @override
   Future<void> uploadVaultMetadata(VaultMetadata metadata) async {
     uploadedMetadata = metadata;
+    final callback = beforeUploadVaultMetadata;
+    if (callback != null) {
+      beforeUploadVaultMetadata = null;
+      await callback();
+    }
   }
 
   @override
@@ -275,7 +284,17 @@ class _FakeDrive extends GoogleDriveService {
 
   @override
   Future<void> uploadSyncManifest(Uint8List bytes) async {
+    final error = uploadSyncManifestError;
+    if (error != null) {
+      uploadSyncManifestError = null;
+      throw error;
+    }
     manifestBytes = bytes;
+    final callback = afterUploadSyncManifest;
+    if (callback != null) {
+      afterUploadSyncManifest = null;
+      await callback(bytes);
+    }
   }
 
   @override
@@ -2222,6 +2241,440 @@ void main() {
           .toList();
       expect(after, before);
       expect(drive.snapshots.keys, ['backup.fnec']);
+    },
+  );
+
+  test(
+    'ignores unlisted remote artifacts without applying or failing sync',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-ignora');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await database.createNote(title: 'Nota local', content: _delta('local'));
+      await remote.createNote(title: 'Nota remota', content: _delta('remota'));
+      final remoteDelta = await SnapshotDocument.captureDelta(
+        remote,
+        since: null,
+      );
+      final deltaBytes = await SnapshotFile.seal(
+        document: remoteDelta!,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.deltas['outro_delta.fnec'] = deltaBytes;
+      drive.deltaDates['outro_delta.fnec'] = DateTime.now();
+      final snapshotBytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.snapshots['outro_snap.fnec'] = snapshotBytes;
+      drive.snapshotDates['outro_snap.fnec'] = DateTime.now();
+      drive.manifestBytes = await SyncManifestFile.seal(
+        manifest: SyncManifest(
+          vaultId: creation.metadata.vaultId,
+          sequence: 50,
+          updatedAt: DateTime.now(),
+          deviceId: 'outro',
+          snapshotCount: 1,
+          deltaCount: 1,
+          artifacts: const [],
+        ),
+        masterKey: creation.masterKey,
+      );
+      await database.setSetting(
+        'lastCloudSnapshotAt',
+        DateTime.now().toUtc().toIso8601String(),
+      );
+
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+      expect(await controller.syncNow(session), isTrue);
+      expect(container.read(backupControllerProvider).error, isNull);
+
+      final titles = (await database.allNotes()).map((note) => note.title);
+      expect(titles, contains('Nota local'));
+      expect(titles, isNot(contains('Nota remota')));
+
+      final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+          .open(creation.masterKey);
+      final ids = manifest.artifacts.map((artifact) => artifact.id).toSet();
+      expect(ids, isNot(contains('outro_delta.fnec')));
+      expect(ids, isNot(contains('outro_snap.fnec')));
+      final localDelta = drive.deltas.keys.firstWhere(
+        (name) => name != 'outro_delta.fnec',
+      );
+      expect(ids, contains(localDelta));
+    },
+  );
+
+  test('publishes pending artifacts after a failed manifest write', () async {
+    final dbA = AppDatabase(NativeDatabase.memory());
+    final dbB = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(dbA.close);
+    addTearDown(dbB.close);
+    final containerA = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(dbA),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    final containerB = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(dbB),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(containerA.dispose);
+    addTearDown(containerB.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-pendente');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await dbA.createNote(title: 'Inicial', content: _delta('inicial'));
+    await _waitUntilReady(containerA);
+    final controllerA = containerA.read(backupControllerProvider.notifier);
+    expect(await controllerA.syncNow(session), isTrue);
+    await _waitUntilReady(containerB);
+    final controllerB = containerB.read(backupControllerProvider.notifier);
+    expect(await controllerB.syncNow(session), isTrue);
+    // Snapshot filenames have one-second resolution; let it change so the
+    // fake Drive does not overwrite the previous snapshot entry.
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+
+    await dbA.setSetting(
+      'lastCloudSnapshotAt',
+      DateTime.now()
+          .subtract(const Duration(hours: 30))
+          .toUtc()
+          .toIso8601String(),
+    );
+    await dbA.createNote(title: 'Pendente', content: _delta('pendente'));
+    final oldManifest = drive.manifestBytes!;
+    final deltaCountBefore = drive.deltas.length;
+    final snapshotCountBefore = drive.snapshots.length;
+    drive.uploadSyncManifestError = const DriveException(
+      'falha simulada ao gravar o manifesto',
+    );
+
+    expect(await controllerA.syncNow(session), isFalse);
+    expect(drive.manifestBytes, same(oldManifest));
+    expect(containerA.read(backupControllerProvider).error, isNotNull);
+    expect(drive.deltas.length, greaterThan(deltaCountBefore));
+    expect(drive.snapshots.length, greaterThan(snapshotCountBefore));
+    final pendingRaw = await dbA.getSetting('pendingManifestArtifacts');
+    expect(pendingRaw, isNotNull);
+    expect(pendingRaw, isNot('[]'));
+
+    expect(await controllerA.syncNow(session), isTrue);
+    expect(containerA.read(backupControllerProvider).error, isNull);
+    final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+        .open(creation.masterKey);
+    final ids = manifest.artifacts.map((artifact) => artifact.id).toSet();
+    expect(ids, containsAll(drive.deltas.keys));
+    expect(ids, containsAll(drive.snapshots.keys));
+    expect(await dbA.getSetting('pendingManifestArtifacts'), '[]');
+
+    expect(await controllerB.syncNow(session), isTrue);
+    final titles = (await dbB.allNotes()).map((note) => note.title);
+    expect(titles, contains('Pendente'));
+  });
+
+  test('concurrent sync keeps artifacts committed by another device', () async {
+    final dbA = AppDatabase(NativeDatabase.memory());
+    final dbB = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(dbA.close);
+    addTearDown(dbB.close);
+    final containerA = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(dbA),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    final containerB = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(dbB),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(containerA.dispose);
+    addTearDown(containerB.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-corrida');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await dbA.createNote(title: 'Base', content: _delta('base'));
+    await _waitUntilReady(containerA);
+    final controllerA = containerA.read(backupControllerProvider.notifier);
+    expect(await controllerA.syncNow(session), isTrue);
+    await _waitUntilReady(containerB);
+    final controllerB = containerB.read(backupControllerProvider.notifier);
+    expect(await controllerB.syncNow(session), isTrue);
+
+    await dbA.createNote(title: 'Nota A concorrente', content: _delta('a'));
+    await dbB.createNote(title: 'Nota B concorrente', content: _delta('b'));
+    final reached = Completer<void>();
+    final release = Completer<void>();
+    drive.beforeUploadVaultMetadata = () async {
+      if (!reached.isCompleted) {
+        reached.complete();
+      }
+      await release.future;
+    };
+
+    final syncA = controllerA.syncNow(session);
+    await reached.future;
+    expect(await controllerB.syncNow(session), isTrue);
+    release.complete();
+    expect(await syncA, isTrue);
+
+    final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+        .open(creation.masterKey);
+    final ids = manifest.artifacts.map((artifact) => artifact.id).toSet();
+    expect(ids, containsAll(drive.deltas.keys));
+    expect(ids, containsAll(drive.snapshots.keys));
+
+    expect(await controllerA.syncNow(session), isTrue);
+    expect(await controllerB.syncNow(session), isTrue);
+    expect(
+      (await dbA.allNotes()).map((note) => note.title),
+      contains('Nota B concorrente'),
+    );
+    expect(
+      (await dbB.allNotes()).map((note) => note.title),
+      contains('Nota A concorrente'),
+    );
+  });
+
+  test(
+    'retries the manifest write when another device replaces it during upload',
+    () async {
+      final dbA = AppDatabase(NativeDatabase.memory());
+      final dbB = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(dbA.close);
+      addTearDown(dbB.close);
+      final containerA = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(dbA),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      final containerB = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(dbB),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(containerA.dispose);
+      addTearDown(containerB.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-retry');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await dbA.createNote(title: 'Base', content: _delta('base'));
+      await _waitUntilReady(containerA);
+      final controllerA = containerA.read(backupControllerProvider.notifier);
+      expect(await controllerA.syncNow(session), isTrue);
+      await _waitUntilReady(containerB);
+      final controllerB = containerB.read(backupControllerProvider.notifier);
+      expect(await controllerB.syncNow(session), isTrue);
+
+      await dbA.createNote(title: 'Nota A retry', content: _delta('a'));
+      await dbB.createNote(title: 'Nota B retry', content: _delta('b'));
+      var replaced = false;
+      drive.afterUploadSyncManifest = (bytes) async {
+        if (replaced) {
+          return;
+        }
+        replaced = true;
+        expect(await controllerB.syncNow(session), isTrue);
+      };
+
+      expect(await controllerA.syncNow(session), isTrue);
+      expect(replaced, isTrue);
+      final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+          .open(creation.masterKey);
+      final ids = manifest.artifacts.map((artifact) => artifact.id).toSet();
+      expect(ids, containsAll(drive.deltas.keys));
+      expect(ids, containsAll(drive.snapshots.keys));
+
+      expect(await controllerA.syncNow(session), isTrue);
+      expect(await controllerB.syncNow(session), isTrue);
+      expect(
+        (await dbA.allNotes()).map((note) => note.title),
+        contains('Nota B retry'),
+      );
+      expect(
+        (await dbB.allNotes()).map((note) => note.title),
+        contains('Nota A retry'),
+      );
+    },
+  );
+
+  test(
+    'republishes its own unlisted applied delta from before the manifest fix',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-orfa');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await database.createNote(title: 'Base', content: _delta('base'));
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+      expect(await controller.syncNow(session), isTrue);
+
+      await database.createNote(title: 'Órfã', content: _delta('orfa'));
+      final delta = await SnapshotDocument.captureDelta(database, since: null);
+      final deviceId = await database.getOrCreateDeviceId();
+      final fileName =
+          '${deviceId}_${DateTime.now().millisecondsSinceEpoch}.fnec';
+      final bytes = await SnapshotFile.seal(
+        document: delta!,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.deltas[fileName] = bytes;
+      drive.deltaDates[fileName] = DateTime.now();
+      final appliedRaw = await database.getSetting('appliedDeltaFiles') ?? '[]';
+      final applied = (jsonDecode(appliedRaw) as List).cast<String>()
+        ..add(fileName);
+      await database.setSetting('appliedDeltaFiles', jsonEncode(applied));
+      await database.setSetting(
+        'lastSyncAt',
+        DateTime.now()
+            .add(const Duration(minutes: 1))
+            .toUtc()
+            .toIso8601String(),
+      );
+
+      final before = await SyncManifestFile.parse(drive.manifestBytes!)
+          .open(creation.masterKey);
+      expect(
+        before.artifacts.any((artifact) => artifact.id == fileName),
+        isFalse,
+      );
+
+      expect(await controller.syncNow(session), isTrue);
+      final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+          .open(creation.masterKey);
+      final entry = manifest.artifacts.firstWhere(
+        (artifact) => artifact.id == fileName,
+      );
+      expect(entry.sha256, sha256.convert(bytes).toString());
+    },
+  );
+
+  test(
+    'republishes its own unlisted snapshot when it matches the last upload',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-snap-orfa');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await database.createNote(title: 'Base', content: _delta('base'));
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+      expect(await controller.syncNow(session), isTrue);
+
+      await database.createNote(title: 'Nova', content: _delta('nova'));
+      final uploadTime = DateTime.now();
+      final bytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(database),
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.snapshots['own_snap.fnec'] = bytes;
+      drive.snapshotDates['own_snap.fnec'] = uploadTime;
+      await database.setSetting('lastOwnSnapshotId', 'own_snap.fnec');
+      await database.setSetting(
+        'lastCloudSnapshotAt',
+        uploadTime.toUtc().toIso8601String(),
+      );
+      await database.setSetting(
+        'lastSyncAt',
+        DateTime.now()
+            .add(const Duration(minutes: 1))
+            .toUtc()
+            .toIso8601String(),
+      );
+
+      expect(await controller.syncNow(session), isTrue);
+      final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+          .open(creation.masterKey);
+      final entry = manifest.artifacts.firstWhere(
+        (artifact) => artifact.id == 'own_snap.fnec',
+      );
+      expect(entry.sha256, sha256.convert(bytes).toString());
     },
   );
 }

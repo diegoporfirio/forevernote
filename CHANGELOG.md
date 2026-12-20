@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.9] - 2026-12-19
+
+### Fixed
+
+- Sync no longer gets stuck when a remote delta or snapshot is missing from the
+  authenticated sync manifest. The manifest is re-read before writing,
+  verified after upload with retries that merge concurrent updates from another
+  device, and local uploads stay recorded until the manifest commits so a
+  failed sync does not leave orphan artifacts.
+- Unlisted remote artifacts are never applied, but they no longer block the
+  sync with "remote file is not listed in the sync manifest": they are skipped
+  until the device that uploaded them republishes its own applied delta or
+  matching snapshot into a new manifest.
+
+### Changed
+
+- Version bumped to `0.22.9+35`.
+
 ## [0.22.8] - 2026-12-19
 
 ### Added

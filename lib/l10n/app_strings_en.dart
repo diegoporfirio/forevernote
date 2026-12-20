@@ -972,6 +972,7 @@ const Map<String, String> englishStrings = <String, String>{
       'The declared backup file type does not match.',
   'Um arquivo remoto não está listado no manifesto de sincronização. Nada foi aplicado.':
       'A remote file is not listed in the sync manifest. Nothing was applied.',
+  'Outro aparelho atualizou o manifesto de sincronização ao mesmo tempo. Tente sincronizar novamente.': 'Another device updated the sync manifest at the same time. Try syncing again.',
   'O conteúdo de um arquivo remoto não corresponde ao manifesto de sincronização. Nada foi aplicado.':
       'A remote file does not match the sync manifest. Nothing was applied.',
   'O vault.json remoto está corrompido.': 'The remote vault.json is corrupted.',
