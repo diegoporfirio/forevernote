@@ -17,6 +17,16 @@ class ReminderService {
   bool get supportsBackgroundScheduling =>
       scheduler.supportsBackgroundScheduling;
 
+  /// Privacy opt-in for showing note title/reminder text in notifications.
+  /// Defaults to false (generic notification body) and fails closed.
+  Future<bool> _showReminderContent() async {
+    try {
+      return await database.getSetting('reminderShowContent') == 'true';
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> initialize() async {
     await scheduler.initialize();
     await rescheduleAll();
@@ -24,6 +34,7 @@ class ReminderService {
 
   Future<void> rescheduleAll() async {
     await scheduler.cancelAll();
+    final showContent = await _showReminderContent();
     final pending = await database.pendingReminders();
     for (final reminder in pending) {
       final note = await database.getNote(reminder.noteId);
@@ -32,7 +43,11 @@ class ReminderService {
         continue;
       }
       try {
-        await scheduler.schedule(reminder, note.title);
+        await scheduler.schedule(
+          reminder,
+          note.title,
+          showContent: showContent,
+        );
       } on Object catch (error) {
         if (kDebugMode) {
           debugPrint('Reminder ${reminder.id} could not be scheduled: $error');
@@ -61,7 +76,11 @@ class ReminderService {
       recurrence: recurrence,
     );
     try {
-      await scheduler.schedule(reminder, noteTitle);
+      await scheduler.schedule(
+        reminder,
+        noteTitle,
+        showContent: await _showReminderContent(),
+      );
     } catch (_) {
       await database.deleteReminder(reminder.id);
       rethrow;
@@ -83,6 +102,7 @@ class ReminderService {
       message: message,
       recurrence: recurrence,
     );
+    final showContent = await _showReminderContent();
     try {
       await scheduler.schedule(
         Reminder(
@@ -96,9 +116,12 @@ class ReminderService {
           updatedAt: DateTime.now(),
         ),
         noteTitle,
+        showContent: showContent,
       );
     } catch (_) {
-      await scheduler.schedule(reminder, noteTitle).catchError((_) {});
+      await scheduler
+          .schedule(reminder, noteTitle, showContent: showContent)
+          .catchError((_) {});
       rethrow;
     }
   }

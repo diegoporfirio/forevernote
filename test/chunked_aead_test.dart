@@ -22,7 +22,6 @@ Future<Uint8List> _encrypt(
   required Uint8List key,
   required List<int> aad,
   int chunkSize = 8,
-  Uint8List? nonce,
 }) async {
   final sink = _CollectingSink();
   await ChunkedAead.encryptStream(
@@ -31,7 +30,6 @@ Future<Uint8List> _encrypt(
     baseAad: aad,
     output: sink,
     chunkSize: chunkSize,
-    nonce: nonce,
   );
   return sink.takeBytes();
 }
@@ -57,7 +55,6 @@ Future<Uint8List> _decrypt(
 void main() {
   final key = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
   final otherKey = Uint8List.fromList(List<int>.generate(32, (i) => 255 - i));
-  final nonce = Uint8List.fromList(List<int>.generate(12, (i) => i + 10));
   final aad = 'forevernote:test:v2'.codeUnits;
 
   test('streams multiple chunks with a derived nonce per frame', () async {
@@ -72,10 +69,16 @@ void main() {
       key: key,
       aad: aad,
       chunkSize: 8,
-      nonce: nonce,
     );
 
-    expect(sealed.sublist(0, 12), nonce);
+    // Base nonces are generated internally and differ per encryption.
+    final sealedAgain = await _encrypt(
+      Stream<List<int>>.value(clear),
+      key: key,
+      aad: aad,
+      chunkSize: 8,
+    );
+    expect(sealed.sublist(0, 12), isNot(sealedAgain.sublist(0, 12)));
     // nonce + 3 full non-final frames + 1 final frame.
     expect(sealed.length, 12 + 3 * (4 + 8 + 16) + (4 + 5 + 16));
     expect(await _decrypt(sealed, key: key, aad: aad, chunkSize: 8), clear);
@@ -87,7 +90,6 @@ void main() {
       key: key,
       aad: aad,
       chunkSize: 8,
-      nonce: nonce,
     );
     expect(emptySealed.length, 12 + 4 + 16);
     expect(

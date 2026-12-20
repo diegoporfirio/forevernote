@@ -22,6 +22,7 @@ class _FakeScheduler implements ReminderScheduler {
   bool permissionsRequested = false;
   final List<int> scheduled = [];
   final List<int> cancelled = [];
+  final List<bool> shownContent = [];
 
   @override
   Future<void> initialize() async {
@@ -34,11 +35,16 @@ class _FakeScheduler implements ReminderScheduler {
   }
 
   @override
-  Future<void> schedule(Reminder reminder, String noteTitle) async {
+  Future<void> schedule(
+    Reminder reminder,
+    String noteTitle, {
+    bool showContent = false,
+  }) async {
     if (failSchedule) {
       throw const ReminderSchedulingException('notificações negadas');
     }
     scheduled.add(reminder.id);
+    shownContent.add(showContent);
   }
 
   @override
@@ -53,6 +59,34 @@ class _FakeScheduler implements ReminderScheduler {
 }
 
 void main() {
+  test('reminder notifications hide content unless the user opts in', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeScheduler();
+    final service = ReminderService(database: database, scheduler: scheduler);
+    final noteId = await database.createNote(
+      title: 'Segredo',
+      content: '[{"insert":"texto\\n"}]',
+    );
+
+    await service.create(
+      noteId: noteId,
+      remindAt: DateTime.now().add(const Duration(hours: 1)),
+      noteTitle: 'Segredo',
+      message: 'Detalhe privado',
+    );
+    expect(scheduler.shownContent, [isFalse]);
+
+    await database.setSetting('reminderShowContent', 'true');
+    await service.create(
+      noteId: noteId,
+      remindAt: DateTime.now().add(const Duration(hours: 2)),
+      noteTitle: 'Segredo',
+      message: 'Detalhe privado',
+    );
+    expect(scheduler.shownContent, [isFalse, isTrue]);
+  });
+
   test('creates, completes, deletes, and cascades reminders', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

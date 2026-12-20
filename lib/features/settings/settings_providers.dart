@@ -73,7 +73,7 @@ final localeModeProvider =
 // -----------------------------------------------------------------------------
 
 class AutoLockSettings {
-  const AutoLockSettings({this.minutes = 10, this.lockOnBackground = false});
+  const AutoLockSettings({this.minutes = 10, this.lockOnBackground = true});
 
   final int minutes;
   final bool lockOnBackground;
@@ -96,8 +96,7 @@ class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
         int.tryParse(await database.getSetting('autoLockMinutes') ?? '') ??
         defaultMinutes;
     final lockOnBackground =
-        (await database.getSetting('autoLockOnBackground') ?? 'false') ==
-        'true';
+        (await database.getSetting('autoLockOnBackground') ?? 'true') == 'true';
     return AutoLockSettings(
       minutes: minutes.clamp(0, 240).toInt(),
       lockOnBackground: lockOnBackground,
@@ -132,25 +131,43 @@ final autoLockSettingsProvider =
 // -----------------------------------------------------------------------------
 
 class PrivacySettings {
-  const PrivacySettings({this.blockScreenshots = true});
+  const PrivacySettings({
+    this.blockScreenshots = true,
+    this.showReminderContent = false,
+  });
 
   final bool blockScreenshots;
 
-  PrivacySettings copyWith({bool? blockScreenshots}) {
+  /// Whether reminder notifications may show the note title/reminder text.
+  /// Defaults to false: notifications show a generic body so content does
+  /// not leak to the lock screen.
+  final bool showReminderContent;
+
+  PrivacySettings copyWith({
+    bool? blockScreenshots,
+    bool? showReminderContent,
+  }) {
     return PrivacySettings(
       blockScreenshots: blockScreenshots ?? this.blockScreenshots,
+      showReminderContent: showReminderContent ?? this.showReminderContent,
     );
   }
 }
 
 class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
   static const String blockScreenshotsKey = 'privacyBlockScreenshots';
+  static const String reminderShowContentKey = 'reminderShowContent';
 
   @override
   Future<PrivacySettings> build() async {
     final database = ref.watch(databaseProvider);
     final raw = await database.getSetting(blockScreenshotsKey);
-    return PrivacySettings(blockScreenshots: (raw ?? 'true') != 'false');
+    final showReminder =
+        await database.getSetting(reminderShowContentKey) == 'true';
+    return PrivacySettings(
+      blockScreenshots: (raw ?? 'true') != 'false',
+      showReminderContent: showReminder,
+    );
   }
 
   Future<void> setBlockScreenshots(bool value) async {
@@ -159,6 +176,14 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
     await ref
         .read(databaseProvider)
         .setSetting(blockScreenshotsKey, value ? 'true' : 'false');
+  }
+
+  Future<void> setShowReminderContent(bool value) async {
+    final current = state.value ?? const PrivacySettings();
+    state = AsyncData(current.copyWith(showReminderContent: value));
+    await ref
+        .read(databaseProvider)
+        .setSetting(reminderShowContentKey, value ? 'true' : 'false');
   }
 }
 

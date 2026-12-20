@@ -228,11 +228,15 @@ payload: base nonce (12)
 - **Native database:** SQLCipher with a random 256-bit key stored in the system
   secure storage. The key is independent of the vault password.
 - **Web database:** SQLite3MultipleCiphers (WASM) with the key derived from the
-  MK. The database only opens after the vault is unlocked. No database key is
-  written to IndexedDB or `localStorage`.
+  MK. The database only opens after the vault is unlocked. With the derived
+  key — used by new installations — no database key is persisted anywhere,
+  in memory only.
 - **Legacy web databases:** an old random key is used once to open the database,
   then the database is re-encrypted with the derived key and the old key is
-  deleted. A database encrypted with the wrong key is never deleted.
+  deleted. Until that first successful unlock, the legacy random key remains
+  in the browser secure storage of older installs (backed by `localStorage`
+  in the web implementation, i.e. obfuscation only). A database encrypted
+  with the wrong key is never deleted.
 - **Interrupted migration:** native migrations keep `.plaintext.bak` until the
   encrypted copy is verified; web migrations create `forevernote.encrypted` and
   only delete the plaintext database after the encrypted copy opens.
@@ -244,15 +248,20 @@ payload: base nonce (12)
   history versions, snapshots, deltas, and recovery points; older inline
   history versions are migrated on database upgrade.
 - **Delete all data:** requires typing `DELETE` in uppercase. It deletes local
-  rows, vault metadata, cached keys, and (when connected) the entire
-  `ForeverNote` folder on Google Drive, including snapshots, deltas, and
-  `vault.json`.
-- **Auto-lock:** removes the MK from memory and returns to the unlock screen.
-  An already-open SQLite connection keeps the database key until the app exits;
-  close the app for full memory-dump protection.
-- **Reminders:** reminder text is stored in the encrypted database, but a local
-  notification may display the note title or reminder message on the lock
-  screen. Disable notification previews in the operating system if this matters.
+  rows, vault metadata, and cached keys, physically compacts the emptied
+  database (`secure_delete` + `VACUUM`) so erased content does not remain in
+  freelist pages, and (when connected) deletes the entire `ForeverNote`
+  folder on Google Drive — including snapshots, deltas, and `vault.json` —
+  then disconnects the Drive session.
+- **Auto-lock:** locks immediately on backgrounding by default (a running
+  operation gets at most five minutes of grace), drops the MK from state,
+  and zeroizes the owned key bytes. An already-open SQLite connection keeps
+  the database key until the app exits; close the app for full
+  memory-dump protection.
+- **Reminders:** reminder text is stored in the encrypted database. Local
+  notifications show only a generic body by default (and private visibility
+  on Android); the note title/reminder text appears only when the user
+  enables "Show reminder text" in Privacy settings.
 
 ## Threat model
 

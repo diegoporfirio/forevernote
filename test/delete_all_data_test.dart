@@ -92,10 +92,16 @@ class _FakeDrive extends GoogleDriveService {
 
   bool deleted = false;
   bool verifyThrows = false;
+  bool disconnected = false;
 
   @override
   Future<void> deleteAllData() async {
     deleted = true;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    disconnected = true;
   }
 
   @override
@@ -122,7 +128,11 @@ class _FakeScheduler implements ReminderScheduler {
   Future<void> requestPermissions() async {}
 
   @override
-  Future<void> schedule(Reminder reminder, String noteTitle) async {}
+  Future<void> schedule(
+    Reminder reminder,
+    String noteTitle, {
+    bool showContent = false,
+  }) async {}
 
   @override
   Future<void> cancel(int reminderId) async {}
@@ -234,6 +244,7 @@ void main() {
       await service.deleteEverything(confirmation: 'DELETE', deleteCloud: true);
 
       expect(drive.deleted, isTrue);
+      expect(drive.disconnected, isTrue);
       expect(scheduler.cancelAllCalls, 1);
       expect(await database.allNotes(), isEmpty);
       expect(await database.allNotebooks(), isEmpty);

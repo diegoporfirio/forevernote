@@ -48,6 +48,9 @@ class DeleteAllDataService {
       if (deleteCloud) {
         await drive.deleteAllData();
         await drive.verifyAllDataDeleted();
+        // Deleting everything must not leave a live Drive session (desktop
+        // refresh token) behind for the next user of this device.
+        await drive.disconnect();
       }
 
       // Cancel scheduled notifications before removing their rows so deleted

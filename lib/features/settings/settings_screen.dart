@@ -151,6 +151,19 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
                     _SettingsTile(
+                      icon: Icons.notifications_active_outlined,
+                      title: context.tr('Mostrar texto dos lembretes'),
+                      subtitle: context.tr(
+                        'Exibe o título da nota e o texto do lembrete nas notificações. Desativado, apenas um aviso genérico é mostrado.',
+                      ),
+                      trailing: Switch(
+                        value: privacy.showReminderContent,
+                        onChanged: (value) => ref
+                            .read(privacySettingsProvider.notifier)
+                            .setShowReminderContent(value),
+                      ),
+                    ),
+                    _SettingsTile(
                       icon: Icons.timer_outlined,
                       title: context.tr('Bloquear automaticamente'),
                       subtitle: autoLock.minutes <= 0
@@ -708,10 +721,10 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
   }
 
   Future<void> _submit() async {
-    if (_next.text.length < 8) {
+    if (_next.text.length < 12) {
       setState(
         () => _error = AppStrings.tr(
-          'A nova senha precisa de pelo menos 8 caracteres.',
+          'A nova senha precisa de pelo menos 12 caracteres.',
         ),
       );
       return;

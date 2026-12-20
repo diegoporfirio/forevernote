@@ -119,8 +119,19 @@ class DatabaseKeyStore {
         await secureStorage.write(fallback);
         // Only remove the weaker copy after it is safely in secure storage.
         await preferences.remove(_fallbackKey);
-      } catch (_) {
-        // Keep the legacy fallback if migration is not possible right now.
+      } catch (error) {
+        if (!kDebugMode) {
+          // A release build must never keep running on a plaintext
+          // SharedPreferences copy of the database key: anyone with access
+          // to the preferences file could open the database without the
+          // vault password. Fail closed and let the user restore a backup.
+          throw StateError(
+            'Não foi possível migrar a chave do banco local para o '
+            'armazenamento seguro: $error',
+          );
+        }
+        // Keep the legacy fallback if migration is not possible right now
+        // (debug builds only, e.g. unsigned development builds).
       }
       return fallback;
     }

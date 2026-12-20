@@ -156,6 +156,44 @@ void main() {
     expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
   });
 
+  test('rejects new vault passwords shorter than 12 characters', () async {
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    await expectLater(
+      controller.createVault(password: 'senha-12345'),
+      throwsA(
+        isA<VaultUnlockException>().having(
+          (error) => error.message,
+          'message',
+          contains('12'),
+        ),
+      ),
+    );
+  });
+
+  test('lock zeroizes the master key bytes', () async {
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final creation = await controller.createVault(password: 'senha-segura-1');
+    await controller.adoptVault(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final key = creation.masterKey;
+    expect(key.any((byte) => byte != 0), isTrue);
+
+    controller.lock();
+    expect(key.every((byte) => byte == 0), isTrue);
+  });
+
   test('unlocks with a recovery key', () async {
     final storage = _FakeVaultStorage();
     final container = _container(storage);

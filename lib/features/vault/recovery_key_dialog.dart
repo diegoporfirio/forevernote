@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_saver/file_saver.dart';
@@ -47,9 +48,30 @@ class _RecoveryKeyDialog extends StatefulWidget {
 
 class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
   bool _confirmed = false;
+  Timer? _clipboardClearTimer;
+
+  @override
+  void dispose() {
+    _clipboardClearTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.recoveryKey));
+    // The recovery key must not sit in the clipboard indefinitely (other
+    // apps and clipboard history can read it). Clear it after a short
+    // window, but only if nothing else has replaced it since.
+    _clipboardClearTimer?.cancel();
+    _clipboardClearTimer = Timer(const Duration(seconds: 30), () async {
+      try {
+        final data = await Clipboard.getData(Clipboard.kTextPlain);
+        if (data?.text == widget.recoveryKey) {
+          await Clipboard.setData(const ClipboardData(text: ''));
+        }
+      } catch (_) {
+        // Clipboard access is best effort.
+      }
+    });
     if (mounted) {
       showAppSnack(context, context.tr('Chave copiada.'));
     }

@@ -224,8 +224,8 @@ class _EncryptSnippetDialogState extends State<_EncryptSnippetDialog> {
   }
 
   Future<void> _encrypt() async {
-    if (_password.text.length < 8) {
-      setState(() => _error = context.tr('Use pelo menos 8 caracteres.'));
+    if (_password.text.length < 12) {
+      setState(() => _error = context.tr('Use pelo menos 12 caracteres.'));
       return;
     }
     if (_password.text != _confirm.text) {

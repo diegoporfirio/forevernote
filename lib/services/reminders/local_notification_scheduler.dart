@@ -118,16 +118,25 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
   }
 
   @override
-  Future<void> schedule(Reminder reminder, String noteTitle) async {
+  Future<void> schedule(
+    Reminder reminder,
+    String noteTitle, {
+    bool showContent = false,
+  }) async {
     // The web plugin does not support zonedSchedule; reminders stay visible
     // in-app only and the UI explains that capability difference.
     if (!supportsBackgroundScheduling) {
       return;
     }
     await initialize();
-    final body = reminder.message.trim().isEmpty
+    final originalBody = reminder.message.trim().isEmpty
         ? noteTitle
         : reminder.message.trim();
+    // Default: never put note content on the lock screen. The user can
+    // opt in from Privacy settings.
+    final body = showContent
+        ? originalBody
+        : AppStrings.tr('Você tem um lembrete no ForeverNote.');
     final when = reminder.remindAt.isAfter(DateTime.now())
         ? reminder.remindAt
         : DateTime.now().add(const Duration(seconds: 1));
@@ -144,6 +153,7 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
             channelDescription: _channelDescription,
             importance: Importance.high,
             priority: Priority.high,
+            visibility: NotificationVisibility.private,
           ),
           iOS: DarwinNotificationDetails(),
           macOS: DarwinNotificationDetails(),

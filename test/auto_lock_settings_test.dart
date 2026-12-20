@@ -15,7 +15,7 @@ void main() {
 
     final initial = await container.read(autoLockSettingsProvider.future);
     expect(initial.minutes, AutoLockSettingsController.defaultMinutes);
-    expect(initial.lockOnBackground, isFalse);
+    expect(initial.lockOnBackground, isTrue);
 
     await container.read(autoLockSettingsProvider.notifier).setMinutes(5);
     await container

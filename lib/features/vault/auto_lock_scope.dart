@@ -22,10 +22,15 @@ class AutoLockScope extends ConsumerStatefulWidget {
 }
 
 class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
+  /// Hard cap for the operation-in-progress background bypass: an app left
+  /// in the background during a long operation still locks eventually.
+  static const Duration _maxBackgroundOperationDelay = Duration(minutes: 5);
+
   Timer? _timer;
+  Timer? _backgroundTimer;
   late final AppLifecycleListener _lifecycle;
   int _minutes = AutoLockSettingsController.defaultMinutes;
-  bool _lockOnBackground = false;
+  bool _lockOnBackground = true;
   bool _unlocked = false;
   DateTime? _lastActivityAt;
 
@@ -56,6 +61,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     _timer?.cancel();
+    _backgroundTimer?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -92,6 +98,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
 
   void _lockNow() {
     _timer?.cancel();
+    _backgroundTimer?.cancel();
     if (!_unlocked) {
       return;
     }
@@ -106,12 +113,21 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
     switch (state) {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        _backgroundTimer?.cancel();
+        if (!_lockOnBackground) {
+          break;
+        }
         final operationRunning = ref.read(operationInProgressProvider);
-        if (_lockOnBackground && !operationRunning) {
+        if (operationRunning) {
+          // Do not interrupt the operation immediately, but never leave the
+          // vault unlocked in the background indefinitely either.
+          _backgroundTimer = Timer(_maxBackgroundOperationDelay, _lockNow);
+        } else {
           _lockNow();
         }
         break;
       case AppLifecycleState.resumed:
+        _backgroundTimer?.cancel();
         _scheduleTimer();
         break;
       case AppLifecycleState.inactive:
@@ -131,6 +147,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
           _scheduleTimer();
         } else {
           _timer?.cancel();
+          _backgroundTimer?.cancel();
         }
       },
     );

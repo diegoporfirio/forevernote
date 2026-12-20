@@ -162,11 +162,16 @@ class VaultController extends Notifier<VaultState> {
     await _load();
   }
 
+  /// Minimum length for new/changed vault passwords. Unlocking existing
+  /// vaults still accepts any password (legacy 8-character vaults keep
+  /// working; the user is nudged to change it in Settings).
+  static const int minimumPasswordLength = 12;
+
   /// Creates the vault in memory, but only adopts it after the user confirms
   /// that they saved the recovery key.
   Future<VaultCreation> createVault({required String password}) async {
-    if (password.trim().length < 8) {
-      throw _unlockError('Use uma senha com pelo menos 8 caracteres.');
+    if (password.trim().length < minimumPasswordLength) {
+      throw _unlockError('Use uma senha com pelo menos 12 caracteres.');
     }
     return _crypto.createVault(password: password);
   }
@@ -350,10 +355,21 @@ class VaultController extends Notifier<VaultState> {
     );
   }
 
+  /// Best-effort erasure of the owned master-key bytes. Dart strings
+  /// (passwords) cannot be wiped, but the byte arrays this controller owns
+  /// can and should be zeroed on lock instead of lingering until GC.
+  void _zeroizeMasterKey() {
+    final key = state.masterKey;
+    if (key != null) {
+      key.fillRange(0, key.length, 0);
+    }
+  }
+
   void lock() {
     if (state.metadata == null) {
       return;
     }
+    _zeroizeMasterKey();
     DatabaseKeyGate.instance.lock();
     state = VaultState(
       status: VaultStatus.locked,
@@ -373,8 +389,8 @@ class VaultController extends Notifier<VaultState> {
     if (session == null) {
       throw _unlockError('Desbloqueie o cofre primeiro.');
     }
-    if (newPassword.trim().length < 8) {
-      throw _unlockError('Use uma senha com pelo menos 8 caracteres.');
+    if (newPassword.trim().length < minimumPasswordLength) {
+      throw _unlockError('Use uma senha com pelo menos 12 caracteres.');
     }
     await _crypto.unlockWithPassword(session.metadata, currentPassword);
     final updated = await _crypto.rewrapPassword(
@@ -443,6 +459,7 @@ class VaultController extends Notifier<VaultState> {
 
   /// Removes the vault metadata and cached keys from this device.
   Future<void> deleteVault() async {
+    _zeroizeMasterKey();
     DatabaseKeyGate.instance.lock();
     await _storage.clearMetadata();
     await _storage.clearCachedMasterKey();

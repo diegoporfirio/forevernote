@@ -226,6 +226,9 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      // Deleted content must be zeroed in place instead of lingering in
+      // freelist pages (matters for the delete-all physical erasure below).
+      await customStatement('PRAGMA secure_delete = ON');
       // Fresh installs never run the upgrade path above; make sure the
       // (entity, sync_id) uniqueness invariant holds there as well.
       await customStatement(
@@ -1877,7 +1880,10 @@ class AppDatabase extends _$AppDatabase {
   ///
   /// Used by the "delete all data" flow after the cloud backups have been
   /// removed. The local database key is intentionally kept on native platforms
-  /// so a new vault can reuse the empty database.
+  /// so a new vault can reuse the empty database, but the emptied file is
+  /// physically compacted: with `secure_delete` on, deleted pages are zeroed
+  /// and `VACUUM` rebuilds the file, so erased note content does not remain
+  /// recoverable from freelist/WAL pages afterwards.
   Future<void> clearAllData() async {
     await transaction(() async {
       await delete(attachments).go();
@@ -1889,6 +1895,8 @@ class AppDatabase extends _$AppDatabase {
       await delete(tags).go();
       await delete(noteTemplates).go();
       await delete(syncIds).go();
+      await delete(syncIdAliases).go();
+      await delete(appliedDeltas).go();
       await delete(syncTombstones).go();
       await delete(settings).go();
       await delete(recoveryPoints).go();
@@ -1896,12 +1904,26 @@ class AppDatabase extends _$AppDatabase {
       await delete(attachmentTexts).go();
       await delete(noteImageTexts).go();
       await delete(noteConflicts).go();
-      try {
-        await customStatement('DELETE FROM image_search');
-      } catch (_) {
-        // FTS is optional; the table may not exist.
+      for (final table in const [
+        'note_search',
+        'attachment_search',
+        'image_search',
+      ]) {
+        try {
+          await customStatement('DELETE FROM $table');
+        } catch (_) {
+          // FTS is optional; the table may not exist.
+        }
       }
     });
+    // VACUUM cannot run inside a transaction. Checkpoint first so the WAL
+    // is folded into the main file, then rebuild it without free pages.
+    try {
+      await customStatement('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (_) {
+      // In-memory and some web executors have no WAL to checkpoint.
+    }
+    await customStatement('VACUUM');
   }
 
   /// Returns true if any user table still contains rows after a delete-all.
@@ -1914,7 +1936,10 @@ class AppDatabase extends _$AppDatabase {
         (SELECT COUNT(*) FROM note_tags) +
         (SELECT COUNT(*) FROM attachments) +
         (SELECT COUNT(*) FROM settings) +
+        (SELECT COUNT(*) FROM media_blobs) +
         (SELECT COUNT(*) FROM sync_ids) +
+        (SELECT COUNT(*) FROM sync_id_aliases) +
+        (SELECT COUNT(*) FROM applied_deltas) +
         (SELECT COUNT(*) FROM sync_tombstones) +
         (SELECT COUNT(*) FROM note_templates) +
         (SELECT COUNT(*) FROM note_versions) +

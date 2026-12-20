@@ -27,14 +27,12 @@ class ChunkedAead {
     required List<int> baseAad,
     required Sink<List<int>> output,
     int chunkSize = defaultChunkSize,
-    Uint8List? nonce,
   }) async {
     await for (final chunk in encryptToStream(
       input: input,
       keyBytes: keyBytes,
       baseAad: baseAad,
       chunkSize: chunkSize,
-      nonce: nonce,
     )) {
       output.add(chunk);
     }
@@ -42,26 +40,21 @@ class ChunkedAead {
 
   /// Emits the base nonce followed by authenticated frames as the input is
   /// consumed. The generator respects listener backpressure.
+  /// The base nonce is always generated internally with secure randomness;
+  /// callers must never supply one (reuse under the same key would be
+  /// catastrophic for GCM).
   static Stream<List<int>> encryptToStream({
     required Stream<List<int>> input,
     required Uint8List keyBytes,
     required List<int> baseAad,
     int chunkSize = defaultChunkSize,
-    Uint8List? nonce,
   }) async* {
     if (chunkSize <= 0) {
       throw ArgumentError.value(chunkSize, 'chunkSize', 'must be positive');
     }
     final algorithm = AesGcm.with256bits();
     final secretKey = SecretKey(keyBytes);
-    final baseNonce = nonce ?? _randomBytes(nonceBytes);
-    if (baseNonce.length != nonceBytes) {
-      throw ArgumentError.value(
-        baseNonce.length,
-        'nonce',
-        'must have $nonceBytes bytes',
-      );
-    }
+    final baseNonce = _randomBytes(nonceBytes);
     yield Uint8List.fromList(baseNonce);
 
     var index = 0;

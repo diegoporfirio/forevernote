@@ -144,9 +144,13 @@ class SnippetCrypto {
     required String password,
     String hint = '',
   }) async {
-    if (password.trim().isEmpty) {
+    // New snippets require a real password; decrypting legacy snippets
+    // encrypted with shorter passwords keeps working (see decrypt).
+    if (password.trim().length < 12) {
       throw SnippetException(
-        AppStrings.tr('Informe uma senha para criptografar.'),
+        AppStrings.tr(
+          'Use uma senha com pelo menos 12 caracteres para criptografar.',
+        ),
       );
     }
     if (text.isEmpty) {

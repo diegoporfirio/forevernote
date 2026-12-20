@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -170,8 +170,18 @@ class VaultStorage {
     try {
       await _storage.write(key: _metadataKey, value: encoded);
       await _removeFallbackMetadata();
-    } catch (_) {
-      // On unsigned macOS builds without keychain, public metadata
+    } catch (error) {
+      if (!kDebugMode) {
+        // Release builds fail closed instead of silently widening the
+        // offline-guessing surface to a plaintext preferences file.
+        throw VaultStorageException(
+          AppStrings.tr(
+            'Não foi possível acessar o armazenamento seguro do cofre: {error}',
+            args: {'error': error},
+          ),
+        );
+      }
+      // On unsigned macOS dev builds without keychain, public metadata
       // (already wrapped keys) is stored in SharedPreferences.
       final preferences = await SharedPreferences.getInstance();
       await preferences.setString(_metadataFallbackKey, encoded);
@@ -221,7 +231,10 @@ class VaultStorage {
       return null;
     }
     try {
-      return base64Decode(raw);
+      final decoded = base64Decode(raw);
+      // A master key is always 256 bits; anything else is corruption and
+      // must never be adopted as the session key.
+      return decoded.length == 32 ? decoded : null;
     } on FormatException {
       return null;
     }

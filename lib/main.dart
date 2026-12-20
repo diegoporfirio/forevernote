@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -54,8 +55,10 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
         _loading = false;
       });
     } catch (error, stack) {
-      debugPrint('Failed to open the local database: $error');
-      debugPrint('$stack');
+      if (kDebugMode) {
+        debugPrint('Failed to open the local database: $error');
+        debugPrint('$stack');
+      }
       if (!mounted) {
         return;
       }
@@ -149,7 +152,10 @@ class DatabaseErrorApp extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                SelectableText(error.toString(), textAlign: TextAlign.center),
+                // Raw errors can echo driver/SQLite detail (statements near
+                // the database key) — show them only in debug builds.
+                if (kDebugMode)
+                  SelectableText(error.toString(), textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 Text(
                   AppStrings.tr(

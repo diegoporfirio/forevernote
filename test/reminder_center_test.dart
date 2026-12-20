@@ -25,7 +25,11 @@ class _FakeScheduler implements ReminderScheduler {
   Future<void> requestPermissions() async {}
 
   @override
-  Future<void> schedule(Reminder reminder, String noteTitle) async {}
+  Future<void> schedule(
+    Reminder reminder,
+    String noteTitle, {
+    bool showContent = false,
+  }) async {}
 
   @override
   Future<void> cancel(int reminderId) async {}

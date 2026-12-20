@@ -224,6 +224,10 @@ const Map<String, String> englishStrings = <String, String>{
   'Nenhum cofre encontrado neste aparelho.': 'No vault found on this device.',
   'Use uma senha com pelo menos 8 caracteres.':
       'Use a password with at least 8 characters.',
+  'Use uma senha com pelo menos 12 caracteres.':
+      'Use a password with at least 12 characters.',
+  'Use uma senha com pelo menos 12 caracteres para criptografar.':
+      'Use a password with at least 12 characters to encrypt.',
   'Não foi possível confirmar sua identidade.':
       'Could not confirm your identity.',
   'Desbloqueio rápido': 'Quick unlock',
@@ -243,6 +247,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Sem a senha e sem a chave de recuperação, nem nós conseguimos abrir seus backups. É o preço — e a garantia — da criptografia de ponta a ponta.': 'Without the password and the recovery key, even we cannot open your backups. That is the price — and the guarantee — of end-to-end encryption.',
 
   'Use pelo menos 8 caracteres.': 'Use at least 8 characters.',
+  'Use pelo menos 12 caracteres.': 'Use at least 12 characters.',
 
   'Criando cofre…': 'Creating vault…',
 
@@ -255,6 +260,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Forte': 'Strong',
 
   'Mínimo de 8 caracteres': 'At least 8 characters',
+  'Mínimo de 12 caracteres': 'At least 12 characters',
 
   'Não foi possível desbloquear: {error}': 'Could not unlock: {error}',
 
@@ -729,6 +735,8 @@ const Map<String, String> englishStrings = <String, String>{
 
   'A nova senha precisa de pelo menos 8 caracteres.':
       'The new password must be at least 8 characters long.',
+  'A nova senha precisa de pelo menos 12 caracteres.':
+      'The new password must be at least 12 characters long.',
 
   'As senhas novas não coincidem.': 'The new passwords do not match.',
 
@@ -1596,4 +1604,7 @@ const Map<String, String> englishStrings = <String, String>{
   'nota {id} com conteúdo inválido': 'note {id} has invalid content',
   'pastas duplicadas detectadas no Drive; usando a mais antiga':
       'duplicate folders detected on Drive; using the oldest one',
+  'Mostrar texto dos lembretes': 'Show reminder text',
+  'Exibe o título da nota e o texto do lembrete nas notificações. Desativado, apenas um aviso genérico é mostrado.': 'Shows the note title and reminder text in notifications. When off, only a generic notice is shown.',
+  'Você tem um lembrete no ForeverNote.': 'You have a reminder in ForeverNote.',
 };

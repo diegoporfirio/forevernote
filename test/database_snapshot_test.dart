@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -6,6 +8,31 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 
 void main() {
+  test(
+    'clearAllData physically erases deleted content from the file',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'forevernote_clear_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/db.sqlite');
+      final database = AppDatabase(NativeDatabase(file));
+      addTearDown(database.close);
+
+      await database.createNote(
+        title: 'Apagável',
+        content: '[{"insert":"MARCADOR-SECRETO-98765 que não pode sobrar no arquivo\\n"}]',
+      );
+      await database.clearAllData();
+      expect(await database.hasAnyUserData(), isFalse);
+
+      // The marker must not survive anywhere in the database file (freelist
+      // pages included) after the VACUUM rebuild.
+      final bytes = await file.readAsBytes();
+      expect(latin1.decode(bytes), isNot(contains('MARCADOR-SECRETO-98765')));
+    },
+  );
+
   test('captures and restores notes, tags, notebooks, and attachments', () async {
     final source = AppDatabase(NativeDatabase.memory());
     addTearDown(source.close);

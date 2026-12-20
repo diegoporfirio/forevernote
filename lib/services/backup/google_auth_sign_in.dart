@@ -291,11 +291,13 @@ class GoogleSignInAuthService implements GoogleAuthService {
     } finally {
       _account = null;
       _authorization = null;
+      _accountEmail = null;
       _linked = false;
       final store = _store;
       if (store != null) {
         try {
           await store.setBool(_linkedKey, false);
+          await store.remove(_accountEmailKey);
         } catch (_) {
           // Persistence is best effort.
         }

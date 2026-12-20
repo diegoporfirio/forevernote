@@ -301,7 +301,10 @@ void main() {
 
       final newClient = await reconnected.client(interactive: true);
       newClient.close();
-      expect(reconnected.accountEmail, 'teste@forevernote.local');
+      // Explicit sign-out also forgets the stored account email; the
+      // accountless silent reconnect restores the session (below) but does
+      // not resurrect the previous account identity from preferences.
+      expect(reconnected.accountEmail, isNull);
       expect(platform.lightweightCalls, 0);
       expect(platform.authenticateCalls, 0);
       expect(await reconnected.hasSavedSession(), isTrue);
