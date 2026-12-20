@@ -10,7 +10,6 @@ import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/data/vault_database_installer.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/security/vault_storage.dart';
@@ -22,7 +21,6 @@ import 'package:forevernote/services/backup/snapshot_file.dart';
 import 'package:forevernote/services/backup/stream_digest.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
-import 'package:forevernote/services/service_providers.dart';
 import 'package:forevernote/services/sync/sync_manifest.dart';
 import 'package:http/http.dart' as http;
 
@@ -1655,6 +1653,137 @@ void main() {
       manifest.sequence,
     );
   });
+
+  test('manifest records the vault metadata hash and version', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-meta');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isTrue,
+    );
+    final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+        .open(creation.masterKey);
+    expect(
+      manifest.vaultMetadataSha256,
+      vaultMetadataSha256(creation.metadata),
+    );
+    expect(manifest.vaultMetadataVersion, creation.metadata.metadataVersion);
+  });
+
+  test('sync refuses a rolled-back vault.json', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-antiga-1');
+    final rotated = await crypto.rewrapPassword(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+      newPassword: 'senha-nova-123',
+    );
+    expect(rotated.metadataVersion, creation.metadata.metadataVersion + 1);
+    final session = VaultSession(
+      metadata: rotated,
+      masterKey: creation.masterKey,
+    );
+
+    // Drive holds the pre-rotation vault.json; the manifest records the
+    // rotated metadata that a later sync (on another device) published.
+    drive.remoteMetadata = creation.metadata;
+    drive.manifestBytes = await SyncManifestFile.seal(
+      manifest: SyncManifest(
+        vaultId: rotated.vaultId,
+        sequence: 10,
+        updatedAt: DateTime.utc(2026, 1, 1),
+        deviceId: 'outro-aparelho',
+        snapshotCount: 0,
+        deltaCount: 0,
+        vaultMetadataSha256: vaultMetadataSha256(rotated),
+        vaultMetadataVersion: rotated.metadataVersion,
+      ),
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    final ok = await container
+        .read(backupControllerProvider.notifier)
+        .syncNow(session);
+    expect(ok, isFalse);
+    expect(drive.uploadedMetadata, isNull);
+    expect(
+      container.read(backupControllerProvider).error,
+      contains('old copy of the vault metadata'),
+    );
+  });
+
+  test(
+    'createBackup refuses when Drive metadata is newer than this device',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-atual-1');
+      final rotated = await crypto.rewrapPassword(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+        newPassword: 'senha-trocada-1',
+      );
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.remoteMetadata = rotated;
+
+      await _waitUntilReady(container);
+      final ok = await container
+          .read(backupControllerProvider.notifier)
+          .createBackup(session);
+      expect(ok, isFalse);
+      expect(drive.uploadedMetadata, isNull);
+      expect(
+        container.read(backupControllerProvider).error,
+        contains('is newer than on this device'),
+      );
+    },
+  );
 
   test('deletes a remote backup', () async {
     final database = AppDatabase(NativeDatabase.memory());

@@ -261,10 +261,14 @@ payload: base nonce (12)
   folder on Google Drive — including snapshots, deltas, and `vault.json` —
   then disconnects the Drive session.
 - **Auto-lock:** locks immediately on backgrounding by default (a running
-  operation gets at most five minutes of grace), drops the MK from state,
-  and zeroizes the owned key bytes. An already-open SQLite connection keeps
-  the database key until the app exits; close the app for full
-  memory-dump protection.
+  operation gets at most five minutes of grace, and the vault locks as soon
+  as the operation finishes in the background), drops the MK from state,
+  zeroizes the owned key bytes, and **closes the local database
+  connection** (`DatabaseLifecycle` suspends it on lock and reopens it on
+  the next unlock), so the codec key leaves the process instead of only
+  hiding the UI. The grace window during a long background operation is
+  the remaining exposure: the database stays open while the operation
+  runs, capped at five minutes.
 - **Reminders:** reminder text is stored in the encrypted database. Local
   notifications show only a generic body by default (and private visibility
   on Android); the note title/reminder text appears only when the user
@@ -304,6 +308,16 @@ payload: base nonce (12)
   snapshot carry the new wrapped key. Because the MK does not change, older
   `.fnec` files remain readable with the old password (or the current recovery
   key); delete old backups/deltas on Drive if the old password may be exposed.
+  Every credential rewrap bumps a monotonic `metadataVersion`, and the sealed
+  sync manifest records the SHA-256 + version of the `vault.json` it was
+  published with. Devices refuse to sync against a `vault.json` that is older
+  than (or inconsistent with) that record, or newer than their own metadata —
+  so restoring an old `vault.json` copy onto Drive no longer silently
+  re-enables revoked credentials on already-provisioned devices. The remaining
+  limitation is a *fresh* device presented with a consistently rolled-back
+  `vault.json` + manifest pair before its first unlock: with no prior state
+  there is nothing to compare against, the same class of limitation as
+  rollback-sequence detection starting at zero.
 - **Compromised recovery key:** generate a new recovery key immediately
   (Settings → Generate new recovery key), store the new one offline, and create
   a new backup. The old recovery key stops working for the current `vault.json`,

@@ -8,9 +8,7 @@ import '../../core/app_config.dart';
 import '../../l10n/app_strings.dart';
 import '../../core/formatting.dart';
 import '../../providers.dart';
-import '../../security/vault_controller.dart';
 import '../../services/maintenance/vault_operation_coordinator.dart';
-import 'file_backup_settings.dart';
 
 /// Saves an encrypted `.fnec` snapshot to the chosen folder while the vault is
 /// unlocked, at most once per day when automatic backup is enabled.

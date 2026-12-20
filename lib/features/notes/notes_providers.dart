@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../services/search/search_text.dart';
-import '../../services/service_providers.dart';
 
 enum NotesView { all, pinned, trash }
 

@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
+import '../core/non_fatal_errors.dart';
 import '../core/platform_support.dart';
 import '../l10n/app_strings.dart';
 import '../data/database_key_gate.dart';
+import '../data/database_lifecycle.dart';
 import 'biometric_auth.dart';
 import 'vault_crypto.dart';
 import 'vault_models.dart';
@@ -127,6 +131,10 @@ class VaultController extends Notifier<VaultState> {
           biometricsAvailable: available,
           biometricType: biometricType,
         );
+        // No vault on this device: the bootstrap may already have opened
+        // the (empty) local database; close it until a vault is created
+        // or adopted, which resumes it via adoptVault.
+        _suspendDatabase();
         return;
       }
 
@@ -138,6 +146,9 @@ class VaultController extends Notifier<VaultState> {
         hasCachedKey: hasCachedKey,
         biometricType: biometricType,
       );
+      // Startup unlocked nothing yet: close the bootstrap-opened database
+      // until the first successful unlock resumes it.
+      _suspendDatabase();
     } catch (error) {
       if (ref.mounted) {
         state = VaultState(
@@ -214,6 +225,7 @@ class VaultController extends Notifier<VaultState> {
       biometricsEnabled = false;
     }
     await DatabaseKeyGate.instance.unlock(masterKey);
+    await _resumeDatabase();
     state = VaultState(
       status: VaultStatus.unlocked,
       metadata: metadata,
@@ -274,6 +286,7 @@ class VaultController extends Notifier<VaultState> {
       throw _unlockError('Desbloqueio rápido indisponível. Entre com a senha.');
     }
     await DatabaseKeyGate.instance.unlock(cached);
+    await _resumeDatabase();
     state = VaultState(
       status: VaultStatus.unlocked,
       metadata: metadata,
@@ -355,6 +368,38 @@ class VaultController extends Notifier<VaultState> {
     );
   }
 
+  /// Reopens the local database if a previous lock closed it. Unlock
+  /// paths await this before publishing the unlocked state, so the UI
+  /// never shows notes against a closed database.
+  Future<void> _resumeDatabase() async {
+    try {
+      await DatabaseLifecycle.instance.resume();
+    } catch (_) {
+      throw _unlockError(
+        'Não foi possível abrir o banco local. Tente novamente.',
+      );
+    }
+  }
+
+  /// Closes the local database after locking (fire-and-forget; the vault
+  /// is already locked by the time this runs). Close failures are
+  /// reported as non-fatal: the key is already dropped from vault state,
+  /// but a stuck connection must not break locking.
+  void _suspendDatabase() {
+    unawaited(
+      DatabaseLifecycle.instance.suspend().then(
+        (_) {},
+        onError: (Object error, StackTrace stackTrace) {
+          NonFatalErrors.report(
+            error,
+            context: 'database-suspend',
+            stackTrace: stackTrace,
+          );
+        },
+      ),
+    );
+  }
+
   /// Best-effort erasure of the owned master-key bytes. Dart strings
   /// (passwords) cannot be wiped, but the byte arrays this controller owns
   /// can and should be zeroed on lock instead of lingering until GC.
@@ -379,6 +424,10 @@ class VaultController extends Notifier<VaultState> {
       hasCachedKey: state.hasCachedKey,
       biometricType: state.biometricType,
     );
+    // Actually close the database connection too: locking must drop the
+    // codec key from the process, not only hide the UI behind unlock.
+    // The reopen on the next unlock is serialized after this close.
+    _suspendDatabase();
   }
 
   Future<void> changePassword({
@@ -461,6 +510,7 @@ class VaultController extends Notifier<VaultState> {
   Future<void> deleteVault() async {
     _zeroizeMasterKey();
     DatabaseKeyGate.instance.lock();
+    _suspendDatabase();
     await _storage.clearMetadata();
     await _storage.clearCachedMasterKey();
     await _storage.setBiometricsEnabled(false);
@@ -477,6 +527,7 @@ class VaultController extends Notifier<VaultState> {
     await _storage.clearCachedMasterKey();
     await _storage.setBiometricsEnabled(false);
     await DatabaseKeyGate.instance.unlock(masterKey);
+    await _resumeDatabase();
     state = VaultState(
       status: VaultStatus.unlocked,
       metadata: metadata,

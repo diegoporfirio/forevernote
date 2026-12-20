@@ -123,6 +123,7 @@ class VaultMetadata {
     required this.kdf,
     required this.passwordKey,
     required this.recoveryKey,
+    this.metadataVersion = 1,
   });
 
   static const int currentVersion = 1;
@@ -134,10 +135,20 @@ class VaultMetadata {
   final WrappedKey passwordKey;
   final WrappedKey recoveryKey;
 
+  /// Monotonic counter bumped on every credential rewrap (password change
+  /// or recovery-key regeneration), starting at 1 at creation. Legacy
+  /// metadata without the field parses as 1. The sync manifest records
+  /// the hash + version of the metadata it published, so a rolled-back
+  /// `vault.json` (which would silently re-enable revoked credentials)
+  /// is detectable by other devices. See
+  /// `SyncManifestService.assertRemoteVaultMatches`.
+  final int metadataVersion;
+
   VaultMetadata copyWith({
     KdfParams? kdf,
     WrappedKey? passwordKey,
     WrappedKey? recoveryKey,
+    int? metadataVersion,
   }) {
     return VaultMetadata(
       version: version,
@@ -146,11 +157,13 @@ class VaultMetadata {
       kdf: kdf ?? this.kdf,
       passwordKey: passwordKey ?? this.passwordKey,
       recoveryKey: recoveryKey ?? this.recoveryKey,
+      metadataVersion: metadataVersion ?? this.metadataVersion,
     );
   }
 
   Map<String, dynamic> toJson() => {
     'version': version,
+    'metadataVersion': metadataVersion,
     'vaultId': vaultId,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'kdf': kdf.toJson(),
@@ -172,8 +185,13 @@ class VaultMetadata {
     if (vaultId.isEmpty || vaultId.length > 128) {
       throw _formatError('Identificador de cofre inválido.');
     }
+    final metadataVersion = json['metadataVersion'] as int? ?? 1;
+    if (metadataVersion < 1 || metadataVersion > 1000000000) {
+      throw _formatError('Versão dos metadados do cofre inválida.');
+    }
     return VaultMetadata(
       version: version,
+      metadataVersion: metadataVersion,
       vaultId: vaultId,
       createdAt: DateTime.parse(json['createdAt'] as String),
       kdf: KdfParams.fromJson(json['kdf'] as Map<String, dynamic>),

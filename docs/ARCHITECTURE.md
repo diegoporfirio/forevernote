@@ -34,7 +34,9 @@ lib/
 - Global data/operation providers live in `core/app_providers.dart`, settings
   providers in `features/settings/settings_providers.dart`, and the backup/sync
   controller in `features/backup/backup_controller.dart`. `lib/providers.dart`
-  is a barrel that re-exports them for existing imports.
+  is the single provider barrel: it re-exports every file that defines
+  top-level providers, and feature code imports providers from there instead
+  of mixing barrel and direct imports.
 - Navigation uses `go_router`. The `VaultGate` decides between onboarding,
   unlock, and the app content.
 

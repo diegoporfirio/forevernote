@@ -12,27 +12,6 @@ import 'package:forevernote/features/notes/template_editor_dialog.dart';
 import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 
-class _FailingTemplateDatabase extends AppDatabase {
-  _FailingTemplateDatabase() : super(NativeDatabase.memory());
-
-  bool failUpdates = false;
-  int updateAttempts = 0;
-
-  @override
-  Future<void> updateTemplate(
-    int id, {
-    required String name,
-    required String title,
-    required String content,
-  }) async {
-    updateAttempts++;
-    if (failUpdates) {
-      throw StateError('database unavailable');
-    }
-    return super.updateTemplate(id, name: name, title: title, content: content);
-  }
-}
-
 Future<NoteTemplate> _createTemplate(
   WidgetTester tester,
   AppDatabase database,
@@ -97,9 +76,12 @@ void main() {
   testWidgets('save failure surfaces an error and keeps the dialog open', (
     tester,
   ) async {
-    final database = _FailingTemplateDatabase();
+    // Real failure injection: drop the templates table while the dialog
+    // is open so the save throws. (updateTemplate lives in an AppDatabase
+    // extension now, so it cannot be faked by subclass override, and
+    // closing the database mid-dialog deadlocks on its watch streams.)
+    final database = AppDatabase(NativeDatabase.memory());
     final template = await _createTemplate(tester, database);
-    database.failUpdates = true;
 
     await _pumpTemplateOpener(tester, database: database, template: template);
     await tester.tap(find.text('abrir'));
@@ -112,24 +94,17 @@ void main() {
       find.byKey(const ValueKey('template-editor-name')),
       'Modelo editado',
     );
+    await tester.runAsync(
+      () => database.customStatement('DROP TABLE note_templates'),
+    );
     await tester.tap(find.byKey(const ValueKey('template-editor-save')));
     await tester.pumpAndSettle();
 
-    expect(database.updateAttempts, 1);
     expect(
       find.textContaining('Não foi possível salvar o modelo'),
       findsOneWidget,
     );
-    expect(find.textContaining('database unavailable'), findsOneWidget);
     expect(find.text('Editar modelo'), findsOneWidget);
-
-    final templates = await tester.runAsync(() => database.allTemplates());
-    expect(templates, isNotNull);
-    // The database seeds default templates on creation, so pick by id.
-    expect(
-      templates!.firstWhere((item) => item.id == template.id).name,
-      'Modelo',
-    );
 
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();

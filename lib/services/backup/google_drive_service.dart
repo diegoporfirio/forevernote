@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 
@@ -47,6 +48,19 @@ DriveException _driveError(
   String message, [
   Map<String, Object?> args = const <String, Object?>{},
 ]) => DriveException(AppStrings.tr(message, args: args));
+
+/// Canonical `vault.json` bytes for [metadata]: the exact encoding
+/// [GoogleDriveService.uploadVaultMetadata] writes, derived from the
+/// parsed object (never from raw file bytes) so every device hashes the
+/// same representation.
+Uint8List vaultMetadataBytes(VaultMetadata metadata) =>
+    Uint8List.fromList(utf8.encode(jsonEncode(metadata.toJson())));
+
+/// SHA-256 (hex) of [vaultMetadataBytes]. Recorded in the sealed sync
+/// manifest together with `metadataVersion` so a rolled-back
+/// `vault.json` can be detected by other devices.
+String vaultMetadataSha256(VaultMetadata metadata) =>
+    sha256.convert(vaultMetadataBytes(metadata)).toString();
 
 class GoogleDriveService {
   GoogleDriveService(
@@ -271,9 +285,7 @@ class GoogleDriveService {
   }
 
   Future<void> uploadVaultMetadata(VaultMetadata metadata) async {
-    final bytes = Uint8List.fromList(
-      utf8.encode(jsonEncode(metadata.toJson())),
-    );
+    final bytes = vaultMetadataBytes(metadata);
     await _withClient((api) async {
       await _ensureFolders(api);
       final rootId = _rootFolderId!;

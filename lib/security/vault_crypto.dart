@@ -42,7 +42,9 @@ class VaultCrypto {
   Future<VaultCreation> createVault({required String password}) async {
     final masterKey = _randomBytes(32);
     final recoveryBytes = _randomBytes(RecoveryKey.byteLength);
-    final recovery = RecoveryKey.format(RecoveryKey.encode(recoveryBytes));
+    final recovery = RecoveryKey.format(
+      RecoveryKey.encodeWithChecksum(recoveryBytes),
+    );
     final metadata = await createMetadata(
       masterKey: masterKey,
       password: password,
@@ -110,7 +112,14 @@ class VaultCrypto {
     VaultMetadata metadata,
     String recoveryKey,
   ) async {
-    final raw = RecoveryKey.decode(recoveryKey);
+    final Uint8List raw;
+    try {
+      raw = RecoveryKey.decode(recoveryKey);
+    } on FormatException catch (error) {
+      // Surface checksum/format problems (transcription typos) as unlock
+      // errors instead of leaking a FormatException to the unlock UI.
+      throw VaultUnlockException(error.message);
+    }
     if (raw.length != RecoveryKey.byteLength) {
       throw _cryptoError(
         'A chave de recuperação parece incompleta. Confira os caracteres.',
@@ -144,7 +153,11 @@ class VaultCrypto {
       kek,
       '$_passwordAadPrefix:${metadata.vaultId}',
     );
-    return metadata.copyWith(kdf: kdf, passwordKey: wrapped);
+    return metadata.copyWith(
+      kdf: kdf,
+      passwordKey: wrapped,
+      metadataVersion: metadata.metadataVersion + 1,
+    );
   }
 
   Future<(VaultMetadata, String)> rewrapRecovery({
@@ -152,14 +165,22 @@ class VaultCrypto {
     required Uint8List masterKey,
   }) async {
     final recoveryBytes = _randomBytes(RecoveryKey.byteLength);
-    final recovery = RecoveryKey.format(RecoveryKey.encode(recoveryBytes));
+    final recovery = RecoveryKey.format(
+      RecoveryKey.encodeWithChecksum(recoveryBytes),
+    );
     final kek = await _deriveRecoveryKey(recoveryBytes);
     final wrapped = await _wrap(
       masterKey,
       kek,
       '$_recoveryAadPrefix:${metadata.vaultId}',
     );
-    return (metadata.copyWith(recoveryKey: wrapped), recovery);
+    return (
+      metadata.copyWith(
+        recoveryKey: wrapped,
+        metadataVersion: metadata.metadataVersion + 1,
+      ),
+      recovery,
+    );
   }
 
   static Future<Uint8List> seal({

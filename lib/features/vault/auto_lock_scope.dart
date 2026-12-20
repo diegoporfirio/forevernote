@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
-import '../../security/vault_controller.dart';
 
 /// Locks the vault after a period of inactivity and when the app goes to
 /// the background/minimized.
@@ -28,6 +27,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
 
   Timer? _timer;
   Timer? _backgroundTimer;
+  AppLifecycleState? _lastLifecycleState;
   late final AppLifecycleListener _lifecycle;
   int _minutes = AutoLockSettingsController.defaultMinutes;
   bool _lockOnBackground = true;
@@ -107,6 +107,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
   }
 
   void _onLifecycleChanged(AppLifecycleState state) {
+    _lastLifecycleState = state;
     if (!_unlocked) {
       return;
     }
@@ -151,6 +152,19 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
         }
       },
     );
+    ref.listen<bool>(operationInProgressProvider, (previous, next) {
+      // The background grace exists only so a long operation is not
+      // interrupted. The moment it finishes while the app is still in
+      // the background, lock right away instead of leaving the vault
+      // unlocked until the hard-cap timer fires.
+      if (previous == true && !next && _unlocked && _lockOnBackground) {
+        final lifecycle = _lastLifecycleState;
+        if (lifecycle == AppLifecycleState.hidden ||
+            lifecycle == AppLifecycleState.paused) {
+          _lockNow();
+        }
+      }
+    });
     ref.listen<AsyncValue<AutoLockSettings>>(autoLockSettingsProvider, (
       previous,
       next,

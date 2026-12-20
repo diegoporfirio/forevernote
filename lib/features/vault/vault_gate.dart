@@ -7,7 +7,6 @@ import '../../l10n/app_strings.dart';
 import '../../data/database_maintenance.dart';
 import '../../providers.dart';
 import '../../widgets/app_logo.dart';
-import '../../security/vault_controller.dart';
 import '../../widgets/dialogs.dart';
 import '../reminders/reminder_scope.dart';
 import '../notes/quick_capture_scope.dart';

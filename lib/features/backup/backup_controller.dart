@@ -19,12 +19,12 @@ import '../../services/backup/recovery_point_service.dart';
 import '../../services/backup/snapshot_document.dart';
 import '../../services/backup/snapshot_file.dart';
 import '../../services/backup/snapshot_restore_stream.dart';
-import '../../services/backup/stream_digest.dart';
 import '../../services/maintenance/vault_operation_coordinator.dart';
 import '../../services/sync/note_sync_baselines.dart';
 import '../../services/sync/snapshot_merge_service.dart';
 import '../../services/sync/sync_integrity_policy.dart';
 import '../../services/sync/sync_manifest.dart';
+import '../../services/sync/sync_manifest_service.dart';
 import '../../services/service_providers.dart';
 
 // -----------------------------------------------------------------------------
@@ -181,6 +181,12 @@ class BackupController extends Notifier<BackupState> {
   final VaultCrypto _crypto = VaultCrypto();
 
   GoogleDriveService get _drive => ref.read(googleDriveServiceProvider);
+
+  SyncManifestService get _manifestService => SyncManifestService(
+    _db,
+    _drive,
+    claimUnlistedArtifact: _claimOwnUnlistedArtifact,
+  );
   AppDatabase get _db => ref.read(databaseProvider);
 
   @override
@@ -353,7 +359,7 @@ class BackupController extends Notifier<BackupState> {
       // vault sharing the same Drive account.
       SyncManifest? remoteManifest;
       try {
-        remoteManifest = await _readSyncManifest(session);
+        remoteManifest = await _manifestService.readManifest(session);
       } on FormatException {
         final existing = await _drive.downloadSyncManifest();
         if (existing != null) {
@@ -373,7 +379,7 @@ class BackupController extends Notifier<BackupState> {
         remoteManifest = null;
       }
       token.throwIfCancelled();
-      await _assertRemoteVaultMatches(session);
+      await _manifestService.assertRemoteVaultMatches(session);
       token.throwIfCancelled();
       final document = await SnapshotDocument.capture(_db);
       token.throwIfCancelled();
@@ -398,7 +404,10 @@ class BackupController extends Notifier<BackupState> {
         coversDeltaIds: document.coversDeltaIds,
       );
       final knownArtifacts = await _readPendingArtifacts();
-      knownArtifacts[_artifactKey(SnapshotDocumentKind.snapshot, file.id)] =
+      knownArtifacts[SyncManifestService.artifactKey(
+            SnapshotDocumentKind.snapshot,
+            file.id,
+          )] =
           snapshotArtifact;
       await _rememberPendingArtifact(snapshotArtifact);
       await NoteSyncBaselines(_db).rememberDocument(document);
@@ -409,7 +418,7 @@ class BackupController extends Notifier<BackupState> {
       token.throwIfCancelled();
       final deviceId = await _db.getOrCreateDeviceId();
       // Manifest first, prune second (same ordering rule as syncNow).
-      final writtenManifest = await _writeSyncManifest(
+      final writtenManifest = await _manifestService.writeManifest(
         session: session,
         deviceId: deviceId,
         remoteSequence: remoteManifest?.sequence ?? 0,
@@ -462,7 +471,7 @@ class BackupController extends Notifier<BackupState> {
       final deltas = await _drive.listDeltas();
       token.throwIfCancelled();
       await _importLegacyAppliedDeltas(applied, deltas);
-      final remoteManifest = await _readSyncManifest(session);
+      final remoteManifest = await _manifestService.readManifest(session);
       token.throwIfCancelled();
       final remoteSequence = remoteManifest?.sequence ?? 0;
       final localSequence = await _localManifestSequence();
@@ -522,7 +531,7 @@ class BackupController extends Notifier<BackupState> {
           manifest: remoteManifest,
           token: token,
         );
-        final pendingKey = _artifactKey(
+        final pendingKey = SyncManifestService.artifactKey(
           SnapshotDocumentKind.snapshot,
           latestSnapshot.id,
         );
@@ -547,7 +556,7 @@ class BackupController extends Notifier<BackupState> {
           token: token,
         );
         preparedDeltas.add(prepared);
-        knownArtifacts[_artifactKey(
+        knownArtifacts[SyncManifestService.artifactKey(
           SnapshotDocumentKind.delta,
           delta.id,
         )] = SyncManifestArtifact(
@@ -614,7 +623,7 @@ class BackupController extends Notifier<BackupState> {
 
       // Keeps vault.json (public vault metadata) up to date, after proving
       // the remote vault.json belongs to this vault.
-      await _assertRemoteVaultMatches(session);
+      await _manifestService.assertRemoteVaultMatches(session);
       await _drive.uploadVaultMetadata(session.metadata);
       token.throwIfCancelled();
 
@@ -649,7 +658,7 @@ class BackupController extends Notifier<BackupState> {
       // Publish the manifest before any pruning: if pruning fails or the
       // process dies mid-prune, freshly uploaded artifacts must already be
       // listed or every other device would skip them forever.
-      final writtenManifest = await _writeSyncManifest(
+      final writtenManifest = await _manifestService.writeManifest(
         session: session,
         deviceId: deviceId,
         remoteSequence: remoteSequence,
@@ -749,62 +758,6 @@ class BackupController extends Notifier<BackupState> {
     }
   }
 
-  static String _artifactKey(SnapshotDocumentKind kind, String id) =>
-      '${kind.name}:$id';
-
-  Stream<List<int>> _downloadArtifactStream(
-    DriveBackupFile file,
-    SnapshotDocumentKind kind,
-  ) {
-    return kind == SnapshotDocumentKind.snapshot
-        ? _drive.downloadSnapshotStream(file.id, expectedSize: file.size)
-        : _drive.downloadDeltaStream(file.id, expectedSize: file.size);
-  }
-
-  Future<_RemoteArtifactDownload> _openRemoteArtifact({
-    required DriveBackupFile file,
-    required SnapshotDocumentKind kind,
-    required SyncManifest? manifest,
-    required VaultOperationToken token,
-  }) async {
-    token.throwIfCancelled();
-    final verifiesManifest = manifest != null && manifest.enforcesArtifacts;
-    final entry = verifiesManifest ? manifest.artifactFor(file.id, kind) : null;
-    if (verifiesManifest && entry == null) {
-      throw const SyncIntegrityException(
-        'Um arquivo remoto não está listado no manifesto de sincronização. Nada foi aplicado.',
-      );
-    }
-    final digest = StreamDigest();
-    final input = _downloadArtifactStream(
-      file,
-      kind,
-    ).transform(digest.transformer());
-    final opened = await SnapshotFile.openStream(input);
-    return _RemoteArtifactDownload(
-      opened: opened,
-      digest: digest,
-      verifiesManifest: verifiesManifest,
-      entry: entry,
-    );
-  }
-
-  Future<String> _hashRemoteArtifact(
-    DriveBackupFile file,
-    SnapshotDocumentKind kind,
-    VaultOperationToken token,
-  ) async {
-    final digest = StreamDigest();
-    final input = _downloadArtifactStream(
-      file,
-      kind,
-    ).transform(digest.transformer());
-    await for (final _ in input) {
-      token.throwIfCancelled();
-    }
-    return digest.sha256Hex;
-  }
-
   Future<_PreparedSnapshot> _prepareRemoteSnapshot({
     required VaultSession session,
     required DriveBackupFile snapshot,
@@ -812,7 +765,7 @@ class BackupController extends Notifier<BackupState> {
     required SyncManifest? manifest,
     required VaultOperationToken token,
   }) async {
-    final artifact = await _openRemoteArtifact(
+    final artifact = await _manifestService.openRemoteArtifact(
       file: snapshot,
       kind: SnapshotDocumentKind.snapshot,
       manifest: manifest,
@@ -869,7 +822,7 @@ class BackupController extends Notifier<BackupState> {
     required SyncManifest? manifest,
     required VaultOperationToken token,
   }) async {
-    final artifact = await _openRemoteArtifact(
+    final artifact = await _manifestService.openRemoteArtifact(
       file: delta,
       kind: SnapshotDocumentKind.delta,
       manifest: manifest,
@@ -935,7 +888,7 @@ class BackupController extends Notifier<BackupState> {
   Future<int> _applyPreparedDeltas({
     required String deviceId,
     required List<_PreparedDelta> preparedDeltas,
-    required _AppliedDeltaIndex applied,
+    required AppliedDeltaIndex applied,
     required SnapshotMergeResult mergeResult,
     required VaultOperationToken token,
   }) async {
@@ -970,7 +923,7 @@ class BackupController extends Notifier<BackupState> {
     required String deviceId,
     required DateTime now,
     required DateTime? lastSyncAt,
-    required _AppliedDeltaIndex applied,
+    required AppliedDeltaIndex applied,
     required VaultOperationToken token,
     required Map<String, SyncManifestArtifact> knownArtifacts,
   }) async {
@@ -1007,7 +960,10 @@ class BackupController extends Notifier<BackupState> {
       sha256: uploaded.sha256,
       sequence: 0,
     );
-    knownArtifacts[_artifactKey(SnapshotDocumentKind.delta, uploadedDelta.id)] =
+    knownArtifacts[SyncManifestService.artifactKey(
+          SnapshotDocumentKind.delta,
+          uploadedDelta.id,
+        )] =
         deltaArtifact;
     await _rememberPendingArtifact(deltaArtifact);
     await baseline.rememberDocument(deltaDocument);
@@ -1074,7 +1030,7 @@ class BackupController extends Notifier<BackupState> {
     token.throwIfCancelled();
     final full = await SnapshotDocument.capture(_db);
     token.throwIfCancelled();
-    await _assertRemoteVaultMatches(session);
+    await _manifestService.assertRemoteVaultMatches(session);
     await _drive.uploadVaultMetadata(session.metadata);
     token.throwIfCancelled();
     final uploaded = await _drive.uploadSnapshotStream(
@@ -1095,7 +1051,7 @@ class BackupController extends Notifier<BackupState> {
       sequence: 0,
       coversDeltaIds: full.coversDeltaIds,
     );
-    knownArtifacts[_artifactKey(
+    knownArtifacts[SyncManifestService.artifactKey(
           SnapshotDocumentKind.snapshot,
           uploadedBackup.id,
         )] =
@@ -1207,8 +1163,8 @@ class BackupController extends Notifier<BackupState> {
     return (pruned: prunedIds.length, errors: errors);
   }
 
-  Future<_AppliedDeltaIndex> _readAppliedDeltas() async {
-    final index = _AppliedDeltaIndex(ids: await _db.appliedDeltaIds());
+  Future<AppliedDeltaIndex> _readAppliedDeltas() async {
+    final index = AppliedDeltaIndex(ids: await _db.appliedDeltaIds());
     final raw = await _db.getSetting('appliedDeltaFiles');
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -1226,7 +1182,7 @@ class BackupController extends Notifier<BackupState> {
   /// Resolves legacy applied-delta names against the current Drive listing
   /// and records them by file ID so name collisions can never skip a delta.
   Future<void> _importLegacyAppliedDeltas(
-    _AppliedDeltaIndex index,
+    AppliedDeltaIndex index,
     List<DriveBackupFile> deltas,
   ) async {
     if (index.legacyNames.isEmpty) {
@@ -1246,7 +1202,7 @@ class BackupController extends Notifier<BackupState> {
     await _persistLegacyAppliedNames(index);
   }
 
-  Future<void> _persistLegacyAppliedNames(_AppliedDeltaIndex index) async {
+  Future<void> _persistLegacyAppliedNames(AppliedDeltaIndex index) async {
     await _db.setSetting(
       'appliedDeltaFiles',
       jsonEncode(index.legacyNames.toList()),
@@ -1272,7 +1228,8 @@ class BackupController extends Notifier<BackupState> {
           final artifact = SyncManifestArtifact.fromJson(
             row.cast<String, dynamic>(),
           );
-          result[_artifactKey(artifact.kind, artifact.id)] = artifact;
+          result[SyncManifestService.artifactKey(artifact.kind, artifact.id)] =
+              artifact;
         } catch (_) {
           // Skip a corrupted entry; the next manifest write reconciles Drive.
         }
@@ -1285,15 +1242,12 @@ class BackupController extends Notifier<BackupState> {
 
   Future<void> _rememberPendingArtifact(SyncManifestArtifact artifact) async {
     final pending = await _readPendingArtifacts();
-    pending[_artifactKey(artifact.kind, artifact.id)] = artifact;
+    pending[SyncManifestService.artifactKey(artifact.kind, artifact.id)] =
+        artifact;
     await _db.setSetting(
       _pendingManifestArtifactsKey,
       jsonEncode(pending.values.map((item) => item.toJson()).toList()),
     );
-  }
-
-  Future<void> _clearPendingArtifacts() async {
-    await _db.setSetting(_pendingManifestArtifactsKey, '[]');
   }
 
   Future<Uint8List> buildBackupBytes(VaultSession session) async {
@@ -1558,7 +1512,7 @@ class BackupController extends Notifier<BackupState> {
       NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
     }
     token.throwIfCancelled();
-    await _publishManifestAfterRestore(
+    await _manifestService.publishAfterRestore(
       masterKey: masterKey,
       vaultId: metadata.vaultId,
       token: token,
@@ -1799,7 +1753,7 @@ class BackupController extends Notifier<BackupState> {
             );
           }
           final latest = backups.first;
-          final artifact = await _openRemoteArtifact(
+          final artifact = await _manifestService.openRemoteArtifact(
             file: latest,
             kind: SnapshotDocumentKind.snapshot,
             manifest: null,
@@ -1871,56 +1825,6 @@ class BackupController extends Notifier<BackupState> {
     state = state.copyWith(clearError: true, clearMessage: true);
   }
 
-  Future<({Uint8List bytes, SyncManifest manifest})?> _downloadSyncManifest(
-    VaultSession session,
-  ) async {
-    final bytes = await _drive.downloadSyncManifest();
-    if (bytes == null) {
-      return null;
-    }
-    final file = SyncManifestFile.parse(bytes);
-    final manifest = await file.open(session.masterKey);
-    if (manifest.vaultId != session.metadata.vaultId) {
-      throw const DriveException(
-        'O manifesto de sincronização pertence a outro cofre.',
-      );
-    }
-    return (bytes: bytes, manifest: manifest);
-  }
-
-  Future<SyncManifest?> _readSyncManifest(VaultSession session) async {
-    final downloaded = await _downloadSyncManifest(session);
-    return downloaded?.manifest;
-  }
-
-  /// Refuses to overwrite Drive pointers when the remote vault.json belongs
-  /// to a different vault (two vaults sharing one Google account). The
-  /// manifest carries the same check; this guards the unguarded
-  /// vault.json upload path.
-  Future<void> _assertRemoteVaultMatches(VaultSession session) async {
-    final remote = await _drive.downloadVaultMetadata();
-    if (remote != null && remote.vaultId != session.metadata.vaultId) {
-      throw const DriveException(
-        'O Google Drive contém backups de outro cofre. Nada foi enviado.',
-      );
-    }
-  }
-
-  static bool _sameBytes(Uint8List a, Uint8List b) {
-    if (identical(a, b)) {
-      return true;
-    }
-    if (a.length != b.length) {
-      return false;
-    }
-    for (var index = 0; index < a.length; index++) {
-      if (a[index] != b[index]) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   Future<SyncManifestArtifact?> _claimOwnUnlistedArtifact({
     required VaultSession session,
     required String deviceId,
@@ -1929,7 +1833,7 @@ class BackupController extends Notifier<BackupState> {
     required VaultOperationToken token,
     required String? lastOwnSnapshotId,
     required DateTime? lastCloudSnapshotAt,
-    required _AppliedDeltaIndex appliedDeltas,
+    required AppliedDeltaIndex appliedDeltas,
   }) async {
     token.throwIfCancelled();
     try {
@@ -1968,7 +1872,7 @@ class BackupController extends Notifier<BackupState> {
       if (lastOwnSnapshotId == null || file.id != lastOwnSnapshotId) {
         return null;
       }
-      final artifact = await _openRemoteArtifact(
+      final artifact = await _manifestService.openRemoteArtifact(
         file: file,
         kind: SnapshotDocumentKind.snapshot,
         manifest: null,
@@ -2019,273 +1923,6 @@ class BackupController extends Notifier<BackupState> {
   Future<int> _localManifestSequence() async {
     return int.tryParse(await _db.getSetting('syncManifestSequence') ?? '') ??
         0;
-  }
-
-  Future<SyncManifest> _writeSyncManifest({
-    required VaultSession session,
-    required String deviceId,
-    required int remoteSequence,
-    required int localSequence,
-    required DateTime now,
-    required VaultOperationToken token,
-    required SyncManifest? previousManifest,
-    required Map<String, SyncManifestArtifact> knownArtifacts,
-    required _AppliedDeltaIndex appliedDeltas,
-  }) async {
-    token.throwIfCancelled();
-    final carried = <String, SyncManifestArtifact>{...knownArtifacts};
-    final lastOwnSnapshotId = await _db.getSetting('lastOwnSnapshotId');
-    final lastCloudSnapshotAt = DateTime.tryParse(
-      await _db.getSetting('lastCloudSnapshotAt') ?? '',
-    );
-    var remoteSequenceBaseline = remoteSequence;
-    final previousSequence = previousManifest?.sequence ?? 0;
-    if (previousSequence > remoteSequenceBaseline) {
-      remoteSequenceBaseline = previousSequence;
-    }
-    const maxAttempts = 4;
-    for (var attempt = 0; attempt < maxAttempts; attempt++) {
-      token.throwIfCancelled();
-      // Re-read the current manifest immediately before writing so artifacts
-      // committed by another device while this sync was running are preserved.
-      ({Uint8List bytes, SyncManifest manifest})? downloaded;
-      try {
-        downloaded = await _downloadSyncManifest(session);
-      } on FormatException {
-        if (previousManifest != null) {
-          rethrow;
-        }
-        // A backup with no valid manifest repairs a structurally corrupt file.
-        downloaded = null;
-      }
-      token.throwIfCancelled();
-      final baseline = downloaded?.manifest ?? previousManifest;
-      final observedSequence = downloaded?.manifest.sequence ?? 0;
-      if (observedSequence > remoteSequenceBaseline) {
-        remoteSequenceBaseline = observedSequence;
-      }
-      final sequence = SyncIntegrityPolicy.nextSequence(
-        remoteSequence: remoteSequenceBaseline,
-        localSequence: localSequence,
-      );
-      final snapshots = await _drive.listSnapshots();
-      token.throwIfCancelled();
-      final deltas = await _drive.listDeltas();
-      token.throwIfCancelled();
-      final artifacts = <SyncManifestArtifact>[];
-      Future<void> collect(
-        DriveBackupFile file,
-        SnapshotDocumentKind kind,
-      ) async {
-        token.throwIfCancelled();
-        final key = _artifactKey(kind, file.id);
-        final known = carried[key];
-        if (known != null) {
-          final artifact = known.copyWith(name: file.name, sequence: sequence);
-          carried[key] = artifact;
-          artifacts.add(artifact);
-          return;
-        }
-        final previous = baseline?.artifactFor(file.id, kind);
-        if (previous != null) {
-          final artifact = previous.copyWith(name: file.name);
-          carried[key] = artifact;
-          artifacts.add(artifact);
-          return;
-        }
-        if (baseline != null && baseline.enforcesArtifacts) {
-          final claimed = await _claimOwnUnlistedArtifact(
-            session: session,
-            deviceId: deviceId,
-            file: file,
-            kind: kind,
-            token: token,
-            lastOwnSnapshotId: lastOwnSnapshotId,
-            lastCloudSnapshotAt: lastCloudSnapshotAt,
-            appliedDeltas: appliedDeltas,
-          );
-          if (claimed != null) {
-            final artifact = claimed.copyWith(
-              name: file.name,
-              sequence: sequence,
-            );
-            carried[key] = artifact;
-            artifacts.add(artifact);
-          }
-          // A file that is not listed in the current authenticated manifest
-          // and cannot be proven as this device's own upload is unexpected;
-          // never bless it into a new manifest.
-          return;
-        }
-        final digest = await _hashRemoteArtifact(file, kind, token);
-        token.throwIfCancelled();
-        final artifact = SyncManifestArtifact(
-          id: file.id,
-          name: file.name,
-          kind: kind,
-          sha256: digest,
-          sequence: sequence,
-        );
-        carried[key] = artifact;
-        artifacts.add(artifact);
-      }
-
-      for (final file in snapshots) {
-        await collect(file, SnapshotDocumentKind.snapshot);
-      }
-      for (final file in deltas) {
-        await collect(file, SnapshotDocumentKind.delta);
-      }
-      final manifest = SyncManifest(
-        vaultId: session.metadata.vaultId,
-        sequence: sequence,
-        updatedAt: now,
-        deviceId: deviceId,
-        snapshotCount: snapshots.length,
-        deltaCount: deltas.length,
-        latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
-        formatVersion: SyncManifest.currentFormatVersion,
-        artifacts: artifacts,
-      );
-      final bytes = await SyncManifestFile.seal(
-        manifest: manifest,
-        masterKey: session.masterKey,
-      );
-      token.throwIfCancelled();
-      await _drive.uploadSyncManifest(bytes);
-      token.throwIfCancelled();
-      final verified = await _drive.downloadSyncManifest();
-      if (verified != null && _sameBytes(verified, bytes)) {
-        await _db.setSetting('syncManifestSequence', '$sequence');
-        await _clearPendingArtifacts();
-        return manifest;
-      }
-      // Another device replaced the manifest concurrently. Keep every artifact
-      // we accepted or uploaded and merge it with the latest remote manifest.
-      for (final artifact in artifacts) {
-        carried[_artifactKey(artifact.kind, artifact.id)] = artifact;
-      }
-      remoteSequenceBaseline = sequence;
-    }
-    throw const SyncIntegrityException(
-      'Outro aparelho atualizou o manifesto de sincronização ao mesmo tempo. Tente sincronizar novamente.',
-    );
-  }
-
-  Future<void> _publishManifestAfterRestore({
-    required Uint8List masterKey,
-    required String vaultId,
-    required VaultOperationToken token,
-  }) async {
-    try {
-      // A restore is an explicit user action; accept the remote manifest on
-      // the next sync even if it has a lower sequence.
-      await _db.setSetting('syncManifestSequence', '0');
-      token.throwIfCancelled();
-      if (!_drive.isConfigured || !await _drive.hasSavedSession()) {
-        return;
-      }
-      token.throwIfCancelled();
-      final remoteManifestBytes = await _drive.downloadSyncManifest();
-      token.throwIfCancelled();
-      if (remoteManifestBytes != null) {
-        try {
-          final remoteManifest = await SyncManifestFile.parse(
-            remoteManifestBytes,
-          ).open(masterKey);
-          if (remoteManifest.vaultId != vaultId) {
-            return;
-          }
-        } catch (_) {
-          // A manifest that cannot be opened with this vault's key belongs to
-          // another vault or was tampered with. Never overwrite it.
-          return;
-        }
-      }
-      final remoteMetadata = await _drive.downloadVaultMetadata();
-      token.throwIfCancelled();
-      if (remoteMetadata != null && remoteMetadata.vaultId != vaultId) {
-        return;
-      }
-      final snapshots = await _drive.listSnapshots();
-      token.throwIfCancelled();
-      final deltas = await _drive.listDeltas();
-      token.throwIfCancelled();
-      const localSequence = 0;
-      final sequence = SyncIntegrityPolicy.nextSequence(
-        remoteSequence: 0,
-        localSequence: localSequence,
-      );
-      final artifacts = <SyncManifestArtifact>[];
-      var foreignVault = false;
-      Future<void> inspect(
-        DriveBackupFile file,
-        SnapshotDocumentKind kind,
-      ) async {
-        if (foreignVault) {
-          return;
-        }
-        token.throwIfCancelled();
-        final artifact = await _openRemoteArtifact(
-          file: file,
-          kind: kind,
-          manifest: null,
-          token: token,
-        );
-        token.throwIfCancelled();
-        final parsed = artifact.opened.file;
-        if (parsed.metadata.vaultId != vaultId) {
-          await artifact.opened.cancel();
-          foreignVault = true;
-          return;
-        }
-        await artifact.opened.drain();
-        final digest = artifact.verifyDigest();
-        artifacts.add(
-          SyncManifestArtifact(
-            id: file.id,
-            name: file.name,
-            kind: kind,
-            sha256: digest,
-            sequence: sequence,
-          ),
-        );
-      }
-
-      for (final snapshot in snapshots) {
-        await inspect(snapshot, SnapshotDocumentKind.snapshot);
-      }
-      for (final delta in deltas) {
-        await inspect(delta, SnapshotDocumentKind.delta);
-      }
-      if (foreignVault) {
-        return;
-      }
-      final manifest = SyncManifest(
-        vaultId: vaultId,
-        sequence: sequence,
-        updatedAt: DateTime.now(),
-        deviceId: await _db.getOrCreateDeviceId(),
-        snapshotCount: snapshots.length,
-        deltaCount: deltas.length,
-        latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
-        formatVersion: SyncManifest.currentFormatVersion,
-        artifacts: artifacts,
-      );
-      final bytes = await SyncManifestFile.seal(
-        manifest: manifest,
-        masterKey: masterKey,
-      );
-      token.throwIfCancelled();
-      await _drive.uploadSyncManifest(bytes);
-      token.throwIfCancelled();
-      await _db.setSetting('syncManifestSequence', '$sequence');
-    } on VaultOperationCancelled {
-      rethrow;
-    } catch (error) {
-      // A restore already succeeded; the next sync will refresh the manifest.
-      NonFatalErrors.report(error, context: 'backup:publish-manifest');
-    }
   }
 
   Future<bool> _run(
@@ -2359,30 +1996,6 @@ class BackupController extends Notifier<BackupState> {
 final backupControllerProvider =
     NotifierProvider<BackupController, BackupState>(BackupController.new);
 
-class _RemoteArtifactDownload {
-  const _RemoteArtifactDownload({
-    required this.opened,
-    required this.digest,
-    required this.verifiesManifest,
-    required this.entry,
-  });
-
-  final SnapshotFileStream opened;
-  final StreamDigest digest;
-  final bool verifiesManifest;
-  final SyncManifestArtifact? entry;
-
-  String verifyDigest() {
-    final actual = digest.sha256Hex;
-    if (verifiesManifest && entry != null && entry!.sha256 != actual) {
-      throw const SyncIntegrityException(
-        'O conteúdo de um arquivo remoto não corresponde ao manifesto de sincronização. Nada foi aplicado.',
-      );
-    }
-    return actual;
-  }
-}
-
 class _PreparedSnapshot {
   const _PreparedSnapshot({required this.parsed, required this.sha256});
 
@@ -2400,27 +2013,6 @@ class _PreparedDelta {
   final DriveBackupFile file;
   final ParsedSnapshotData parsed;
   final String sha256;
-}
-
-/// Deltas already applied by this device. [ids] holds Drive file IDs (the
-/// stable identity); [legacyNames] holds not-yet-migrated names from the
-/// pre-table `appliedDeltaFiles` setting, matched by name until the sync
-/// listing resolves them to IDs.
-class _AppliedDeltaIndex {
-  _AppliedDeltaIndex({Set<String>? ids, Set<String>? legacyNames})
-    : ids = ids ?? <String>{},
-      legacyNames = legacyNames ?? <String>{};
-
-  final Set<String> ids;
-  final Set<String> legacyNames;
-
-  bool isApplied(DriveBackupFile file) =>
-      ids.contains(file.id) || legacyNames.contains(file.name);
-
-  void record(String id, String name) {
-    ids.add(id);
-    legacyNames.remove(name);
-  }
 }
 
 final unresolvedConflictCountProvider = StreamProvider<int>((ref) {

@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/features/backup/auto_sync_scope.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 
 void main() {

@@ -11,14 +11,11 @@ import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
-import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
 import '../../services/backup/folder_bookmark_service.dart';
 import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/snapshot_file.dart';
 import '../../widgets/dialogs.dart';
-import '../notes/notes_providers.dart';
-import 'file_backup_settings.dart';
 import 'widgets/google_sign_in_button.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {

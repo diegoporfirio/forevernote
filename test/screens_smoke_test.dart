@@ -8,7 +8,6 @@ import 'package:forevernote/features/backup/backup_screen.dart';
 import 'package:forevernote/features/import/import_screen.dart';
 import 'package:forevernote/features/settings/settings_screen.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 
 class _FakeVault extends VaultController {
   @override

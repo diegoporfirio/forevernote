@@ -121,98 +121,105 @@ class _TemplateEditorDialogState extends ConsumerState<_TemplateEditorDialog> {
     return AlertDialog(
       insetPadding: const EdgeInsets.all(16),
       title: Text(context.tr('Editar modelo')),
-      content: SizedBox(
-        width: 640,
-        height: 420,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: const ValueKey('template-editor-name'),
-              controller: _name,
-              maxLength: 80,
-              enabled: !_saving,
-              decoration: InputDecoration(
-                labelText: context.tr('Nome do modelo'),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const ValueKey('template-editor-title'),
-              controller: _title,
-              enabled: !_saving,
-              decoration: InputDecoration(labelText: context.tr('Título')),
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: palette.divider),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 420),
+        // Scrollable so an inline error (or a short screen) can never
+        // overflow the dialog; the editor itself has a fixed height.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('template-editor-name'),
+                controller: _name,
+                maxLength: 80,
+                enabled: !_saving,
+                decoration: InputDecoration(
+                  labelText: context.tr('Nome do modelo'),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    QuillSimpleToolbar(
-                      controller: _quill,
-                      config: const QuillSimpleToolbarConfig(
-                        showFontFamily: false,
-                        showFontSize: false,
-                        showSmallButton: false,
-                        showColorButton: false,
-                        showBackgroundColorButton: false,
-                        showAlignmentButtons: false,
-                        showDirection: false,
-                        showSearchButton: false,
-                        showSubscript: false,
-                        showSuperscript: false,
-                        showIndent: false,
-                        showLink: false,
-                        showDividers: false,
-                      ),
-                    ),
-                    Divider(height: 1, color: palette.divider),
-                    Expanded(
-                      child: QuillEditor.basic(
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('template-editor-title'),
+                controller: _title,
+                enabled: !_saving,
+                decoration: InputDecoration(labelText: context.tr('Título')),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 220,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: palette.divider),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      QuillSimpleToolbar(
                         controller: _quill,
-                        focusNode: _focusNode,
-                        config: QuillEditorConfig(
-                          placeholder: context.tr('Conteúdo do modelo…'),
-                          padding: const EdgeInsets.all(12),
-                          expands: true,
-                          embedBuilders: [
-                            const SafeImageEmbedBuilder(),
-                            PdfAttachmentEmbedBuilder(
-                              loadAttachment: (id) =>
-                                  ref.read(databaseProvider).getAttachment(id),
-                            ),
-                            AttachmentEmbedBuilder(
-                              loadAttachment: (id) =>
-                                  ref.read(databaseProvider).getAttachment(id),
-                            ),
-                            const EncryptedTextEmbedBuilder(),
-                            const YoutubeEmbedBuilder(),
-                            const TableEmbedBuilder(),
-                          ],
+                        config: const QuillSimpleToolbarConfig(
+                          showFontFamily: false,
+                          showFontSize: false,
+                          showSmallButton: false,
+                          showColorButton: false,
+                          showBackgroundColorButton: false,
+                          showAlignmentButtons: false,
+                          showDirection: false,
+                          showSearchButton: false,
+                          showSubscript: false,
+                          showSuperscript: false,
+                          showIndent: false,
+                          showLink: false,
+                          showDividers: false,
                         ),
                       ),
-                    ),
-                  ],
+                      Divider(height: 1, color: palette.divider),
+                      Expanded(
+                        child: QuillEditor.basic(
+                          controller: _quill,
+                          focusNode: _focusNode,
+                          config: QuillEditorConfig(
+                            placeholder: context.tr('Conteúdo do modelo…'),
+                            padding: const EdgeInsets.all(12),
+                            expands: true,
+                            embedBuilders: [
+                              const SafeImageEmbedBuilder(),
+                              PdfAttachmentEmbedBuilder(
+                                loadAttachment: (id) => ref
+                                    .read(databaseProvider)
+                                    .getAttachment(id),
+                              ),
+                              AttachmentEmbedBuilder(
+                                loadAttachment: (id) => ref
+                                    .read(databaseProvider)
+                                    .getAttachment(id),
+                              ),
+                              const EncryptedTextEmbedBuilder(),
+                              const YoutubeEmbedBuilder(),
+                              const TableEmbedBuilder(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _error!,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  height: 1.4,
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    height: 1.4,
+                  ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [

@@ -12,13 +12,10 @@ import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import 'delete_all_data_dialog.dart';
 import 'recovery_points_dialog.dart';
-import '../../security/vault_controller.dart';
-import '../../services/service_providers.dart';
 import '../../security/vault_models.dart';
 import '../../widgets/dialogs.dart';
 import '../vault/recovery_key_dialog.dart';
 import '../backup/selective_export_dialog.dart';
-import '../notes/notes_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -802,38 +799,44 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
       title: Text(context.tr('Alterar senha')),
       content: SizedBox(
         width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _current,
-              obscureText: true,
-              autofocus: true,
-              decoration: InputDecoration(labelText: context.tr('Senha atual')),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _next,
-              obscureText: true,
-              decoration: InputDecoration(labelText: context.tr('Nova senha')),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _confirm,
-              obscureText: true,
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                labelText: context.tr('Confirmar nova senha'),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _current,
+                obscureText: true,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: context.tr('Senha atual'),
+                ),
               ),
-            ),
-            if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              TextField(
+                controller: _next,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: context.tr('Nova senha'),
+                ),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _confirm,
+                obscureText: true,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  labelText: context.tr('Confirmar nova senha'),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -940,33 +943,37 @@ class _RegenerateRecoveryDialogState
         title: Text(context.tr('Nova chave de recuperação')),
         content: SizedBox(
           width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                context.tr(
-                  'A chave atual será invalidada. Informe sua senha para confirmar.',
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _password,
-                obscureText: true,
-                autofocus: true,
-                enabled: !_busy,
-                onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: context.tr('Senha do cofre'),
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  context.tr(
+                    'A chave atual será invalidada. Informe sua senha para confirmar.',
+                  ),
                 ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  autofocus: true,
+                  enabled: !_busy,
+                  onSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Senha do cofre'),
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         actions: [

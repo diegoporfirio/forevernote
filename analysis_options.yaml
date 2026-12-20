@@ -30,7 +30,10 @@ linter:
   # `// ignore_for_file: name_of_lint` syntax on the line or in the file
   # producing the lint.
   rules:
-    # avoid_print: false  # Uncomment to disable the `avoid_print` rule
+    # The codebase has zero print() calls; keep it that way (use
+    # NonFatalErrors.report for best-effort failures instead).
+    avoid_print: true
+    unawaited_futures: true
     # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
 
 # Additional information about this file can be found at

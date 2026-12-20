@@ -5,7 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/vault/auto_lock_scope.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
+
+class _FakeOperationController extends OperationFlagController {
+  _FakeOperationController(this._initial);
+
+  final bool _initial;
+
+  @override
+  bool build() => _initial;
+}
 
 class _FakeVaultController extends VaultController {
   bool lockCalled = false;
@@ -183,6 +191,87 @@ void main() {
     await _setLifecycle(tester, AppLifecycleState.hidden);
     await _setLifecycle(tester, AppLifecycleState.paused);
     expect(fakeVault.lockCalled, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('locks when the operation ends while still in background', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    await database.setSetting('autoLockMinutes', '10');
+    await database.setSetting('autoLockOnBackground', 'true');
+    final fakeVault = _FakeVaultController();
+    final fakeOperation = _FakeOperationController(true);
+    addTearDown(() async {
+      await _setLifecycle(tester, AppLifecycleState.resumed);
+      await tester.runAsync(database.close);
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(() => fakeVault),
+          operationInProgressProvider.overrideWith(() => fakeOperation),
+        ],
+        child: const MaterialApp(
+          home: AutoLockScope(child: Text('conteúdo do cofre')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Backgrounded during a long operation: grace applies, no lock yet.
+    await _setLifecycle(tester, AppLifecycleState.hidden);
+    await tester.pump(const Duration(minutes: 1));
+    expect(fakeVault.lockCalled, isFalse);
+
+    // Operation finishes while still backgrounded: lock now, without
+    // waiting for the 5-minute hard cap.
+    fakeOperation.set(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fakeVault.lockCalled, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('does not lock when the operation ends in foreground', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    await database.setSetting('autoLockMinutes', '10');
+    await database.setSetting('autoLockOnBackground', 'true');
+    final fakeVault = _FakeVaultController();
+    final fakeOperation = _FakeOperationController(true);
+    addTearDown(() async {
+      await _setLifecycle(tester, AppLifecycleState.resumed);
+      await tester.runAsync(database.close);
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(() => fakeVault),
+          operationInProgressProvider.overrideWith(() => fakeOperation),
+        ],
+        child: const MaterialApp(
+          home: AutoLockScope(child: Text('conteúdo do cofre')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    fakeOperation.set(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fakeVault.lockCalled, isFalse);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

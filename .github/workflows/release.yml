@@ -1,5 +1,12 @@
 name: Official release
 
+# Signing jobs run in the `release` GitHub Environment. Before the first
+# official release, configure it in the repository settings
+# (Settings > Environments > release): add the maintainer as a required
+# reviewer so a dispatched release cannot sign unattended. This YAML only
+# references the environment; the protection rules live in GitHub settings
+# and cannot be configured from the repository files.
+
 on:
   workflow_dispatch:
 

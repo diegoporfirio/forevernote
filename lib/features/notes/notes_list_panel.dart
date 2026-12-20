@@ -16,10 +16,8 @@ import 'notes_actions.dart';
 import 'web_clip_dialog.dart';
 import 'template_picker_dialog.dart';
 import 'tag_picker_dialog.dart';
-import 'notes_bulk_actions.dart';
 import '../backup/selective_export_dialog.dart';
 import 'notes_filter_dialog.dart';
-import 'notes_providers.dart';
 
 class NotesListPanel extends ConsumerStatefulWidget {
   const NotesListPanel({

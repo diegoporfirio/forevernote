@@ -2,7 +2,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
-import 'package:forevernote/features/backup/file_backup_settings.dart';
 import 'package:forevernote/providers.dart';
 
 void main() {

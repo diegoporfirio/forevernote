@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -68,7 +70,7 @@ class _QuickCaptureDialogState extends ConsumerState<_QuickCaptureDialog> {
       ref.read(selectedNoteIdProvider.notifier).select(id);
       Navigator.of(context).pop();
       if (router != null) {
-        router.push('/note/$id');
+        unawaited(router.push('/note/$id'));
       }
     } catch (error) {
       if (mounted) {

@@ -10,7 +10,6 @@ import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
-import 'package:forevernote/services/service_providers.dart';
 
 class _FailingScheduler implements ReminderScheduler {
   int scheduleAttempts = 0;

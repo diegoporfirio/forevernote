@@ -52,6 +52,7 @@ void main() {
         newPassword: 'senha-nova',
       );
       expect(updated.vaultId, creation.metadata.vaultId);
+      expect(updated.metadataVersion, creation.metadata.metadataVersion + 1);
       expect(
         updated.passwordKey.cipherText,
         isNot(creation.metadata.passwordKey.cipherText),
@@ -64,6 +65,40 @@ void main() {
         throwsA(isA<VaultUnlockException>()),
       );
     });
+
+    test(
+      'metadataVersion defaults to 1 for legacy JSON and bumps on rewrap',
+      () async {
+        final creation = await crypto.createVault(password: 'senha-versao');
+        expect(creation.metadata.metadataVersion, 1);
+
+        final (_, recovery) = await crypto.rewrapRecovery(
+          metadata: creation.metadata,
+          masterKey: creation.masterKey,
+        );
+        expect(recovery, isNotEmpty);
+
+        final json = creation.metadata.toJson();
+        expect(json['metadataVersion'], 1);
+        final roundTripped = VaultMetadata.fromJson(
+          Map<String, dynamic>.from(json),
+        );
+        expect(roundTripped.metadataVersion, 1);
+
+        // Legacy metadata written before the field existed parses as 1.
+        final legacyJson = Map<String, dynamic>.from(json)
+          ..remove('metadataVersion');
+        final legacy = VaultMetadata.fromJson(legacyJson);
+        expect(legacy.metadataVersion, 1);
+
+        final invalidJson = Map<String, dynamic>.from(json);
+        invalidJson['metadataVersion'] = 0;
+        expect(
+          () => VaultMetadata.fromJson(invalidJson),
+          throwsA(isA<FormatException>()),
+        );
+      },
+    );
 
     test('seals and opens bytes with AAD and detects tampering', () async {
       final creation = await crypto.createVault(password: 'senha');

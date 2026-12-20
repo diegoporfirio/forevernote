@@ -33,6 +33,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - On web, an adopted restore whose target database only opens with the
   legacy stored key now rekeys that database in place instead of
   deleting it.
+- Locking the vault now actually closes the local database connection
+  (reopened on unlock), instead of only hiding the UI; a background
+  operation no longer leaves the vault unlocked until the grace cap
+  expires once it finishes.
+- Credential revocation can no longer be rolled back through an old
+  `vault.json` copy: vault metadata carries a monotonic version bumped on
+  every rewrap, the sealed sync manifest records its hash + version, and
+  devices refuse syncs against older, newer or mismatched metadata.
+- New recovery keys carry a checksum character so transcription typos are
+  detected locally; legacy 52-character keys still work.
+- Fixed dialog overflows when an inline error appears (reminder, template
+  editor, web clipper, change-password and regenerate-recovery dialogs
+  are now scrollable). Face ID/Touch ID permission text is localized
+  (en/pt-BR `InfoPlist.strings`).
 
 ### Changed
 
@@ -46,6 +60,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   service, a web release job, Android AAB alongside the APK, per-artifact
   SHA-256 checksums, and a release gate that also builds web and runs
   the Trusted Types check.
+- Internal structure: the backup controller's sync-manifest cluster moved
+  to `SyncManifestService`, note-editor widgets split into their own
+  files, three `AppDatabase` sections became part-file extensions, the
+  provider barrel now re-exports every provider file, and the analyzer
+  enforces `avoid_print` + `unawaited_futures`.
 
 ## [0.22.9] - 2026-12-19
 

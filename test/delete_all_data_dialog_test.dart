@@ -7,7 +7,6 @@ import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/settings/delete_all_data_dialog.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_storage.dart';
 import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';

@@ -10,11 +10,9 @@ import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/reminders/reminder_scope.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
-import 'package:forevernote/services/service_providers.dart';
 import 'package:go_router/go_router.dart';
 
 class _FakeScheduler implements ReminderScheduler {

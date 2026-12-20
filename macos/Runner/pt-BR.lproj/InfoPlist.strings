@@ -1,0 +1,2 @@
+/* Touch ID usage description shown in System Settings > Privacy. */
+"NSFaceIDUsageDescription" = "Use o Touch ID para desbloquear o seu cofre do ForeverNote.";

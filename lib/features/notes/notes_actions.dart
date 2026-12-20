@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,7 +8,6 @@ import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
-import 'notes_providers.dart';
 
 Future<int?> createNewNote(WidgetRef ref, BuildContext context) async {
   final database = ref.read(databaseProvider);
@@ -36,7 +37,7 @@ Future<int?> createNewNote(WidgetRef ref, BuildContext context) async {
   }
   ref.read(selectedNoteIdProvider.notifier).select(id);
   if (context.mounted && MediaQuery.sizeOf(context).width < 760) {
-    context.push('/note/$id');
+    unawaited(context.push('/note/$id'));
   }
   return id;
 }
@@ -77,7 +78,7 @@ Future<int?> createNoteFromTemplate(
   }
   ref.read(selectedNoteIdProvider.notifier).select(id);
   if (context.mounted && MediaQuery.sizeOf(context).width < 760) {
-    context.push('/note/$id');
+    unawaited(context.push('/note/$id'));
   }
   return id;
 }

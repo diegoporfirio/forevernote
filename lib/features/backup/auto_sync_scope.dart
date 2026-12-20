@@ -5,9 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
-import '../../security/vault_controller.dart';
 import '../../services/maintenance/vault_operation_coordinator.dart';
-import 'sync_status.dart';
 
 enum AutoSyncTrigger { open, resume, periodic, change }
 

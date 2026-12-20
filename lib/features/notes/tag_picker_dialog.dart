@@ -5,7 +5,6 @@ import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
-import 'notes_providers.dart';
 
 Future<void> showTagPickerDialog(
   BuildContext context,

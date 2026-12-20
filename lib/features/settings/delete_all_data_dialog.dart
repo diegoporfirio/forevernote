@@ -4,9 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/app_theme.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
-import '../../security/vault_controller.dart';
 import '../../services/maintenance/delete_all_data_service.dart';
-import '../../services/service_providers.dart';
 
 Future<bool> showDeleteAllDataDialog(
   BuildContext context,

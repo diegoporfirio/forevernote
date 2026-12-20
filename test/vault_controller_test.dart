@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/database_lifecycle.dart';
 import 'package:forevernote/security/biometric_auth.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_crypto.dart';
@@ -192,6 +193,52 @@ void main() {
 
     controller.lock();
     expect(key.every((byte) => byte == 0), isTrue);
+  });
+
+  test('lock suspends and unlock resumes the database lifecycle', () async {
+    final lifecycle = DatabaseLifecycle.instance;
+    lifecycle.resetForTest();
+    addTearDown(lifecycle.resetForTest);
+
+    var closes = 0;
+    var reopens = 0;
+    lifecycle.register(
+      close: () async => closes++,
+      reopen: () async => reopens++,
+    );
+
+    Future<void> until(bool Function() condition) async {
+      for (var attempt = 0; attempt < 200; attempt++) {
+        if (condition()) {
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('Tempo esgotado esperando o lifecycle do banco.');
+    }
+
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+    // Initial load with no vault suspends the bootstrap-opened database.
+    await until(() => closes == 1);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final creation = await controller.createVault(password: 'senha-segura-3');
+    await controller.adoptVault(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    expect(reopens, 1);
+    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+
+    controller.lock();
+    await until(() => closes == 2);
+
+    await controller.unlockWithPassword('senha-segura-3');
+    expect(reopens, 2);
+    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
   });
 
   test('unlocks with a recovery key', () async {

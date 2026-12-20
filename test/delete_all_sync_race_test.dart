@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/security/vault_storage.dart';
@@ -20,7 +19,6 @@ import 'package:forevernote/services/backup/stream_digest.dart';
 import 'package:forevernote/services/maintenance/delete_all_data_service.dart';
 import 'package:forevernote/services/maintenance/vault_operation_coordinator.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
-import 'package:forevernote/services/service_providers.dart';
 import 'package:http/http.dart' as http;
 
 class _MemorySecureStorage extends FlutterSecureStorage {

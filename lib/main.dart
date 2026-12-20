@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'data/app_database.dart';
 import 'data/database_bootstrap.dart';
+import 'data/database_lifecycle.dart';
 import 'l10n/app_strings.dart';
 import 'providers.dart';
 
@@ -49,6 +50,13 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
         await database.close();
         return;
       }
+      // Let the vault controller close this database on lock and reopen
+      // it on unlock (see DatabaseLifecycle). Registered before the
+      // first frame below can trigger a load/lock transition.
+      DatabaseLifecycle.instance.register(
+        close: _closeCurrentDatabase,
+        reopen: _reopenDatabase,
+      );
       setState(() {
         _database = database;
         _error = null;
@@ -69,6 +77,34 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
     }
   }
 
+  Future<void> _closeCurrentDatabase() async {
+    final database = _database;
+    _database = null;
+    await database?.close();
+  }
+
+  Future<void> _reopenDatabase() async {
+    final database = await widget.openDatabase();
+    if (!mounted) {
+      await database.close();
+      return;
+    }
+    setState(() {
+      _database = database;
+      _error = null;
+      _loading = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    DatabaseLifecycle.instance.unregister(
+      close: _closeCurrentDatabase,
+      reopen: _reopenDatabase,
+    );
+    super.dispose();
+  }
+
   void _retry() {
     setState(() {
       _loading = true;
@@ -79,14 +115,16 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const _DatabaseLoadingApp();
-    }
     final error = _error;
     if (error != null) {
       return DatabaseErrorApp(error: error, onRetry: _retry);
     }
-    final database = _database!;
+    final database = _database;
+    if (_loading || database == null) {
+      // A null database while not loading means the vault lock suspended
+      // it; the unlock-triggered reopen swaps a fresh instance in.
+      return const _DatabaseLoadingApp();
+    }
     return ProviderScope(
       key: ObjectKey(database),
       overrides: [

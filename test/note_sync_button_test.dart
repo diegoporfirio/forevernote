@@ -12,7 +12,6 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/notes/note_editor.dart';
 import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_models.dart';
 
 String _delta(String text) => jsonEncode([

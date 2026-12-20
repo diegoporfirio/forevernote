@@ -26,5 +26,42 @@ void main() {
       expect(() => RecoveryKey.decode('ABCU'), throwsFormatException);
       expect(RecoveryKey.isValid('curta'), isFalse);
     });
+
+    test('checksummed encoding round-trips and detects typos', () {
+      final bytes = Uint8List.fromList(
+        List.generate(32, (index) => (index * 13 + 5) % 256),
+      );
+      final encoded = RecoveryKey.encodeWithChecksum(bytes);
+      expect(encoded.length, RecoveryKey.checksummedLength);
+      expect(RecoveryKey.decode(encoded), bytes);
+      expect(RecoveryKey.isValid(encoded), isTrue);
+      expect(
+        RecoveryKey.decode(RecoveryKey.format(encoded).toLowerCase()),
+        bytes,
+      );
+
+      // Flip one body character to a different alphabet character.
+      final replacement = encoded[10] == '0' ? '1' : '0';
+      final tamperedBody =
+          '${encoded.substring(0, 10)}$replacement${encoded.substring(11)}';
+      expect(() => RecoveryKey.decode(tamperedBody), throwsFormatException);
+      expect(RecoveryKey.isValid(tamperedBody), isFalse);
+
+      // Flip the checksum character itself.
+      final last = encoded.length - 1;
+      final tamperedCheck =
+          '${encoded.substring(0, last)}${encoded[last] == '0' ? '1' : '0'}';
+      expect(() => RecoveryKey.decode(tamperedCheck), throwsFormatException);
+    });
+
+    test('legacy 52-character keys still decode', () {
+      final bytes = Uint8List.fromList(
+        List.generate(32, (index) => 255 - index * 3),
+      );
+      final legacy = RecoveryKey.encode(bytes);
+      expect(legacy.length, RecoveryKey.encodedLength);
+      expect(RecoveryKey.decode(legacy), bytes);
+      expect(RecoveryKey.decode(RecoveryKey.format(legacy)), bytes);
+    });
   });
 }

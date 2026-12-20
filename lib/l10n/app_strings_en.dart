@@ -1603,4 +1603,12 @@ const Map<String, String> englishStrings = <String, String>{
       'Invalid sync manifest artifact type.',
   'Versão do manifesto de sincronização não suportada.':
       'Unsupported sync manifest version.',
+  'Não foi possível abrir o banco local. Tente novamente.':
+      'Could not open the local database. Try again.',
+  'Versão dos metadados do cofre inválida.': 'Invalid vault metadata version.',
+  'Os metadados do cofre no Google Drive são mais recentes que os deste aparelho. Feche e abra o app para recarregar os metadados atuais antes de sincronizar.': 'The vault metadata on Google Drive is newer than on this device. Close and reopen the app to reload the current metadata before syncing.',
+  'O vault.json remoto é uma cópia antiga dos metadados do cofre (anterior à última troca de credenciais registrada no manifesto). Nada foi enviado.': 'The remote vault.json is an old copy of the vault metadata (older than the last credential change recorded in the manifest). Nothing was sent.',
+  'O vault.json remoto não corresponde ao manifesto de sincronização. Nada foi enviado.': 'The remote vault.json does not match the sync manifest. Nothing was sent.',
+  'Dígito verificador da chave de recuperação inválido.':
+      'Invalid recovery key check character.',
 };

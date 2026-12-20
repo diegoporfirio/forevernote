@@ -12,10 +12,8 @@ import '../../widgets/dialogs.dart';
 import '../backup/selective_export_dialog.dart';
 import '../backup/sync_status_widgets.dart';
 import '../notes/notes_actions.dart';
-import '../notes/notes_providers.dart';
 import '../notes/quick_switcher_dialog.dart';
 import '../notes/quick_capture_dialog.dart';
-import '../../security/vault_controller.dart';
 
 class Sidebar extends ConsumerWidget {
   const Sidebar({super.key, this.onNavigated});

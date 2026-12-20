@@ -11,7 +11,6 @@ import 'features/backup/file_backup_scope.dart';
 import 'features/vault/auto_lock_scope.dart';
 import 'features/vault/privacy_shield.dart';
 import 'providers.dart';
-import 'router.dart';
 
 class ForeverNoteApp extends ConsumerWidget {
   const ForeverNoteApp({super.key});

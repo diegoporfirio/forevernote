@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,7 +10,6 @@ import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
-import 'notes_providers.dart';
 
 class NoteConflictBanner extends ConsumerWidget {
   const NoteConflictBanner({
@@ -178,7 +179,7 @@ class NoteConflictBanner extends ConsumerWidget {
       case _ConflictAction.openCopy:
         final copyId = conflict.otherNoteId;
         if (copyId != null && context.mounted) {
-          context.push('/note/$copyId');
+          unawaited(context.push('/note/$copyId'));
         }
         return;
     }

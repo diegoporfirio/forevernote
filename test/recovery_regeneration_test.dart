@@ -10,7 +10,6 @@ import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/settings/settings_screen.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

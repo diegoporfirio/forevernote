@@ -20,7 +20,6 @@ import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
 import 'package:forevernote/services/security/snippet_crypto.dart';
 import 'package:forevernote/services/security/snippet_privacy_service.dart';
-import 'package:forevernote/services/service_providers.dart';
 
 const _secret = 'segredo-super-secreto';
 const _password = 'senha-teste-123';

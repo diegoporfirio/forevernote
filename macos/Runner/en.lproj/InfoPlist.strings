@@ -1,0 +1,2 @@
+/* Touch ID usage description shown in System Settings > Privacy. */
+"NSFaceIDUsageDescription" = "Use Touch ID to unlock your ForeverNote vault.";

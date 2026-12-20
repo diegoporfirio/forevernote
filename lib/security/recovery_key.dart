@@ -7,11 +7,45 @@ import '../l10n/app_strings.dart';
 /// The key has 256 bits and is displayed in groups of 4 characters, for example
 /// `7Q4M-...`. The format tolerates hyphens, spaces, and common confusions
 /// (`O` → `0`, `I`/`L` → `1`).
+///
+/// Newly generated keys append one checksum character to the 52-character
+/// body (53 total), so a transcription typo is detected locally instead of
+/// surfacing as a generic unwrap failure. [decode] still accepts the
+/// legacy 52-character form printed by older versions, keeping existing
+/// recovery keys working.
 class RecoveryKey {
   const RecoveryKey._();
 
   static const String alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   static const int byteLength = 32;
+
+  /// Characters in the plain (legacy) encoding of a 32-byte key:
+  /// ceil(256 / 5) = 52, the last carrying a single significant bit.
+  static const int encodedLength = 52;
+
+  /// Characters in the checksummed encoding: body + one checksum char.
+  static const int checksummedLength = encodedLength + 1;
+
+  /// [encode] plus a trailing checksum character. Use for every newly
+  /// generated recovery key.
+  static String encodeWithChecksum(List<int> bytes) {
+    final body = encode(bytes);
+    return '$body${alphabet[_checksumIndex(body)]}';
+  }
+
+  /// Position-sensitive rolling checksum over the body characters. Every
+  /// single-character substitution changes the result (the multiplier is
+  /// coprime with the alphabet size), so the common transcription typo is
+  /// caught before key derivation; rare multi-character collisions still
+  /// fall through to the AES-GCM unwrap, which is authoritative.
+  static int _checksumIndex(String body) {
+    var hash = 0;
+    for (final unit in body.codeUnits) {
+      final value = alphabet.indexOf(String.fromCharCode(unit));
+      hash = (hash * 31 + value + 1) % 32;
+    }
+    return hash;
+  }
 
   static String encode(List<int> bytes) {
     if (bytes.isEmpty) {
@@ -39,10 +73,21 @@ class RecoveryKey {
     if (normalized.isEmpty) {
       throw FormatException(AppStrings.tr('Chave de recuperação vazia.'));
     }
+    var body = normalized;
+    if (normalized.length == checksummedLength) {
+      final expected =
+          alphabet[_checksumIndex(normalized.substring(0, encodedLength))];
+      if (normalized[encodedLength] != expected) {
+        throw FormatException(
+          AppStrings.tr('Dígito verificador da chave de recuperação inválido.'),
+        );
+      }
+      body = normalized.substring(0, encodedLength);
+    }
     final bytes = <int>[];
     int accumulator = 0;
     int bits = 0;
-    for (final unit in normalized.codeUnits) {
+    for (final unit in body.codeUnits) {
       final value = alphabet.indexOf(String.fromCharCode(unit));
       if (value < 0) {
         throw FormatException(

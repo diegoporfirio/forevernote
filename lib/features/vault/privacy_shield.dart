@@ -5,14 +5,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
-import '../../services/security/screen_security.dart';
 
 /// Protects note content from the OS app switcher and background snapshots.
 ///
 /// The overlay is always active: whenever the app is not in the foreground
+/// (starting at `inactive`, the earliest lifecycle signal Flutter exposes)
 /// the content is covered by an opaque placeholder (the child stays mounted so
 /// editors keep their state). On Android, the "block screenshots" preference
 /// is also forwarded to the native FLAG_SECURE channel.
+///
+/// Residual limitation: on iOS/macOS there is no public API to suppress the
+/// system snapshot, and the OS may capture the switcher thumbnail before the
+/// `inactive` callback paints the cover. FLAG_SECURE on Android is the only
+/// platform where capture is fully prevented; elsewhere this is a
+/// best-effort race reduction, verified only by manual device testing.
 class PrivacyShield extends ConsumerStatefulWidget {
   const PrivacyShield({super.key, required this.child});
 

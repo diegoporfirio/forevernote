@@ -11,9 +11,6 @@ import '../../core/formatting.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
-import '../../security/vault_controller.dart';
-import '../../services/service_providers.dart';
-import '../notes/notes_providers.dart';
 
 /// Initializes reminders after the vault unlocks and shows due reminders.
 class ReminderScope extends ConsumerStatefulWidget {

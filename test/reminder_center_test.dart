@@ -9,7 +9,6 @@ import 'package:forevernote/features/reminders/reminder_center_screen.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
-import 'package:forevernote/services/service_providers.dart';
 
 class _FakeScheduler implements ReminderScheduler {
   @override

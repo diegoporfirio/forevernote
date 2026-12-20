@@ -8,9 +8,7 @@ import '../../core/formatting.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../services/enex_importer.dart';
-import '../../services/service_providers.dart';
 import '../../widgets/dialogs.dart';
-import '../notes/notes_providers.dart';
 
 class ImportScreen extends ConsumerStatefulWidget {
   const ImportScreen({super.key});

@@ -118,6 +118,8 @@ class SyncManifest {
     this.latestSnapshotAt,
     this.formatVersion = currentFormatVersion,
     this.artifacts = const [],
+    this.vaultMetadataSha256,
+    this.vaultMetadataVersion,
   });
 
   static const int currentFormatVersion = 2;
@@ -131,6 +133,16 @@ class SyncManifest {
   final DateTime? latestSnapshotAt;
   final int formatVersion;
   final List<SyncManifestArtifact> artifacts;
+
+  /// SHA-256 (hex) of the canonical `vault.json` bytes this manifest was
+  /// published with, and the metadata counter (`VaultMetadata.metadataVersion`)
+  /// at that moment. Together they let other devices refuse a rolled-back
+  /// `vault.json`, which would otherwise silently re-enable revoked
+  /// credentials (old password / old recovery key). Null on manifests
+  /// written before this binding existed; enforcement then falls back to
+  /// the metadata-version comparison alone.
+  final String? vaultMetadataSha256;
+  final int? vaultMetadataVersion;
 
   bool get enforcesArtifacts => formatVersion >= 2;
 
@@ -153,6 +165,9 @@ class SyncManifest {
     'deltaCount': deltaCount,
     'latestSnapshotAt': latestSnapshotAt?.toUtc().toIso8601String(),
     'artifacts': artifacts.map((artifact) => artifact.toJson()).toList(),
+    if (vaultMetadataSha256 != null) 'vaultMetadataSha256': vaultMetadataSha256,
+    if (vaultMetadataVersion != null)
+      'vaultMetadataVersion': vaultMetadataVersion,
   };
 
   factory SyncManifest.fromJson(Map<String, dynamic> json) {
@@ -187,9 +202,26 @@ class SyncManifest {
         AppStrings.tr('Artefatos do manifesto de sincronização inválidos.'),
       );
     }
+    final vaultMetadataSha256 = json['vaultMetadataSha256'];
+    if (vaultMetadataSha256 != null &&
+        (vaultMetadataSha256 is! String ||
+            !RegExp(r'^[0-9a-f]{64}$').hasMatch(vaultMetadataSha256))) {
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização inválido.'),
+      );
+    }
+    final vaultMetadataVersion = json['vaultMetadataVersion'];
+    if (vaultMetadataVersion != null &&
+        (vaultMetadataVersion is! int || vaultMetadataVersion < 1)) {
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização inválido.'),
+      );
+    }
     return SyncManifest(
       vaultId: vaultId,
       sequence: sequence,
+      vaultMetadataSha256: vaultMetadataSha256 as String?,
+      vaultMetadataVersion: vaultMetadataVersion as int?,
       updatedAt:
           DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
           DateTime.now(),

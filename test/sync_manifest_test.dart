@@ -55,6 +55,58 @@ void main() {
     );
   });
 
+  test(
+    'round-trips the vault metadata binding and rejects bad hashes',
+    () async {
+      final bound = SyncManifest(
+        vaultId: 'vault-1',
+        sequence: 11,
+        updatedAt: DateTime.utc(2026, 1, 1),
+        deviceId: 'device-1',
+        snapshotCount: 0,
+        deltaCount: 0,
+        vaultMetadataSha256: 'a' * 64,
+        vaultMetadataVersion: 3,
+      );
+      final bytes = await SyncManifestFile.seal(
+        manifest: bound,
+        masterKey: masterKey,
+      );
+      final opened = await SyncManifestFile.parse(bytes).open(masterKey);
+      expect(opened.vaultMetadataSha256, 'a' * 64);
+      expect(opened.vaultMetadataVersion, 3);
+
+      final badHash = SyncManifest(
+        vaultId: 'vault-1',
+        sequence: 12,
+        updatedAt: DateTime.utc(2026, 1, 1),
+        deviceId: 'device-1',
+        snapshotCount: 0,
+        deltaCount: 0,
+        vaultMetadataSha256: 'not-a-sha256',
+        vaultMetadataVersion: 3,
+      );
+      final badBytes = await SyncManifestFile.seal(
+        manifest: badHash,
+        masterKey: masterKey,
+      );
+      await expectLater(
+        SyncManifestFile.parse(badBytes).open(masterKey),
+        throwsA(isA<FormatException>()),
+      );
+
+      // Legacy manifests without the binding open with null fields.
+      final legacyBytes = await SyncManifestFile.seal(
+        manifest: manifest(sequence: 13),
+        masterKey: masterKey,
+      );
+      final legacyOpened = await SyncManifestFile.parse(legacyBytes)
+          .open(masterKey);
+      expect(legacyOpened.vaultMetadataSha256, isNull);
+      expect(legacyOpened.vaultMetadataVersion, isNull);
+    },
+  );
+
   test('detects rollback and generates a monotonic sequence', () {
     expect(
       SyncIntegrityPolicy.isRollback(remoteSequence: 9, localSequence: 10),

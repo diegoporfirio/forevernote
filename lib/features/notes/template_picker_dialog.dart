@@ -6,7 +6,6 @@ import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
-import 'notes_providers.dart';
 import 'template_editor_dialog.dart';
 
 Future<NoteTemplate?> showTemplatePickerDialog(

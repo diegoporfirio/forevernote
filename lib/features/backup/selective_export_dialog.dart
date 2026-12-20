@@ -8,10 +8,7 @@ import '../../core/formatting.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
-import '../../security/vault_controller.dart';
-import '../../services/service_providers.dart';
 import '../../widgets/dialogs.dart';
-import '../notes/notes_providers.dart';
 
 Future<void> showSelectiveExportDialog(
   BuildContext context,

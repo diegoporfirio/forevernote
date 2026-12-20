@@ -1,0 +1,521 @@
+import 'dart:typed_data';
+
+import '../../core/non_fatal_errors.dart';
+import '../../data/app_database.dart';
+import '../../security/vault_controller.dart';
+import '../backup/google_drive_service.dart';
+import '../backup/snapshot_document.dart';
+import '../backup/snapshot_file.dart';
+import '../backup/stream_digest.dart';
+import '../maintenance/vault_operation_coordinator.dart';
+import 'sync_integrity_policy.dart';
+import 'sync_manifest.dart';
+
+/// Claims an unlisted remote artifact as this device's own upload.
+/// Implemented by the backup controller (needs its prepare pipeline).
+typedef ClaimUnlistedArtifact = Future<SyncManifestArtifact?> Function({
+  required VaultSession session,
+  required String deviceId,
+  required DriveBackupFile file,
+  required SnapshotDocumentKind kind,
+  required VaultOperationToken token,
+  required String? lastOwnSnapshotId,
+  required DateTime? lastCloudSnapshotAt,
+  required AppliedDeltaIndex appliedDeltas,
+});
+
+/// Owns the authenticated sync-manifest packet: downloading and opening
+/// it, guarding `vault.json` overwrites against credential rollback,
+/// publishing new manifests after syncs, and republishing one after a
+/// restore. Extracted from the backup controller, which keeps the
+/// download/merge/restore orchestration and injects the one artifact
+/// operation it owns (claiming unlisted artifacts).
+class SyncManifestService {
+  SyncManifestService(
+    this._db,
+    this._drive, {
+    required this.claimUnlistedArtifact,
+  });
+
+  final AppDatabase _db;
+  final GoogleDriveService _drive;
+  final ClaimUnlistedArtifact claimUnlistedArtifact;
+
+  static const String _pendingArtifactsKey = 'pendingManifestArtifacts';
+
+  static String artifactKey(SnapshotDocumentKind kind, String id) =>
+      '${kind.name}:$id';
+
+  Stream<List<int>> downloadArtifactStream(
+    DriveBackupFile file,
+    SnapshotDocumentKind kind,
+  ) {
+    return kind == SnapshotDocumentKind.snapshot
+        ? _drive.downloadSnapshotStream(file.id, expectedSize: file.size)
+        : _drive.downloadDeltaStream(file.id, expectedSize: file.size);
+  }
+
+  Future<RemoteArtifactDownload> openRemoteArtifact({
+    required DriveBackupFile file,
+    required SnapshotDocumentKind kind,
+    required SyncManifest? manifest,
+    required VaultOperationToken token,
+  }) async {
+    token.throwIfCancelled();
+    final verifiesManifest = manifest != null && manifest.enforcesArtifacts;
+    final entry = verifiesManifest ? manifest.artifactFor(file.id, kind) : null;
+    if (verifiesManifest && entry == null) {
+      throw const SyncIntegrityException(
+        'Um arquivo remoto não está listado no manifesto de sincronização. Nada foi aplicado.',
+      );
+    }
+    final digest = StreamDigest();
+    final input = downloadArtifactStream(
+      file,
+      kind,
+    ).transform(digest.transformer());
+    final opened = await SnapshotFile.openStream(input);
+    return RemoteArtifactDownload(
+      opened: opened,
+      digest: digest,
+      verifiesManifest: verifiesManifest,
+      entry: entry,
+    );
+  }
+
+  Future<String> _hashRemoteArtifact(
+    DriveBackupFile file,
+    SnapshotDocumentKind kind,
+    VaultOperationToken token,
+  ) async {
+    final digest = StreamDigest();
+    final input = downloadArtifactStream(
+      file,
+      kind,
+    ).transform(digest.transformer());
+    await for (final _ in input) {
+      token.throwIfCancelled();
+    }
+    return digest.sha256Hex;
+  }
+
+  Future<void> _clearPendingArtifacts() async {
+    await _db.setSetting(_pendingArtifactsKey, '[]');
+  }
+
+  Future<({Uint8List bytes, SyncManifest manifest})?> downloadManifest(
+    VaultSession session,
+  ) async {
+    final bytes = await _drive.downloadSyncManifest();
+    if (bytes == null) {
+      return null;
+    }
+    final file = SyncManifestFile.parse(bytes);
+    final manifest = await file.open(session.masterKey);
+    if (manifest.vaultId != session.metadata.vaultId) {
+      throw const DriveException(
+        'O manifesto de sincronização pertence a outro cofre.',
+      );
+    }
+    return (bytes: bytes, manifest: manifest);
+  }
+
+  Future<SyncManifest?> readManifest(VaultSession session) async {
+    final downloaded = await downloadManifest(session);
+    return downloaded?.manifest;
+  }
+
+  /// Refuses to overwrite Drive pointers when the remote vault.json belongs
+  /// to a different vault (two vaults sharing one Google account). The
+  /// manifest carries the same check; this guards the unguarded
+  /// vault.json upload path.
+  ///
+  /// Credential-revocation guard: the sealed manifest records the SHA-256
+  /// and counter version of the vault metadata it was published with.
+  /// Restoring an older `vault.json` copy (e.g. from before a password
+  /// change) would silently re-enable the revoked credentials on every
+  /// device, so a remote metadata that is older than this session's, or
+  /// older than / different from the manifest's record, refuses the sync
+  /// instead of being overwritten or accepted. A fresh device that only
+  /// has a consistently rolled-back vault.json+manifest pair cannot
+  /// detect this before the first unlock; the first sync after unlock
+  /// still refuses to overwrite anything newer recorded remotely.
+  Future<void> assertRemoteVaultMatches(VaultSession session) async {
+    final remote = await _drive.downloadVaultMetadata();
+    if (remote == null) {
+      return;
+    }
+    if (remote.vaultId != session.metadata.vaultId) {
+      throw const DriveException(
+        'O Google Drive contém backups de outro cofre. Nada foi enviado.',
+      );
+    }
+    if (remote.metadataVersion > session.metadata.metadataVersion) {
+      throw const DriveException(
+        'Os metadados do cofre no Google Drive são mais recentes que os deste aparelho. Feche e abra o app para recarregar os metadados atuais antes de sincronizar.',
+      );
+    }
+    SyncManifest? manifest;
+    try {
+      manifest = await readManifest(session);
+    } on FormatException {
+      // A structurally corrupt manifest must not block the version check
+      // above; the manifest-bound hash check is skipped for this pass.
+      manifest = null;
+    }
+    final recordedSha = manifest?.vaultMetadataSha256;
+    final recordedVersion = manifest?.vaultMetadataVersion;
+    if (recordedSha != null && recordedVersion != null) {
+      if (remote.metadataVersion < recordedVersion) {
+        throw const DriveException(
+          'O vault.json remoto é uma cópia antiga dos metadados do cofre (anterior à última troca de credenciais registrada no manifesto). Nada foi enviado.',
+        );
+      }
+      if (remote.metadataVersion == recordedVersion &&
+          vaultMetadataSha256(remote) != recordedSha) {
+        throw const DriveException(
+          'O vault.json remoto não corresponde ao manifesto de sincronização. Nada foi enviado.',
+        );
+      }
+    }
+  }
+
+  static bool _sameBytes(Uint8List a, Uint8List b) {
+    if (identical(a, b)) {
+      return true;
+    }
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var index = 0; index < a.length; index++) {
+      if (a[index] != b[index]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<SyncManifest> writeManifest({
+    required VaultSession session,
+    required String deviceId,
+    required int remoteSequence,
+    required int localSequence,
+    required DateTime now,
+    required VaultOperationToken token,
+    required SyncManifest? previousManifest,
+    required Map<String, SyncManifestArtifact> knownArtifacts,
+    required AppliedDeltaIndex appliedDeltas,
+  }) async {
+    token.throwIfCancelled();
+    final carried = <String, SyncManifestArtifact>{...knownArtifacts};
+    final lastOwnSnapshotId = await _db.getSetting('lastOwnSnapshotId');
+    final lastCloudSnapshotAt = DateTime.tryParse(
+      await _db.getSetting('lastCloudSnapshotAt') ?? '',
+    );
+    var remoteSequenceBaseline = remoteSequence;
+    final previousSequence = previousManifest?.sequence ?? 0;
+    if (previousSequence > remoteSequenceBaseline) {
+      remoteSequenceBaseline = previousSequence;
+    }
+    const maxAttempts = 4;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      token.throwIfCancelled();
+      // Re-read the current manifest immediately before writing so artifacts
+      // committed by another device while this sync was running are preserved.
+      ({Uint8List bytes, SyncManifest manifest})? downloaded;
+      try {
+        downloaded = await downloadManifest(session);
+      } on FormatException {
+        if (previousManifest != null) {
+          rethrow;
+        }
+        // A backup with no valid manifest repairs a structurally corrupt file.
+        downloaded = null;
+      }
+      token.throwIfCancelled();
+      final baseline = downloaded?.manifest ?? previousManifest;
+      final observedSequence = downloaded?.manifest.sequence ?? 0;
+      if (observedSequence > remoteSequenceBaseline) {
+        remoteSequenceBaseline = observedSequence;
+      }
+      final sequence = SyncIntegrityPolicy.nextSequence(
+        remoteSequence: remoteSequenceBaseline,
+        localSequence: localSequence,
+      );
+      final snapshots = await _drive.listSnapshots();
+      token.throwIfCancelled();
+      final deltas = await _drive.listDeltas();
+      token.throwIfCancelled();
+      final artifacts = <SyncManifestArtifact>[];
+      Future<void> collect(
+        DriveBackupFile file,
+        SnapshotDocumentKind kind,
+      ) async {
+        token.throwIfCancelled();
+        final key = artifactKey(kind, file.id);
+        final known = carried[key];
+        if (known != null) {
+          final artifact = known.copyWith(name: file.name, sequence: sequence);
+          carried[key] = artifact;
+          artifacts.add(artifact);
+          return;
+        }
+        final previous = baseline?.artifactFor(file.id, kind);
+        if (previous != null) {
+          final artifact = previous.copyWith(name: file.name);
+          carried[key] = artifact;
+          artifacts.add(artifact);
+          return;
+        }
+        if (baseline != null && baseline.enforcesArtifacts) {
+          final claimed = await claimUnlistedArtifact(
+            session: session,
+            deviceId: deviceId,
+            file: file,
+            kind: kind,
+            token: token,
+            lastOwnSnapshotId: lastOwnSnapshotId,
+            lastCloudSnapshotAt: lastCloudSnapshotAt,
+            appliedDeltas: appliedDeltas,
+          );
+          if (claimed != null) {
+            final artifact = claimed.copyWith(
+              name: file.name,
+              sequence: sequence,
+            );
+            carried[key] = artifact;
+            artifacts.add(artifact);
+          }
+          // A file that is not listed in the current authenticated manifest
+          // and cannot be proven as this device's own upload is unexpected;
+          // never bless it into a new manifest.
+          return;
+        }
+        final digest = await _hashRemoteArtifact(file, kind, token);
+        token.throwIfCancelled();
+        final artifact = SyncManifestArtifact(
+          id: file.id,
+          name: file.name,
+          kind: kind,
+          sha256: digest,
+          sequence: sequence,
+        );
+        carried[key] = artifact;
+        artifacts.add(artifact);
+      }
+
+      for (final file in snapshots) {
+        await collect(file, SnapshotDocumentKind.snapshot);
+      }
+      for (final file in deltas) {
+        await collect(file, SnapshotDocumentKind.delta);
+      }
+      final manifest = SyncManifest(
+        vaultId: session.metadata.vaultId,
+        sequence: sequence,
+        updatedAt: now,
+        deviceId: deviceId,
+        snapshotCount: snapshots.length,
+        deltaCount: deltas.length,
+        latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
+        formatVersion: SyncManifest.currentFormatVersion,
+        artifacts: artifacts,
+        vaultMetadataSha256: vaultMetadataSha256(session.metadata),
+        vaultMetadataVersion: session.metadata.metadataVersion,
+      );
+      final bytes = await SyncManifestFile.seal(
+        manifest: manifest,
+        masterKey: session.masterKey,
+      );
+      token.throwIfCancelled();
+      await _drive.uploadSyncManifest(bytes);
+      token.throwIfCancelled();
+      final verified = await _drive.downloadSyncManifest();
+      if (verified != null && _sameBytes(verified, bytes)) {
+        await _db.setSetting('syncManifestSequence', '$sequence');
+        await _clearPendingArtifacts();
+        return manifest;
+      }
+      // Another device replaced the manifest concurrently. Keep every artifact
+      // we accepted or uploaded and merge it with the latest remote manifest.
+      for (final artifact in artifacts) {
+        carried[artifactKey(artifact.kind, artifact.id)] = artifact;
+      }
+      remoteSequenceBaseline = sequence;
+    }
+    throw const SyncIntegrityException(
+      'Outro aparelho atualizou o manifesto de sincronização ao mesmo tempo. Tente sincronizar novamente.',
+    );
+  }
+
+  Future<void> publishAfterRestore({
+    required Uint8List masterKey,
+    required String vaultId,
+    required VaultOperationToken token,
+  }) async {
+    try {
+      // A restore is an explicit user action; accept the remote manifest on
+      // the next sync even if it has a lower sequence.
+      await _db.setSetting('syncManifestSequence', '0');
+      token.throwIfCancelled();
+      if (!_drive.isConfigured || !await _drive.hasSavedSession()) {
+        return;
+      }
+      token.throwIfCancelled();
+      final remoteManifestBytes = await _drive.downloadSyncManifest();
+      token.throwIfCancelled();
+      if (remoteManifestBytes != null) {
+        try {
+          final remoteManifest = await SyncManifestFile.parse(
+            remoteManifestBytes,
+          ).open(masterKey);
+          if (remoteManifest.vaultId != vaultId) {
+            return;
+          }
+        } catch (_) {
+          // A manifest that cannot be opened with this vault's key belongs to
+          // another vault or was tampered with. Never overwrite it.
+          return;
+        }
+      }
+      final remoteMetadata = await _drive.downloadVaultMetadata();
+      token.throwIfCancelled();
+      if (remoteMetadata != null && remoteMetadata.vaultId != vaultId) {
+        return;
+      }
+      final snapshots = await _drive.listSnapshots();
+      token.throwIfCancelled();
+      final deltas = await _drive.listDeltas();
+      token.throwIfCancelled();
+      const localSequence = 0;
+      final sequence = SyncIntegrityPolicy.nextSequence(
+        remoteSequence: 0,
+        localSequence: localSequence,
+      );
+      final artifacts = <SyncManifestArtifact>[];
+      var foreignVault = false;
+      Future<void> inspect(
+        DriveBackupFile file,
+        SnapshotDocumentKind kind,
+      ) async {
+        if (foreignVault) {
+          return;
+        }
+        token.throwIfCancelled();
+        final artifact = await openRemoteArtifact(
+          file: file,
+          kind: kind,
+          manifest: null,
+          token: token,
+        );
+        token.throwIfCancelled();
+        final parsed = artifact.opened.file;
+        if (parsed.metadata.vaultId != vaultId) {
+          await artifact.opened.cancel();
+          foreignVault = true;
+          return;
+        }
+        await artifact.opened.drain();
+        final digest = artifact.verifyDigest();
+        artifacts.add(
+          SyncManifestArtifact(
+            id: file.id,
+            name: file.name,
+            kind: kind,
+            sha256: digest,
+            sequence: sequence,
+          ),
+        );
+      }
+
+      for (final snapshot in snapshots) {
+        await inspect(snapshot, SnapshotDocumentKind.snapshot);
+      }
+      for (final delta in deltas) {
+        await inspect(delta, SnapshotDocumentKind.delta);
+      }
+      if (foreignVault) {
+        return;
+      }
+      final manifest = SyncManifest(
+        vaultId: vaultId,
+        sequence: sequence,
+        updatedAt: DateTime.now(),
+        deviceId: await _db.getOrCreateDeviceId(),
+        snapshotCount: snapshots.length,
+        deltaCount: deltas.length,
+        latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
+        formatVersion: SyncManifest.currentFormatVersion,
+        artifacts: artifacts,
+        // Record the metadata this restore is publishing (the remote
+        // vault.json just verified to belong to this vault), falling
+        // back to no binding when there is none.
+        vaultMetadataSha256: remoteMetadata == null
+            ? null
+            : vaultMetadataSha256(remoteMetadata),
+        vaultMetadataVersion: remoteMetadata?.metadataVersion,
+      );
+      final bytes = await SyncManifestFile.seal(
+        manifest: manifest,
+        masterKey: masterKey,
+      );
+      token.throwIfCancelled();
+      await _drive.uploadSyncManifest(bytes);
+      token.throwIfCancelled();
+      await _db.setSetting('syncManifestSequence', '$sequence');
+    } on VaultOperationCancelled {
+      rethrow;
+    } catch (error) {
+      // A restore already succeeded; the next sync will refresh the manifest.
+      NonFatalErrors.report(error, context: 'backup:publish-manifest');
+    }
+  }
+}
+
+/// A remote artifact opened for verification: the sealed stream, the
+/// running digest over its ciphertext, and the manifest entry it must
+/// match (when the manifest enforces artifacts).
+class RemoteArtifactDownload {
+  const RemoteArtifactDownload({
+    required this.opened,
+    required this.digest,
+    required this.verifiesManifest,
+    required this.entry,
+  });
+
+  final SnapshotFileStream opened;
+  final StreamDigest digest;
+  final bool verifiesManifest;
+  final SyncManifestArtifact? entry;
+
+  String verifyDigest() {
+    final actual = digest.sha256Hex;
+    if (verifiesManifest && entry != null && entry!.sha256 != actual) {
+      throw const SyncIntegrityException(
+        'O conteúdo de um arquivo remoto não corresponde ao manifesto de sincronização. Nada foi aplicado.',
+      );
+    }
+    return actual;
+  }
+}
+
+/// Deltas already applied by this device. [ids] holds Drive file IDs (the
+/// stable identity); [legacyNames] holds not-yet-migrated names from the
+/// pre-table `appliedDeltaFiles` setting, matched by name until the sync
+/// listing resolves them to IDs.
+class AppliedDeltaIndex {
+  AppliedDeltaIndex({Set<String>? ids, Set<String>? legacyNames})
+    : ids = ids ?? <String>{},
+      legacyNames = legacyNames ?? <String>{};
+
+  final Set<String> ids;
+  final Set<String> legacyNames;
+
+  bool isApplied(DriveBackupFile file) =>
+      ids.contains(file.id) || legacyNames.contains(file.name);
+
+  void record(String id, String name) {
+    ids.add(id);
+    legacyNames.remove(name);
+  }
+}

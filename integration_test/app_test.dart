@@ -6,7 +6,6 @@ import 'package:forevernote/app.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
-import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_storage.dart';
 import 'package:integration_test/integration_test.dart';
 
