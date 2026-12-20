@@ -248,7 +248,12 @@ void main() {
       findsOneWidget,
     );
     final images = tester.widgetList<Image>(find.byType(Image));
-    expect(images.any((image) => image.image is MemoryImage), isTrue);
+    expect(
+      images.any(
+        (image) => (image.image is MemoryImage || image.image is ResizeImage),
+      ),
+      isTrue,
+    );
     expect(find.text('foto.png'), findsOneWidget);
 
     expect(find.text('nota.txt'), findsOneWidget);
@@ -318,7 +323,10 @@ void main() {
       expect(
         tester
             .widgetList<Image>(find.byType(Image))
-            .any((image) => image.image is MemoryImage),
+            .any(
+              (image) =>
+                  (image.image is MemoryImage || image.image is ResizeImage),
+            ),
         isTrue,
       );
 

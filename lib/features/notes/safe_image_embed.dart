@@ -31,6 +31,7 @@ class SafeImageEmbedBuilder extends EmbedBuilder {
           child: Image.memory(
             bytes,
             semanticLabel: context.tr('Imagem da nota'),
+            cacheWidth: 1600,
             fit: BoxFit.contain,
             errorBuilder: (context, error, stackTrace) =>
                 _BlockedImagePlaceholder(

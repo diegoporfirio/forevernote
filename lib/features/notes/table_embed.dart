@@ -353,7 +353,7 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
     }
     final palette = context.palette;
     final readOnly = widget.embedContext.readOnly;
-    final actionWidth = readOnly ? 0.0 : 34.0;
+    final actionWidth = readOnly ? 0.0 : 44.0;
 
     return Actions(
       actions: _cellActions,
@@ -457,7 +457,7 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
   ) {
     final palette = context.palette;
     return Container(
-      height: 28,
+      height: 44,
       color: palette.surfaceMuted.withValues(alpha: 0.45),
       child: Row(
         children: [
@@ -479,8 +479,8 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints.tightFor(
-                    width: 28,
-                    height: 24,
+                    width: 44,
+                    height: 44,
                   ),
                 ),
               ),
@@ -574,8 +574,8 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints.tightFor(
-                    width: 28,
-                    height: 28,
+                    width: 44,
+                    height: 44,
                   ),
                 ),
               ),
@@ -592,7 +592,7 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
       foregroundColor: color,
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      minimumSize: const Size(0, 30),
+      minimumSize: const Size(0, 44),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
 

@@ -46,7 +46,11 @@ class FileBackupService {
     final access = await const FolderBookmarkService().startAccess(bookmark);
     final targetFolder = access?.path ?? folder;
     final file = File(p.join(targetFolder, fileName));
-    final temp = File('${file.path}.tmp');
+    // Unique temp name: a fixed `.tmp` name made concurrent same-name saves
+    // collide on the same path and could publish a torn file.
+    final temp = File(
+      '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
     RandomAccessFile? output;
     try {
       output = await temp.open(mode: FileMode.write);
@@ -55,6 +59,8 @@ class FileBackupService {
           await output.writeFrom(chunk);
         }
       }
+      // Flush buffered bytes to the OS before the atomic rename so a crash
+      // cannot publish a zero/torn file under the final backup name.
       await output.flush();
       await output.close();
       output = null;

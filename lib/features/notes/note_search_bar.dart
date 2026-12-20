@@ -202,7 +202,7 @@ class NoteSearchBarState extends State<NoteSearchBar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
-        final buttonSize = compact ? 36.0 : 32.0;
+        final buttonSize = compact ? 44.0 : 44.0;
         final iconSize = compact ? 20.0 : 18.0;
 
         return Center(

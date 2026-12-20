@@ -27,6 +27,12 @@ class _QuickSwitcherDialogState extends ConsumerState<_QuickSwitcherDialog> {
   final _controller = TextEditingController();
   String _query = '';
 
+  // Lowercased search corpus, rebuilt only when the notes list identity
+  // changes instead of re-lowercasing every note on each keystroke.
+  List<Note>? _cachedNotes;
+  List<String> _lowerTitles = const [];
+  List<String> _lowerPlainTexts = const [];
+
   @override
   void dispose() {
     _controller.dispose();
@@ -47,17 +53,25 @@ class _QuickSwitcherDialogState extends ConsumerState<_QuickSwitcherDialog> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final notes = ref.watch(allActiveNotesProvider).value ?? const <Note>[];
+    if (!identical(_cachedNotes, notes)) {
+      _cachedNotes = notes;
+      _lowerTitles = [for (final note in notes) note.title.toLowerCase()];
+      _lowerPlainTexts = [
+        for (final note in notes) note.plainText.toLowerCase(),
+      ];
+    }
     final query = _query.trim().toLowerCase();
-    final filtered = query.isEmpty
-        ? notes
-        : notes
-              .where(
-                (note) =>
-                    note.title.toLowerCase().contains(query) ||
-                    note.plainText.toLowerCase().contains(query),
-              )
-              .toList();
-    final visible = filtered.take(60).toList();
+    final visible = <Note>[];
+    if (query.isEmpty) {
+      visible.addAll(notes.take(60));
+    } else {
+      for (var i = 0; i < notes.length && visible.length < 60; i++) {
+        if (_lowerTitles[i].contains(query) ||
+            _lowerPlainTexts[i].contains(query)) {
+          visible.add(notes[i]);
+        }
+      }
+    }
     return AlertDialog(
       title: Text(context.tr('Ir para a nota')),
       contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),

@@ -464,7 +464,21 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       onTap: () {
                         unawaited(
-                          ref.read(searchIndexServiceProvider).reindexAll(),
+                          ref
+                              .read(searchIndexServiceProvider)
+                              .reindexAll()
+                              .catchError((Object error) {
+                                if (context.mounted) {
+                                  showAppSnack(
+                                    context,
+                                    context.tr(
+                                      'Não foi possível reindexar: {error}',
+                                      args: {'error': error},
+                                    ),
+                                    error: true,
+                                  );
+                                }
+                              }),
                         );
                         showAppSnack(
                           context,

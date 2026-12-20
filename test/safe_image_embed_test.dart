@@ -82,7 +82,9 @@ void main() {
     expect(
       tester
           .widgetList<Image>(find.byType(Image))
-          .every((image) => image.image is MemoryImage),
+          .every(
+            (image) => image.image is MemoryImage || image.image is ResizeImage,
+          ),
       isTrue,
     );
     expect(downloadCalls, 0);
@@ -96,6 +98,11 @@ void main() {
     expect(serialized, contains(png));
     final images = tester.widgetList<Image>(find.byType(Image));
     expect(images.length, 3);
-    expect(images.every((image) => image.image is MemoryImage), isTrue);
+    expect(
+      images.every(
+        (image) => image.image is MemoryImage || image.image is ResizeImage,
+      ),
+      isTrue,
+    );
   });
 }

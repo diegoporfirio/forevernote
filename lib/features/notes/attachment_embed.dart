@@ -264,6 +264,8 @@ class _ImageAttachmentCard extends StatelessWidget {
           child: Image.memory(
             attachment.bytes,
             semanticLabel: attachment.name,
+            // Bound decode size: previews never need more than this.
+            cacheWidth: 1200,
             fit: BoxFit.contain,
             errorBuilder: (context, error, stackTrace) => Padding(
               padding: const EdgeInsets.all(16),

@@ -179,4 +179,39 @@ void main() {
       expect((manifest['notes'] as List).single['title'], 'Nota portátil');
     },
   );
+
+  test('failed conversions are omitted and flagged in the manifest', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Quebrada',
+      content: jsonEncode([
+        {'insert': 'algo\n'},
+      ]),
+    );
+    // Corrupt the stored delta while keeping a non-empty plain text, so
+    // the Markdown converter fails and returns empty.
+    await database.customStatement(
+      "UPDATE notes SET content = 'não-json', plain_text = 'texto real' "
+      'WHERE id = $noteId',
+    );
+
+    final bytes = await SelectiveExportService(database)
+        .exportZip(noteIds: [noteId], includeHtml: false);
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final names = archive.files.map((file) => file.name).toList();
+    expect(names.where((name) => name.endsWith('.md')), isEmpty);
+
+    final manifest = jsonDecode(
+      utf8.decode(
+        archive.files
+            .firstWhere((file) => file.name == 'manifest.json')
+            .content,
+      ),
+    ) as Map<String, dynamic>;
+    final entry = (manifest['notes'] as List).single as Map<String, dynamic>;
+    expect(entry['title'], 'Quebrada');
+    expect(entry['error'], 'conversion-failed');
+    expect(entry['files'], isEmpty);
+  });
 }

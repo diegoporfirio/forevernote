@@ -238,17 +238,28 @@ class SelectiveExportService {
       final rawTitle = note.title.trim().isEmpty ? 'Nota' : note.title.trim();
       final baseName = _uniqueStem(rawTitle, note.id, usedNames);
       final files = <String>[];
+      String? exportError;
       if (includeMarkdown) {
         final markdown = markdownService.exportDelta(content);
-        final path = 'notes/$baseName.md';
-        archive.add(ArchiveFile.string(path, markdown));
-        files.add(path);
+        if (markdown.trim().isEmpty && note.plainText.trim().isNotEmpty) {
+          // Converters swallow failures as ''; never ship an empty file
+          // pretending the note exported fine — record it in the manifest.
+          exportError = 'conversion-failed';
+        } else {
+          final path = 'notes/$baseName.md';
+          archive.add(ArchiveFile.string(path, markdown));
+          files.add(path);
+        }
       }
       if (includeHtml) {
         final html = htmlService.exportDelta(content, title: rawTitle);
-        final path = 'notes/$baseName.html';
-        archive.add(ArchiveFile.string(path, html));
-        files.add(path);
+        if (html.trim().isEmpty && note.plainText.trim().isNotEmpty) {
+          exportError = 'conversion-failed';
+        } else {
+          final path = 'notes/$baseName.html';
+          archive.add(ArchiveFile.string(path, html));
+          files.add(path);
+        }
       }
       manifestNotes.add({
         'id': note.id,
@@ -256,6 +267,7 @@ class SelectiveExportService {
         'createdAt': note.createdAt.toUtc().toIso8601String(),
         'updatedAt': note.updatedAt.toUtc().toIso8601String(),
         'files': files,
+        'error': ?exportError,
       });
     }
 

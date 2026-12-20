@@ -30,7 +30,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     surface: Color(0xFFFFFDF8),
     surfaceMuted: Color(0xFFF0EBE1),
     ink: Color(0xFF211F1B),
-    inkMuted: Color(0xFF716B60),
+    inkMuted: Color(0xFF655E52),
     accent: Color(0xFF9A4D26),
     divider: Color(0xFFE5DED2),
     sidebar: Color(0xFFF2EDE4),

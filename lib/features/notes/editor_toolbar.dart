@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -36,7 +35,10 @@ class EditorToolbar extends StatefulWidget {
 }
 
 class _EditorToolbarState extends State<EditorToolbar> {
-  StreamSubscription<DocChange>? _changesSubscription;
+  // Signature of the selection attributes the toolbar renders; identical
+  // signatures skip the rebuild (typing fires the controller listener on
+  // every keystroke even when no button state changes).
+  String? _lastAttributeSignature;
 
   @override
   void initState() {
@@ -54,22 +56,37 @@ class _EditorToolbarState extends State<EditorToolbar> {
   }
 
   void _attachController(QuillController controller) {
+    // A single listener suffices: QuillController notifies on both document
+    // and selection changes, so the separate `changes` stream subscription
+    // only double-fired setState per keystroke.
     controller.addListener(_handleControllerChange);
-    _changesSubscription = controller.changes.listen((_) {
-      _handleControllerChange();
-    });
+    _lastAttributeSignature = _signatureOf(controller);
   }
 
   void _detachController(QuillController controller) {
     controller.removeListener(_handleControllerChange);
-    unawaited(_changesSubscription?.cancel());
-    _changesSubscription = null;
+  }
+
+  String _signatureOf(QuillController controller) {
+    final attributes = controller.getSelectionStyle().attributes;
+    final entries =
+        attributes.entries.map((e) => '${e.key}=${e.value.value}').toList()
+          ..sort();
+    // Undo/redo availability is rendered too and changes independently of
+    // the selection attributes.
+    return '${controller.hasUndo}|${controller.hasRedo}|${entries.join('|')}';
   }
 
   void _handleControllerChange() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) {
+      return;
     }
+    final signature = _signatureOf(widget.controller);
+    if (signature == _lastAttributeSignature) {
+      return;
+    }
+    _lastAttributeSignature = signature;
+    setState(() {});
   }
 
   @override

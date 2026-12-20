@@ -21,10 +21,31 @@ class SearchIndexService {
     if (_initialized) {
       return;
     }
-    _initialized = true;
+    // Transient OCR/extraction failures land in a terminal 'failed' state
+    // that the pending-only drain never revisits. Give them one retry per
+    // app launch by resetting failed rows to pending here.
+    await _resetTerminalFailures();
     await _ensureAttachmentRows();
     await _ensureInlineImageRows();
     await _setupFts();
+    // Only mark initialized after the work succeeded: if one step throws
+    // (e.g. the inline-image backfill), a later initialize() can retry
+    // instead of the session being permanently skipped.
+    _initialized = true;
+  }
+
+  Future<void> _resetTerminalFailures() async {
+    try {
+      await (database.update(database.attachmentTexts)
+            ..where((row) => row.status.equals('failed')))
+          .write(const AttachmentTextsCompanion(status: Value('pending')));
+      await (database.update(database.noteImageTexts)
+            ..where((row) => row.status.equals('failed')))
+          .write(const NoteImageTextsCompanion(status: Value('pending')));
+    } catch (_) {
+      // Tables may not exist on very old databases yet; the ensure-steps
+      // below (and migrations) cover that path.
+    }
   }
 
   /// Rebuilds derived search data after a backup or recovery-point restore.

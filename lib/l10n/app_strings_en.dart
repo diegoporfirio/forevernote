@@ -1630,4 +1630,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Arquivo .enex inválido: entidades XML não são suportadas.':
       'Invalid .enex file: XML entities are not supported.',
   '{errors} nota(s) não importada(s); {dups} duplicada(s) ignorada(s); {skipped} recurso(s) inválido(s); {truncated} nome(s) truncado(s).': '{errors} note(s) not imported; {dups} duplicate(s) skipped; {skipped} invalid resource(s); {truncated} name(s) truncated.',
+  'resultado vazio': 'empty result',
+  'Não foi possível reindexar: {error}': 'Could not reindex: {error}',
 };

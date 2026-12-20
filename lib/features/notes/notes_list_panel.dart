@@ -218,7 +218,20 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
       message,
       actionLabel: AppStrings.tr('Desfazer'),
       onAction: () async {
-        await service.restore(snapshots);
+        try {
+          await service.restore(snapshots);
+        } catch (error) {
+          if (mounted) {
+            showAppSnack(
+              context,
+              AppStrings.tr(
+                'Não foi possível concluir a ação: {error}',
+                args: {'error': error},
+              ),
+              error: true,
+            );
+          }
+        }
       },
     );
   }
@@ -493,8 +506,16 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                               ),
                               if (filter.view == NotesView.trash &&
                                   notes.isNotEmpty)
-                                InkWell(
-                                  onTap: _emptyTrash,
+                                TextButton(
+                                  onPressed: _emptyTrash,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    minimumSize: const Size(0, 44),
+                                    tapTargetSize: MaterialTapTargetSize.padded,
+                                  ),
                                   child: Text(
                                     context.tr('Esvaziar'),
                                     style: context.texts.bodySmall?.copyWith(
@@ -722,21 +743,25 @@ class _SearchSnippet extends StatelessWidget {
             ),
             if (onOpenSource != null) ...[
               const SizedBox(width: 4),
-              InkWell(
-                onTap: onOpenSource,
-                borderRadius: BorderRadius.circular(999),
-                child: Padding(
+              TextButton(
+                onPressed: onOpenSource,
+                style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+                    horizontal: 12,
+                    vertical: 10,
                   ),
-                  child: Text(
-                    context.tr('Abrir'),
-                    style: context.texts.bodySmall?.copyWith(
-                      fontSize: 10.5,
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  minimumSize: const Size(0, 44),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                child: Text(
+                  context.tr('Abrir'),
+                  style: context.texts.bodySmall?.copyWith(
+                    fontSize: 10.5,
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),

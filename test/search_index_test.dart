@@ -45,6 +45,42 @@ String _delta(String text) => jsonEncode([
 ]);
 
 void main() {
+  test('initialize retries attachments stuck in the failed state', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Retry',
+      content: _delta('texto'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-retry',
+        noteId: noteId,
+        name: 'retry.pdf',
+        mimeType: 'application/pdf',
+        size: 4,
+        sha256: 'abc',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+      ),
+    );
+    // Simulate a previous session where extraction terminally failed.
+    await database.customStatement(
+      "UPDATE attachment_texts SET status = 'failed'",
+    );
+
+    final extractor = _FakeExtractor('texto recuperado');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    expect((await database.getAttachmentText('pdf-retry'))?.status, 'pending');
+
+    await service.processPending();
+    expect((await database.getAttachmentText('pdf-retry'))?.status, 'done');
+    expect(extractor.calls, greaterThan(0));
+  });
+
   test('indexes note text and attachment text for full-text search', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
