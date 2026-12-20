@@ -1,5 +1,7 @@
 import 'package:sqlite3/wasm.dart';
 
+import 'cipher_pragmas.dart';
+
 // Drift uses /database inside the virtual file system.
 const String webDatabasePath = '/database';
 
@@ -13,6 +15,9 @@ CommonDatabase openEncryptedWebDatabase(
     webDatabasePath,
     vfs: 'multipleciphers-${fileSystem.name}',
   );
+  // Same pinned codec parameters as native SQLCipher, applied before
+  // the key. Unrecognized pragmas are no-ops in SQLite.
+  applyPinnedCipherPragmas(raw.execute);
   raw.execute("PRAGMA key = '$key';");
   return raw;
 }

@@ -94,7 +94,11 @@ void main() {
     expect(snapshot.media, hasLength(1));
     expect(snapshot.notes.single['content'], isNot(contains('data:image')));
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-export');
     final session = VaultSession(
       metadata: creation.metadata,

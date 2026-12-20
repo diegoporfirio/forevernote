@@ -469,7 +469,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-backup');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -506,8 +510,8 @@ void main() {
       await database.createNote(title: 'Stream', content: _delta('conteúdo'));
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-stream');
@@ -545,7 +549,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-sync');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -596,7 +604,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-restore');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -653,7 +665,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final vaultA = await crypto.createVault(password: 'senha-cofre-a');
     final vaultB = await crypto.createVault(password: 'senha-cofre-b');
 
@@ -721,8 +737,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final vaultA = await crypto.createVault(password: 'senha-cofre-a');
@@ -798,8 +814,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final vaultA = await crypto.createVault(password: 'senha-cofre-a');
@@ -883,8 +899,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final vaultA = await crypto.createVault(password: 'senha-cofre-a');
@@ -977,8 +993,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final vaultA = await crypto.createVault(password: 'senha-cofre-a');
@@ -1038,8 +1054,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final vaultA = await crypto.createVault(password: 'senha-cofre-a');
@@ -1103,7 +1119,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-local');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1148,7 +1168,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-a');
     final other = await crypto.createVault(password: 'senha-b');
     final session = VaultSession(
@@ -1191,7 +1215,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-corrompido');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1229,7 +1257,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-lembrete');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1274,7 +1306,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-bootstrap');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1324,7 +1360,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-deltas');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1367,7 +1407,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-cobertura');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1419,8 +1463,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-prune');
@@ -1431,8 +1475,15 @@ void main() {
 
       await database.setSetting('backupRetentionCount', '1');
       final now = DateTime.now();
+      // Valid sealed snapshots, so they are listed in the manifest and
+      // retention pruning actually attempts (and fails) to delete.
+      final oldDocument = await SnapshotDocument.capture(database);
       for (var i = 0; i < 3; i++) {
-        drive.snapshots['old$i.fnec'] = Uint8List(0);
+        drive.snapshots['old$i.fnec'] = await SnapshotFile.seal(
+          document: oldDocument,
+          metadata: creation.metadata,
+          masterKey: creation.masterKey,
+        );
         drive.snapshotDates['old$i.fnec'] = now.subtract(Duration(days: i + 1));
       }
       drive.failDeletes = true;
@@ -1464,7 +1515,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-dono');
     final other = await crypto.createVault(password: 'senha-outro');
     final session = VaultSession(
@@ -1500,8 +1555,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-dono');
@@ -1544,7 +1599,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-rollback');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1594,7 +1653,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-sem-manifesto');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1622,7 +1685,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-manifesto');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1666,7 +1733,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-meta');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1699,7 +1770,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-antiga-1');
     final rotated = await crypto.rewrapPassword(
       metadata: creation.metadata,
@@ -1756,8 +1831,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-atual-1');
@@ -1825,7 +1900,11 @@ void main() {
     addTearDown(containerA.dispose);
     addTearDown(containerB.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-delta');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -1878,16 +1957,32 @@ void main() {
     addTearDown(container.dispose);
 
     await database.setSetting('backupRetentionCount', '2');
-    for (var index = 0; index < 3; index++) {
-      drive.snapshots['antigo_$index.fnec'] = Uint8List.fromList([index]);
-    }
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-retencao');
     final session = VaultSession(
       metadata: creation.metadata,
       masterKey: creation.masterKey,
     );
+
+    // Old backups are valid sealed snapshots: a garbage/unverifiable
+    // file is never blessed into the manifest, so it is (deliberately)
+    // never pruned either.
+    final oldDocument = await SnapshotDocument.capture(database);
+    for (var index = 0; index < 3; index++) {
+      drive.snapshots['antigo_$index.fnec'] = await SnapshotFile.seal(
+        document: oldDocument,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.snapshotDates['antigo_$index.fnec'] = DateTime.now().subtract(
+        Duration(days: index + 1),
+      );
+    }
 
     await _waitUntilReady(container);
     expect(
@@ -1938,8 +2033,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-mesmo');
@@ -2019,8 +2114,8 @@ void main() {
       addTearDown(macContainer.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-tabela');
@@ -2116,8 +2211,8 @@ void main() {
       addTearDown(secondContainer.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-relogio');
@@ -2180,8 +2275,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final vaultA = await crypto.createVault(password: 'senha-cofre-a');
@@ -2249,7 +2344,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-delta-restore');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -2297,7 +2396,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-snap-delta');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -2347,8 +2450,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-cursor');
@@ -2398,7 +2501,11 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-parcial');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -2458,8 +2565,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-replay');
@@ -2550,8 +2657,8 @@ void main() {
       );
       addTearDown(container.dispose);
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-saude');
@@ -2602,8 +2709,8 @@ void main() {
       );
       addTearDown(container.dispose);
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(
@@ -2668,8 +2775,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-ignora');
@@ -2756,7 +2863,11 @@ void main() {
     addTearDown(containerA.dispose);
     addTearDown(containerB.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-pendente');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -2832,7 +2943,11 @@ void main() {
     addTearDown(containerA.dispose);
     addTearDown(containerB.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-corrida');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -2905,8 +3020,8 @@ void main() {
       addTearDown(containerB.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-retry');
@@ -2969,8 +3084,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-orfa');
@@ -3039,8 +3154,8 @@ void main() {
       addTearDown(container.dispose);
 
       final crypto = VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       );
       final creation = await crypto.createVault(password: 'senha-snap-orfa');

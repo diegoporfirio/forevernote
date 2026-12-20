@@ -40,8 +40,8 @@ class _TestSnippetCrypto extends SnippetCrypto {
       version: EncryptedSnippetPayload.currentVersion,
       hint: hint,
       salt: Uint8List(16),
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
       nonce: Uint8List(12),
       cipherText: Uint8List.fromList(clear.map((byte) => byte ^ 0x5A).toList()),
@@ -234,8 +234,8 @@ void main() {
         }
 
         final vault = await VaultCrypto(
-          memoryKib: 1024,
-          iterations: 1,
+          memoryKib: 16 * 1024,
+          iterations: 2,
           parallelism: 1,
         ).createVault(password: 'senha-cofre-123');
         final snapshot = await SnapshotDocument.capture(database);

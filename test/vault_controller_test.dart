@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/database_lifecycle.dart';
 import 'package:forevernote/security/biometric_auth.dart';
+import 'package:forevernote/security/unlock_throttle.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/security/vault_models.dart';
@@ -109,6 +112,22 @@ Future<void> _waitFor(
   fail('Tempo esgotado esperando o estado do cofre.');
 }
 
+class _SlowVaultCrypto extends VaultCrypto {
+  _SlowVaultCrypto()
+    : super(memoryKib: 16 * 1024, iterations: 2, parallelism: 1);
+
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<Uint8List> unlockWithPassword(
+    VaultMetadata metadata,
+    String password,
+  ) async {
+    await gate.future;
+    return super.unlockWithPassword(metadata, password);
+  }
+}
+
 ProviderContainer _container(
   _FakeVaultStorage storage, {
   BiometricAuth? biometrics,
@@ -117,7 +136,7 @@ ProviderContainer _container(
     overrides: [
       vaultStorageProvider.overrideWithValue(storage),
       vaultCryptoProvider.overrideWithValue(
-        VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1),
+        VaultCrypto(memoryKib: 16 * 1024, iterations: 2, parallelism: 1),
       ),
       biometricAuthProvider.overrideWithValue(
         biometrics ?? _FakeBiometricAuth(),
@@ -193,6 +212,138 @@ void main() {
 
     controller.lock();
     expect(key.every((byte) => byte == 0), isTrue);
+  });
+
+  test('session hands out a copy isolated from lock zeroization', () async {
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final creation = await controller.createVault(password: 'senha-segura-1');
+    await controller.adoptVault(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    final captured = container.read(vaultControllerProvider).session!;
+    final capturedBytes = Uint8List.fromList(captured.masterKey);
+
+    controller.lock();
+
+    // The controller-owned list was zeroized; the copy an in-flight
+    // operation captured through the session must survive untouched.
+    expect(creation.masterKey.every((byte) => byte == 0), isTrue);
+    expect(captured.masterKey, orderedEquals(capturedBytes));
+    expect(captured.masterKey.any((byte) => byte != 0), isTrue);
+  });
+
+  test('throttles password unlock after repeated failures', () async {
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final creation = await controller.createVault(password: 'senha-segura-1');
+    await controller.adoptVault(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    controller.lock();
+
+    var now = DateTime.utc(2026, 1, 1, 12);
+    controller.unlockThrottle = UnlockThrottle(clock: () => now);
+
+    for (var i = 0; i < UnlockThrottle.freeAttempts; i++) {
+      await expectLater(
+        controller.unlockWithPassword('senha-errada'),
+        throwsA(isA<VaultUnlockException>()),
+      );
+    }
+    // Even the correct password is refused during the cool-down.
+    await expectLater(
+      controller.unlockWithPassword('senha-segura-1'),
+      throwsA(
+        isA<VaultUnlockException>().having(
+          (error) => error.message,
+          'message',
+          anyOf(contains('Muitas tentativas'), contains('Too many')),
+        ),
+      ),
+    );
+    expect(container.read(vaultControllerProvider).isUnlocked, isFalse);
+
+    now = now.add(const Duration(seconds: 11));
+    await controller.unlockWithPassword('senha-segura-1');
+    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+  });
+
+  test('serializes concurrent unlock attempts', () async {
+    final storage = _FakeVaultStorage();
+    final slow = _SlowVaultCrypto();
+    final container = ProviderContainer(
+      overrides: [
+        vaultStorageProvider.overrideWithValue(storage),
+        vaultCryptoProvider.overrideWithValue(slow),
+        biometricAuthProvider.overrideWithValue(_FakeBiometricAuth()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final creation = await controller.createVault(password: 'senha-segura-1');
+    await controller.adoptVault(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    controller.lock();
+
+    final first = controller.unlockWithPassword('senha-segura-1');
+    await expectLater(
+      controller.unlockWithPassword('senha-segura-1'),
+      throwsA(
+        isA<VaultUnlockException>().having(
+          (error) => error.message,
+          'message',
+          anyOf(contains('em andamento'), contains('in progress')),
+        ),
+      ),
+    );
+    slow.gate.complete();
+    await first;
+    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+  });
+
+  test('rejects common and overlong new vault passwords', () async {
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    await expectLater(
+      controller.createVault(password: 'password1234'),
+      throwsA(
+        isA<VaultUnlockException>().having(
+          (error) => error.message,
+          'message',
+          anyOf(contains('comum'), contains('common')),
+        ),
+      ),
+    );
+    await expectLater(
+      controller.createVault(password: 'a' * 257),
+      throwsA(
+        isA<VaultUnlockException>().having(
+          (error) => error.message,
+          'message',
+          contains('256'),
+        ),
+      ),
+    );
   });
 
   test('lock suspends and unlock resumes the database lifecycle', () async {
@@ -407,7 +558,11 @@ void main() {
 
   test('does not read the protected key at startup', () async {
     final storage = _FakeVaultStorage();
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-startup');
     storage
       ..metadata = creation.metadata
@@ -437,7 +592,11 @@ void main() {
 
   test('recovers a legacy cached key on the next password unlock', () async {
     final storage = _FakeVaultStorage();
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-legado');
     storage
       ..metadata = creation.metadata
@@ -467,7 +626,11 @@ void main() {
 
   test('handles invalidated and missing protected keys', () async {
     final storage = _FakeVaultStorage();
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-invalida');
     storage
       ..metadata = creation.metadata
@@ -521,7 +684,11 @@ void main() {
 
   test('canceling the biometric prompt keeps quick unlock available', () async {
     final storage = _FakeVaultStorage();
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-cancelar');
     storage
       ..metadata = creation.metadata
@@ -563,7 +730,11 @@ void main() {
 
   test('does not offer quick unlock when no biometrics are enrolled', () async {
     final storage = _FakeVaultStorage();
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-sem-digital');
     storage.metadata = creation.metadata;
     final biometrics = _FakeBiometricAuth()..supported = true;
@@ -617,7 +788,11 @@ void main() {
 
   test('does not offer quick unlock when caching the key fails', () async {
     final storage = _FakeVaultStorage();
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-cache-falha');
     storage
       ..metadata = creation.metadata
@@ -687,7 +862,11 @@ void main() {
 
   test('loads an existing vault and disables the biometric cache', () async {
     final storage = _FakeVaultStorage();
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-existente');
     storage
       ..metadata = creation.metadata

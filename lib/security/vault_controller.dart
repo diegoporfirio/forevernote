@@ -10,6 +10,8 @@ import '../l10n/app_strings.dart';
 import '../data/database_key_gate.dart';
 import '../data/database_lifecycle.dart';
 import 'biometric_auth.dart';
+import 'password_policy.dart';
+import 'unlock_throttle.dart';
 import 'vault_crypto.dart';
 import 'vault_models.dart';
 import 'vault_storage.dart';
@@ -66,17 +68,58 @@ class VaultState {
     if (metadata == null || masterKey == null) {
       return null;
     }
-    return VaultSession(metadata: metadata, masterKey: masterKey);
+    // Hand operations their own copy: lock() zeroizes the controller's
+    // byte list in place, and a long-running backup/sync that captured
+    // this session must neither lose its key mid-seal nor keep using
+    // the controller's list after the vault locked. 32 bytes per access
+    // is irrelevant next to the operations that consume it.
+    return VaultSession(
+      metadata: metadata,
+      masterKey: Uint8List.fromList(masterKey),
+    );
   }
 }
 
-VaultUnlockException _unlockError(String message) =>
-    VaultUnlockException(AppStrings.tr(message));
+VaultUnlockException _unlockError(
+  String message, [
+  Map<String, Object?> args = const {},
+]) => VaultUnlockException(AppStrings.tr(message, args: args));
 
 class VaultController extends Notifier<VaultState> {
   BiometricAuth get _biometrics => ref.read(biometricAuthProvider);
   VaultStorage get _storage => ref.read(vaultStorageProvider);
   VaultCrypto get _crypto => ref.read(vaultCryptoProvider);
+
+  /// Failed-attempt backoff for password/recovery unlocks. Visible for
+  /// tests that need a controllable clock.
+  UnlockThrottle unlockThrottle = UnlockThrottle();
+
+  bool _unlockInFlight = false;
+
+  /// Guards the start of an unlock attempt: serializes concurrent
+  /// attempts and refuses new ones during a throttle cool-down. The
+  /// biometric path passes [checkCooldown] false because the OS
+  /// already throttles biometric guessing, and the vault owner should
+  /// never be locked out of the fast path by password typos.
+  void _beginUnlockAttempt({bool checkCooldown = true}) {
+    if (_unlockInFlight) {
+      throw _unlockError(
+        'Já existe uma tentativa de desbloqueio em andamento. Aguarde alguns segundos.',
+      );
+    }
+    if (checkCooldown && unlockThrottle.isCoolingDown) {
+      final seconds = unlockThrottle.remaining.inSeconds;
+      throw _unlockError(
+        'Muitas tentativas incorretas. Aguarde {seconds} segundos e tente novamente.',
+        {'seconds': seconds < 1 ? 1 : seconds},
+      );
+    }
+    _unlockInFlight = true;
+  }
+
+  void _endUnlockAttempt() {
+    _unlockInFlight = false;
+  }
 
   @override
   VaultState build() {
@@ -176,36 +219,61 @@ class VaultController extends Notifier<VaultState> {
   /// Minimum length for new/changed vault passwords. Unlocking existing
   /// vaults still accepts any password (legacy 8-character vaults keep
   /// working; the user is nudged to change it in Settings).
-  static const int minimumPasswordLength = 12;
+  static const int minimumPasswordLength = PasswordPolicy.minimumLength;
 
   /// Creates the vault in memory, but only adopts it after the user confirms
   /// that they saved the recovery key.
   Future<VaultCreation> createVault({required String password}) async {
-    if (password.trim().length < minimumPasswordLength) {
-      throw _unlockError('Use uma senha com pelo menos 12 caracteres.');
+    final policyError = PasswordPolicy.validateNewPassword(
+      password,
+      minLengthMessage: 'Use uma senha com pelo menos 12 caracteres.',
+    );
+    if (policyError != null) {
+      throw VaultUnlockException(policyError);
     }
     return _crypto.createVault(password: password);
   }
 
   Future<void> unlockWithPassword(String password) async {
-    final metadata = state.metadata ?? await _storage.readMetadata();
-    if (metadata == null) {
-      throw _unlockError('Nenhum cofre encontrado neste aparelho.');
+    _beginUnlockAttempt();
+    try {
+      final metadata = state.metadata ?? await _storage.readMetadata();
+      if (metadata == null) {
+        throw _unlockError('Nenhum cofre encontrado neste aparelho.');
+      }
+      final Uint8List masterKey;
+      try {
+        masterKey = await _crypto.unlockWithPassword(metadata, password);
+      } catch (_) {
+        unlockThrottle.recordFailure();
+        rethrow;
+      }
+      unlockThrottle.recordSuccess();
+      await _afterUnlock(metadata, masterKey);
+    } finally {
+      _endUnlockAttempt();
     }
-    final masterKey = await _crypto.unlockWithPassword(metadata, password);
-    await _afterUnlock(metadata, masterKey);
   }
 
   Future<void> unlockWithRecoveryKey(String recoveryKey) async {
-    final metadata = state.metadata ?? await _storage.readMetadata();
-    if (metadata == null) {
-      throw _unlockError('Nenhum cofre encontrado neste aparelho.');
+    _beginUnlockAttempt();
+    try {
+      final metadata = state.metadata ?? await _storage.readMetadata();
+      if (metadata == null) {
+        throw _unlockError('Nenhum cofre encontrado neste aparelho.');
+      }
+      final Uint8List masterKey;
+      try {
+        masterKey = await _crypto.unlockWithRecoveryKey(metadata, recoveryKey);
+      } catch (_) {
+        unlockThrottle.recordFailure();
+        rethrow;
+      }
+      unlockThrottle.recordSuccess();
+      await _afterUnlock(metadata, masterKey);
+    } finally {
+      _endUnlockAttempt();
     }
-    final masterKey = await _crypto.unlockWithRecoveryKey(
-      metadata,
-      recoveryKey,
-    );
-    await _afterUnlock(metadata, masterKey);
   }
 
   Future<void> _afterUnlock(VaultMetadata metadata, Uint8List masterKey) async {
@@ -252,6 +320,15 @@ class VaultController extends Notifier<VaultState> {
   }
 
   Future<bool> unlockWithBiometrics() async {
+    _beginUnlockAttempt(checkCooldown: false);
+    try {
+      return await _unlockWithBiometrics();
+    } finally {
+      _endUnlockAttempt();
+    }
+  }
+
+  Future<bool> _unlockWithBiometrics() async {
     final metadata = state.metadata;
     if (metadata == null) {
       throw _unlockError('Nenhum cofre encontrado.');
@@ -287,6 +364,7 @@ class VaultController extends Notifier<VaultState> {
     }
     await DatabaseKeyGate.instance.unlock(cached);
     await _resumeDatabase();
+    unlockThrottle.recordSuccess();
     state = VaultState(
       status: VaultStatus.unlocked,
       metadata: metadata,
@@ -438,8 +516,12 @@ class VaultController extends Notifier<VaultState> {
     if (session == null) {
       throw _unlockError('Desbloqueie o cofre primeiro.');
     }
-    if (newPassword.trim().length < minimumPasswordLength) {
-      throw _unlockError('Use uma senha com pelo menos 12 caracteres.');
+    final policyError = PasswordPolicy.validateNewPassword(
+      newPassword,
+      minLengthMessage: 'Use uma senha com pelo menos 12 caracteres.',
+    );
+    if (policyError != null) {
+      throw VaultUnlockException(policyError);
     }
     await _crypto.unlockWithPassword(session.metadata, currentPassword);
     final updated = await _crypto.rewrapPassword(
@@ -508,6 +590,7 @@ class VaultController extends Notifier<VaultState> {
 
   /// Removes the vault metadata and cached keys from this device.
   Future<void> deleteVault() async {
+    unlockThrottle.reset();
     _zeroizeMasterKey();
     DatabaseKeyGate.instance.lock();
     _suspendDatabase();
@@ -521,6 +604,7 @@ class VaultController extends Notifier<VaultState> {
     required VaultMetadata metadata,
     required Uint8List masterKey,
   }) async {
+    unlockThrottle.reset();
     await _storage.writeMetadata(metadata);
     // A restored vault can have a different master key. Never keep a cached
     // key or biometric flag from the previous vault on this device.

@@ -66,7 +66,13 @@ sync, or snippet formats, so Shor's algorithm has no asymmetric key to break.
 - **Argon2id:** the password KDF is memory-hard and has no known practical
   quantum shortcut. Its security against offline guessing still depends mostly
   on password entropy; use a long, unique password. Cost parameters are stored
-  per vault and bounded on import.
+  per vault and bounded on import: parameters below 16 MiB of memory, 2
+  iterations, or a derived length other than 32 bytes are rejected as
+  malformed/downgraded metadata (every vault this app writes uses 64 MiB /
+  3 iterations / 32 bytes), and ceilings cap the memory/CPU a crafted header
+  can force. New passwords also face a maximum length (256 characters) and
+  a small denylist of extremely common passwords beyond the 12-character
+  minimum.
 - **HKDF-SHA256 / SHA-256:** used to derive the recovery wrapping key, the web
   database key, and to bind public headers into AAD. No secret keys are derived
   from cryptographic hashes of low-entropy inputs without Argon2id.
@@ -198,10 +204,28 @@ payload: base nonce (12)
 
 ## Sync manifest
 
-- `sync-manifest.fnmn` is sealed with the MK using AAD
-  `forevernote:sync-manifest:v1`.
-- It contains a monotonic sequence, the last update time, the device ID, and
-  snapshot/delta counts.
+- `sync-manifest.fnmn` is sealed with the MK. Format v2 binds the `vaultId`
+  into the sealed header and AAD (`forevernote:sync-manifest:v2:<vaultId>`);
+  legacy v1 manifests remain readable.
+- It contains a monotonic sequence (a pure counter, never derived from the
+  device clock), the last update time, the device ID, snapshot/delta counts,
+  and — since v2 — every accepted artifact's Drive ID, name, kind, SHA-256
+  and sequence, plus the SHA-256 and counter version of the `vault.json`
+  metadata it was published with.
+- Sync verifies every remote artifact against the manifest (ID, kind, size,
+  SHA-256) before any local mutation. Artifacts not listed in an enforcing
+  manifest are never applied or blessed; they are skipped until the device
+  that uploaded them republishes them.
+- When a manifest is first established (no baseline, or a legacy v1
+  baseline), an unknown artifact is only blessed after it is proven to
+  belong to this vault: its sealed header must name this `vaultId` and its
+  payload must authenticate under the MK while streaming. Hashing alone
+  never blesses a file.
+- An unreadable manifest fails closed. A well-formed manifest that does not
+  open under this vault's key is never overwritten. A *structurally*
+  corrupt file may only be repaired by a backup when the remote
+  `vault.json` is exactly this device's metadata (same version and hash),
+  so corrupting the manifest cannot bypass the credential-rollback check.
 - A remote sequence lower than the last sequence seen on the device is treated
   as a rollback. The app refuses to merge and shows an error; local data is not
   touched.
@@ -233,7 +257,13 @@ payload: base nonce (12)
   builds refuse to store the database key outside secure storage. Distribution
   builds must re-enable the Keychain Sharing entitlement.
 - **Native database:** SQLCipher with a random 256-bit key stored in the system
-  secure storage. The key is independent of the vault password.
+  secure storage. The key is independent of the vault password. Codec
+  parameters (SQLCipher compatibility 4, 4096-byte pages, 256,000 KDF
+  iterations, HMAC/PBKDF2-SHA512) are pinned in code and applied before the
+  key on every open, on native and web alike, so a library upgrade cannot
+  silently change the parameters existing databases were created with.
+  Wrapping this database key under the master key is a planned migration
+  (see Rotation below).
 - **Web database:** SQLite3MultipleCiphers (WASM) with the key derived from the
   MK. The database only opens after the vault is unlocked. With the derived
   key — used by new installations — no database key is persisted anywhere,
@@ -260,6 +290,11 @@ payload: base nonce (12)
   freelist pages, and (when connected) deletes the entire `ForeverNote`
   folder on Google Drive — including snapshots, deltas, and `vault.json` —
   then disconnects the Drive session.
+- **Unlock throttling:** password and recovery-key attempts are serialized
+  (one at a time) and, after 5 consecutive failures on the lock screen,
+  refused for a cool-down that starts at 10 seconds and doubles per failure
+  up to 5 minutes. The biometric path is exempt because the OS already
+  throttles and lockouts apply there. A successful unlock resets the counter.
 - **Auto-lock:** locks immediately on backgrounding by default (a running
   operation gets at most five minutes of grace, and the vault locks as soon
   as the operation finishes in the background), drops the MK from state,
@@ -338,7 +373,19 @@ payload: base nonce (12)
   rewraps the existing MK, so a fully compromised MK would require a full
   rotation (new MK, re-encrypt snapshots/deltas and re-upload). Until that flow
   is implemented, treat any MK exposure as requiring a new vault and migration
-  of notes through export/import.
+  of notes through export/import. The planned design: verify the password,
+  generate a new MK plus a fresh recovery key (shown and confirmed like a
+  regeneration), rewrap both credentials and bump a rotation epoch recorded
+  in the sync manifest, then re-seal and re-upload every manifest-listed
+  snapshot/delta under the new MK before publishing the new manifest;
+  recovery points are re-sealed or invalidated in the same operation, and
+  devices refuse artifacts from older epochs. Exported `.fnec` files keep
+  their embedded (old) wrapped keys and stay readable — delete them when
+  rotating after a compromise. The same migration wave will wrap the native
+  SQLCipher key under the MK (stored wrapped in secure storage, opened only
+  after unlock, with the current raw key migrated on first unlock), so the
+  local database also requires the vault password everywhere, like the web
+  database already does.
 
 ## Synchronization
 

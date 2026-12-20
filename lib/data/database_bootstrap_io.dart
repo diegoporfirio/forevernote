@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../services/backup/snapshot_document.dart';
 import 'app_database.dart';
+import 'cipher_pragmas.dart';
 import 'database_key_store.dart';
 
 /// Opens the encrypted local database with SQLCipher (native).
@@ -80,6 +81,10 @@ Future<AppDatabase> _openEncrypted(File file, String hexKey) async {
         databasePath: () async => file.path,
         tempDirectoryPath: () async => file.parent.path,
         setup: (connection) {
+          // Pin the codec parameters before the key so existing
+          // databases open with the parameters they were created with,
+          // regardless of library compile-time defaults.
+          applyPinnedCipherPragmas(connection.execute);
           connection.execute('PRAGMA key = "x\'$hexKey\'";');
         },
       ),

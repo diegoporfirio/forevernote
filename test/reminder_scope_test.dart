@@ -62,8 +62,8 @@ class _UnlockedVaultController extends VaultController {
       createdAt: DateTime.now(),
       kdf: KdfParams(
         salt: Uint8List(16),
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
         hashLength: 32,
       ),

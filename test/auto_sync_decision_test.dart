@@ -8,8 +8,8 @@ void main() {
 
   setUp(() async {
     final creation = await VaultCrypto(
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
     ).createVault(password: 'senha-auto');
     vault = VaultState(

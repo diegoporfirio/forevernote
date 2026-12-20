@@ -38,8 +38,8 @@ VaultMetadata _metadata() {
     createdAt: DateTime.utc(2026, 1, 1),
     kdf: KdfParams(
       salt: Uint8List(16),
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
       hashLength: 32,
     ),

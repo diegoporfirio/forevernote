@@ -25,7 +25,11 @@ Future<String> _snippetErrorMessage(Future<Object?> Function() action) async {
 }
 
 void main() {
-  final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+  final crypto = VaultCrypto(
+    memoryKib: 16 * 1024,
+    iterations: 2,
+    parallelism: 1,
+  );
 
   test('wrong password errors are uniform and hide the guess', () async {
     final creation = await crypto.createVault(password: 'correct-password');
@@ -107,8 +111,8 @@ void main() {
 
   test('snippet decrypt errors are uniform and hide the plaintext', () async {
     final service = SnippetCrypto(
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
     );
     final payload = await service.encrypt(

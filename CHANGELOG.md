@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.22.10] - 2026-12-20
 
 ### Fixed
 
@@ -65,6 +65,49 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   files, three `AppDatabase` sections became part-file extensions, the
   provider barrel now re-exports every provider file, and the analyzer
   enforces `avoid_print` + `unawaited_futures`.
+- Version bumped to `0.22.10+36`.
+
+### Security
+
+- Unreadable sync manifests now fail closed. Previously, a corrupt
+  manifest silently skipped the credential-rollback check in
+  `assertRemoteVaultMatches`; now a well-formed manifest that fails to
+  open is always refused, and a structurally corrupt file is only
+  repairable by a backup when the remote `vault.json` is exactly this
+  device's metadata (same version and hash).
+- Artifacts are only blessed into a first (or legacy) sync manifest
+  after proving they belong to this vault: sealed-header `vaultId`
+  check plus full payload authentication under the master key while
+  streaming. Previously they were blessed by SHA-256 alone, and
+  `publishAfterRestore` discarded ciphertext without authenticating it.
+- `vault.json` and sync-manifest downloads are capped at 1 MiB while
+  streaming instead of buffering arbitrarily large remote files.
+- SQLCipher and SQLite3MultipleCiphers codec parameters are pinned in
+  code (compatibility 4, 4096-byte pages, 256,000 KDF iterations,
+  HMAC/PBKDF2-SHA512) and applied before the key on native and web, so
+  library upgrades cannot silently change the parameters existing
+  databases were created with.
+- Imported KDF parameters now have downgrade floors: below 16 MiB of
+  memory, below 2 iterations, or a derived length other than 32 bytes
+  is rejected as malformed metadata (vaults and snippets this app
+  writes always use 64 MiB / 3 iterations). Ceilings were tightened.
+- New passwords (vault creation/change, encrypted snippets) face a
+  256-character maximum and a denylist of extremely common passwords,
+  on top of the 12-character minimum.
+- Unlock attempts are serialized and throttled: after 5 consecutive
+  password/recovery failures, attempts are refused for a cool-down
+  starting at 10 seconds and doubling per failure (capped at 5
+  minutes). Biometric unlock is exempt (the OS throttles it).
+- Key hygiene: derived `SecretKey`s are destroyed after use in vault
+  wrapping/unwrapping, sealing, and snippet encryption; vault sessions
+  hand out copies of the master key so locking (which zeroizes the
+  controller's bytes) can no longer corrupt an in-flight backup/sync.
+- `databaseProvider` no longer defaults to a plaintext database: it
+  fails closed until the encrypted bootstrap database is installed in
+  `main()`, so a forgotten override cannot run unencrypted silently.
+- Vault-wide master-key rotation and wrapping the native SQLCipher key
+  under the master key remain planned migrations (design recorded in
+  `docs/SECURITY.md`); new vaults and backups are unaffected.
 
 ## [0.22.9] - 2026-12-19
 

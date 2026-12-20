@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
 import '../../security/vault_controller.dart';
+import '../../security/vault_models.dart';
 import '../backup/google_drive_service.dart';
 import '../backup/snapshot_document.dart';
 import '../backup/snapshot_file.dart';
@@ -83,19 +84,55 @@ class SyncManifestService {
     );
   }
 
-  Future<String> _hashRemoteArtifact(
-    DriveBackupFile file,
-    SnapshotDocumentKind kind,
-    VaultOperationToken token,
-  ) async {
+  /// Hashes a remote artifact *and* proves it belongs to this vault
+  /// before it is blessed into a freshly written manifest: the sealed
+  /// header must name this vault and the payload must authenticate
+  /// under the vault key while streaming. Hashing alone would bless a
+  /// planted foreign-vault or tampered file into the authenticated
+  /// manifest. Returns null for files that must not be blessed.
+  Future<String?> _verifiedArtifactDigest({
+    required DriveBackupFile file,
+    required SnapshotDocumentKind kind,
+    required VaultOperationToken token,
+    required VaultSession session,
+  }) async {
     final digest = StreamDigest();
     final input = downloadArtifactStream(
       file,
       kind,
     ).transform(digest.transformer());
-    await for (final _ in input) {
-      token.throwIfCancelled();
+    final SnapshotFileStream opened;
+    try {
+      opened = await SnapshotFile.openStream(input);
+    } catch (_) {
+      // Not a readable sealed file at all: never bless it.
+      return null;
     }
+    if (opened.file.metadata.vaultId != session.metadata.vaultId) {
+      await opened.cancel();
+      return null;
+    }
+    try {
+      if (opened.file.formatVersion == SnapshotFile.legacyVersion) {
+        // decryptStream is v2-only; the legacy path authenticates the
+        // single sealed box while reading it.
+        await opened.decrypt(session.masterKey, expectedKind: kind);
+      } else {
+        await for (final _ in opened.decryptStream(
+          session.masterKey,
+          expectedKind: kind,
+        )) {
+          token.throwIfCancelled();
+        }
+      }
+    } on VaultOperationCancelled {
+      await opened.cancel();
+      rethrow;
+    } catch (_) {
+      await opened.cancel();
+      return null;
+    }
+    token.throwIfCancelled();
     return digest.sha256Hex;
   }
 
@@ -158,10 +195,42 @@ class SyncManifestService {
     SyncManifest? manifest;
     try {
       manifest = await readManifest(session);
-    } on FormatException {
-      // A structurally corrupt manifest must not block the version check
-      // above; the manifest-bound hash check is skipped for this pass.
-      manifest = null;
+    } catch (error) {
+      if (error is! FormatException && error is! VaultUnlockException) {
+        rethrow;
+      }
+      // Fail closed: corrupting the manifest must not be an easier way
+      // around the credential-rollback check below than rolling the
+      // manifest back itself. The only tolerated case is a
+      // *structurally* corrupt file (not even a manifest) while the
+      // remote metadata is exactly this session's metadata — no
+      // credential change is involved, and a backup may rewrite the
+      // file. A well-formed manifest that fails to open belongs to
+      // another vault/key or was tampered with.
+      final bytes = await _drive.downloadSyncManifest();
+      if (bytes == null) {
+        manifest = null;
+      } else {
+        var structurallyCorrupt = false;
+        try {
+          SyncManifestFile.parse(bytes);
+        } on FormatException {
+          structurallyCorrupt = true;
+        }
+        if (!structurallyCorrupt) {
+          throw const DriveException(
+            'O manifesto de sincronização remoto não pôde ser aberto com a chave deste cofre. Nada foi enviado.',
+          );
+        }
+        if (remote.metadataVersion != session.metadata.metadataVersion ||
+            vaultMetadataSha256(remote) !=
+                vaultMetadataSha256(session.metadata)) {
+          throw const DriveException(
+            'O manifesto de sincronização remoto está corrompido e o vault.json remoto não corresponde aos metadados deste aparelho. Nada foi enviado.',
+          );
+        }
+        manifest = null;
+      }
     }
     final recordedSha = manifest?.vaultMetadataSha256;
     final recordedVersion = manifest?.vaultMetadataVersion;
@@ -225,11 +294,29 @@ class SyncManifestService {
       ({Uint8List bytes, SyncManifest manifest})? downloaded;
       try {
         downloaded = await downloadManifest(session);
-      } on FormatException {
+      } catch (error) {
+        if (error is! FormatException && error is! VaultUnlockException) {
+          rethrow;
+        }
         if (previousManifest != null) {
           rethrow;
         }
-        // A backup with no valid manifest repairs a structurally corrupt file.
+        // A backup with no prior manifest may repair a *structurally*
+        // corrupt file. A well-formed manifest that fails to open
+        // belongs to another vault/key (or was tampered with) and must
+        // never be overwritten.
+        final existing = await _drive.downloadSyncManifest();
+        if (existing != null) {
+          var structurallyCorrupt = false;
+          try {
+            SyncManifestFile.parse(existing);
+          } on FormatException {
+            structurallyCorrupt = true;
+          }
+          if (!structurallyCorrupt) {
+            rethrow;
+          }
+        }
         downloaded = null;
       }
       token.throwIfCancelled();
@@ -291,8 +378,18 @@ class SyncManifestService {
           // never bless it into a new manifest.
           return;
         }
-        final digest = await _hashRemoteArtifact(file, kind, token);
+        final digest = await _verifiedArtifactDigest(
+          file: file,
+          kind: kind,
+          token: token,
+          session: session,
+        );
         token.throwIfCancelled();
+        if (digest == null) {
+          // Foreign-vault or unverifiable file: never bless it into
+          // the authenticated manifest.
+          return;
+        }
         final artifact = SyncManifestArtifact(
           id: file.id,
           name: file.name,
@@ -415,7 +512,31 @@ class SyncManifestService {
           foreignVault = true;
           return;
         }
-        await artifact.opened.drain();
+        // Authenticate the payload while draining it: merely
+        // discarding ciphertext bytes would bless a tampered file
+        // whose header names this vault but whose frames do not
+        // decrypt under its key.
+        try {
+          if (parsed.formatVersion == SnapshotFile.legacyVersion) {
+            await artifact.opened.decrypt(masterKey, expectedKind: kind);
+          } else {
+            await for (final _ in artifact.opened.decryptStream(
+              masterKey,
+              expectedKind: kind,
+            )) {
+              token.throwIfCancelled();
+            }
+          }
+        } on VaultOperationCancelled {
+          await artifact.opened.cancel();
+          rethrow;
+        } catch (_) {
+          await artifact.opened.cancel();
+          // Unverifiable artifacts block publishing, same as foreign
+          // ones: the next sync rewrites the manifest.
+          foreignVault = true;
+          return;
+        }
         final digest = artifact.verifyDigest();
         artifacts.add(
           SyncManifestArtifact(

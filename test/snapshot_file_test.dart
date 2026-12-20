@@ -10,7 +10,11 @@ import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
 
 void main() {
-  final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+  final crypto = VaultCrypto(
+    memoryKib: 16 * 1024,
+    iterations: 2,
+    parallelism: 1,
+  );
 
   test('seals, reads metadata, and restores a snapshot', () async {
     final creation = await crypto.createVault(password: 'senha-do-teste');

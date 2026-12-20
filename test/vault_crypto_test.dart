@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,7 +6,11 @@ import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/security/vault_models.dart';
 
 void main() {
-  final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+  final crypto = VaultCrypto(
+    memoryKib: 16 * 1024,
+    iterations: 2,
+    parallelism: 1,
+  );
 
   group('VaultCrypto', () {
     test(
@@ -41,6 +46,54 @@ void main() {
           '0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000',
         ),
         throwsA(isA<VaultUnlockException>()),
+      );
+    });
+
+    test('rejects downgraded KDF parameters on metadata import', () async {
+      final creation = await crypto.createVault(password: 'senha-do-teste');
+
+      Map<String, dynamic> mutated(void Function(Map<String, dynamic>) mut) {
+        final copy = jsonDecode(
+          jsonEncode(creation.metadata.toJson()),
+        ) as Map<String, dynamic>;
+        mut(copy['kdf'] as Map<String, dynamic>);
+        return copy;
+      }
+
+      expect(
+        () => VaultMetadata.fromJson(mutated((k) => k['memoryKib'] = 512)),
+        throwsFormatException,
+      );
+      expect(
+        () => VaultMetadata.fromJson(mutated((k) => k['iterations'] = 1)),
+        throwsFormatException,
+      );
+      expect(
+        () => VaultMetadata.fromJson(mutated((k) => k['parallelism'] = 8)),
+        throwsFormatException,
+      );
+      expect(
+        () => VaultMetadata.fromJson(mutated((k) => k['hashLength'] = 16)),
+        throwsFormatException,
+      );
+      expect(
+        VaultMetadata.fromJson(creation.metadata.toJson()).vaultId,
+        creation.metadata.vaultId,
+      );
+    });
+
+    test('refuses to create vaults below the KDF floors', () {
+      expect(
+        () => VaultCrypto(memoryKib: 1024, iterations: 2),
+        throwsArgumentError,
+      );
+      expect(
+        () => VaultCrypto(memoryKib: 16 * 1024, iterations: 1),
+        throwsArgumentError,
+      );
+      expect(
+        () => VaultCrypto(memoryKib: 16 * 1024, iterations: 2, hashLength: 16),
+        throwsArgumentError,
       );
     });
 

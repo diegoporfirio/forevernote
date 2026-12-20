@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 
@@ -643,6 +644,34 @@ class GoogleDriveService {
     });
   }
 
+  /// Upper bound for the small remote metadata files buffered fully in
+  /// memory (`vault.json`, sync manifest). A replaced/huge file on
+  /// Drive is a local memory-DoS vector, so the cap is enforced while
+  /// streaming, before the bytes accumulate. Snapshots and deltas use
+  /// the streaming download path with its own decoded-size cap.
+  static const int maxMetadataDownloadBytes = 1024 * 1024;
+
+  /// Reads [stream] fully, failing as soon as more than [maxBytes]
+  /// arrive instead of buffering an arbitrarily large remote file.
+  @visibleForTesting
+  static Future<Uint8List> readCapped(
+    Stream<List<int>> stream,
+    int maxBytes,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in stream) {
+      total += chunk.length;
+      if (total > maxBytes) {
+        throw _driveError(
+          'Um arquivo remoto excede o limite de tamanho permitido.',
+        );
+      }
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  }
+
   Future<VaultMetadata?> downloadVaultMetadata() async {
     return _withClient((api) async {
       final rootId = await _findRootFolder(api);
@@ -668,11 +697,8 @@ class GoogleDriveService {
         file!.id!,
         downloadOptions: drive.DownloadOptions.fullMedia,
       ) as drive.Media;
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in media.stream) {
-        builder.add(chunk);
-      }
-      final decoded = jsonDecode(utf8.decode(builder.toBytes()));
+      final bytes = await readCapped(media.stream, maxMetadataDownloadBytes);
+      final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map) {
         throw _driveError('O vault.json remoto está corrompido.');
       }
@@ -709,11 +735,7 @@ class GoogleDriveService {
         file!.id!,
         downloadOptions: drive.DownloadOptions.fullMedia,
       ) as drive.Media;
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in media.stream) {
-        builder.add(chunk);
-      }
-      return builder.toBytes();
+      return readCapped(media.stream, maxMetadataDownloadBytes);
     });
   }
 

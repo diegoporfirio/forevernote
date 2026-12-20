@@ -356,7 +356,11 @@ void main() {
     addTearDown(remote.close);
     addTearDown(storage.clearMetadata);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-race');
     final session = VaultSession(
       metadata: creation.metadata,
@@ -440,7 +444,11 @@ void main() {
     addTearDown(database.close);
     addTearDown(storage.clearMetadata);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-block');
     final session = VaultSession(
       metadata: creation.metadata,

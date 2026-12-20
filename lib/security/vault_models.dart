@@ -37,27 +37,43 @@ class KdfParams {
     'hashLength': hashLength,
   };
 
+  /// Accepted bounds for imported KDF parameters.
+  ///
+  /// The floors stop a crafted (downgraded) metadata set from weakening
+  /// offline-guessing resistance on this device: every vault this app
+  /// has ever created uses 64 MiB / 3 iterations / parallelism 1 /
+  /// 32-byte output, so anything far below that is not a vault this
+  /// app produced. The ceilings stop a crafted header from forcing
+  /// excessive memory/CPU consumption when deriving the key.
+  static const int minMemoryKib = 16 * 1024;
+  static const int maxMemoryKib = 128 * 1024;
+  static const int minIterations = 2;
+  static const int maxIterations = 6;
+  static const int maxParallelism = 4;
+
   factory KdfParams.fromJson(Map<String, dynamic> json) {
     final salt = base64Decode(json['salt'] as String);
     final memoryKib = json['memoryKib'] as int;
     final iterations = json['iterations'] as int;
     final parallelism = json['parallelism'] as int;
     final hashLength = json['hashLength'] as int;
-    // Limits to prevent a malicious backup from forcing excessive memory/CPU
-    // consumption when deriving the key.
     if (salt.length < 16 || salt.length > 64) {
       throw _formatError('Salt do KDF inválido.');
     }
-    if (memoryKib < 512 || memoryKib > 256 * 1024) {
+    if (memoryKib < minMemoryKib || memoryKib > maxMemoryKib) {
       throw _formatError('Memória do KDF fora do limite.');
     }
-    if (iterations < 1 || iterations > 10) {
+    if (iterations < minIterations || iterations > maxIterations) {
       throw _formatError('Iterações do KDF fora do limite.');
     }
-    if (parallelism < 1 || parallelism > 8) {
+    if (parallelism < 1 || parallelism > maxParallelism) {
       throw _formatError('Paralelismo do KDF fora do limite.');
     }
-    if (hashLength < 16 || hashLength > 64) {
+    // The derived key wraps the master key with AES-256-GCM, so only
+    // the 32-byte output this app writes is valid; anything else is
+    // rejected here as malformed metadata instead of failing deep
+    // inside the cipher with a non-uniform error.
+    if (hashLength != defaultHashLength) {
       throw _formatError('Tamanho da chave derivada inválido.');
     }
     return KdfParams(

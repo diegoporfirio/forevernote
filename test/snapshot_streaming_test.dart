@@ -122,7 +122,11 @@ class _RecordingSink implements Sink<List<int>> {
 }
 
 void main() {
-  final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+  final crypto = VaultCrypto(
+    memoryKib: 16 * 1024,
+    iterations: 2,
+    parallelism: 1,
+  );
 
   test('streaming JSON matches the canonical snapshot bytes', () async {
     final rawBytes = Uint8List.fromList([0, 1, 2, 253, 254, 255]);

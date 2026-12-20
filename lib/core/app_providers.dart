@@ -8,12 +8,17 @@ import '../services/maintenance/vault_operation_coordinator.dart';
 // Local database
 // -----------------------------------------------------------------------------
 
+/// The marketplace default database. Production installs always
+/// override this in `main()` with the encrypted bootstrap database;
+/// the previous default (`AppDatabase.defaults()`) silently built a
+/// *plaintext* database, so any entry point that forgot the override
+/// would run unencrypted without anyone noticing. Failing closed
+/// turns that class of bug into an immediate, obvious error.
 final databaseProvider = Provider<AppDatabase>((ref) {
-  final database = AppDatabase.defaults();
-  ref.onDispose(() {
-    database.close();
-  });
-  return database;
+  throw StateError(
+    'Banco de dados não inicializado: instale o banco criptografado '
+    'no bootstrap do app antes de ler databaseProvider.',
+  );
 });
 
 /// Installs a restored vault into a separate database when the platform

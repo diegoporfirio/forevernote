@@ -223,6 +223,17 @@ const Map<String, String> englishStrings = <String, String>{
       'Use a password with at least 12 characters.',
   'Use uma senha com pelo menos 12 caracteres para criptografar.':
       'Use a password with at least 12 characters to encrypt.',
+  'Use uma senha com no máximo 256 caracteres.':
+      'Use a password with at most 256 characters.',
+  'Essa senha é muito comum e foi rejeitada. Escolha outra senha.': 'That password is too common and was rejected. Choose a different password.',
+  'Já existe uma tentativa de desbloqueio em andamento. Aguarde alguns segundos.':
+      'An unlock attempt is already in progress. Please wait a few seconds.',
+  'Muitas tentativas incorretas. Aguarde {seconds} segundos e tente novamente.':
+      'Too many incorrect attempts. Wait {seconds} seconds and try again.',
+  'O manifesto de sincronização remoto não pôde ser aberto com a chave deste cofre. Nada foi enviado.': "The remote sync manifest could not be opened with this vault's key. Nothing was sent.",
+  'O manifesto de sincronização remoto está corrompido e o vault.json remoto não corresponde aos metadados deste aparelho. Nada foi enviado.': "The remote sync manifest is corrupted and the remote vault.json does not match this device's metadata. Nothing was sent.",
+  'Um arquivo remoto excede o limite de tamanho permitido.':
+      'A remote file exceeds the allowed size limit.',
   'Não foi possível confirmar sua identidade.':
       'Could not confirm your identity.',
   'Desbloqueio rápido': 'Quick unlock',

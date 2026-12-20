@@ -27,7 +27,22 @@ class VaultCrypto {
     this.iterations = KdfParams.defaultIterations,
     this.parallelism = KdfParams.defaultParallelism,
     this.hashLength = KdfParams.defaultHashLength,
-  });
+  }) {
+    // Refuse to ever create vaults below the accepted import floors:
+    // a metadata set this instance writes must always pass
+    // KdfParams.fromJson on every device that reads it.
+    if (memoryKib < KdfParams.minMemoryKib ||
+        memoryKib > KdfParams.maxMemoryKib ||
+        iterations < KdfParams.minIterations ||
+        iterations > KdfParams.maxIterations ||
+        parallelism < 1 ||
+        parallelism > KdfParams.maxParallelism ||
+        hashLength != KdfParams.defaultHashLength) {
+      throw ArgumentError(
+        'Parâmetros de KDF fora dos limites aceitos pelo cofre.',
+      );
+    }
+  }
 
   final int memoryKib;
   final int iterations;
@@ -74,25 +89,33 @@ class VaultCrypto {
       hashLength: hashLength,
     );
     final passwordKek = await _derivePasswordKey(password, kdf);
-    final recoveryKek = await _deriveRecoveryKey(recoveryBytes);
-    final passwordWrapped = await _wrap(
-      masterKey,
-      passwordKek,
-      '$_passwordAadPrefix:$vaultId',
-    );
-    final recoveryWrapped = await _wrap(
-      masterKey,
-      recoveryKek,
-      '$_recoveryAadPrefix:$vaultId',
-    );
-    return VaultMetadata(
-      version: VaultMetadata.currentVersion,
-      vaultId: vaultId,
-      createdAt: createdAt ?? DateTime.now().toUtc(),
-      kdf: kdf,
-      passwordKey: passwordWrapped,
-      recoveryKey: recoveryWrapped,
-    );
+    try {
+      final recoveryKek = await _deriveRecoveryKey(recoveryBytes);
+      try {
+        final passwordWrapped = await _wrap(
+          masterKey,
+          passwordKek,
+          '$_passwordAadPrefix:$vaultId',
+        );
+        final recoveryWrapped = await _wrap(
+          masterKey,
+          recoveryKek,
+          '$_recoveryAadPrefix:$vaultId',
+        );
+        return VaultMetadata(
+          version: VaultMetadata.currentVersion,
+          vaultId: vaultId,
+          createdAt: createdAt ?? DateTime.now().toUtc(),
+          kdf: kdf,
+          passwordKey: passwordWrapped,
+          recoveryKey: recoveryWrapped,
+        );
+      } finally {
+        recoveryKek.destroy();
+      }
+    } finally {
+      passwordKek.destroy();
+    }
   }
 
   Future<Uint8List> unlockWithPassword(
@@ -100,12 +123,16 @@ class VaultCrypto {
     String password,
   ) async {
     final kek = await _derivePasswordKey(password, metadata.kdf);
-    return _unwrap(
-      metadata.passwordKey,
-      kek,
-      '$_passwordAadPrefix:${metadata.vaultId}',
-      wrongSecretMessage: AppStrings.tr('Senha incorreta.'),
-    );
+    try {
+      return await _unwrap(
+        metadata.passwordKey,
+        kek,
+        '$_passwordAadPrefix:${metadata.vaultId}',
+        wrongSecretMessage: AppStrings.tr('Senha incorreta.'),
+      );
+    } finally {
+      kek.destroy();
+    }
   }
 
   Future<Uint8List> unlockWithRecoveryKey(
@@ -126,12 +153,16 @@ class VaultCrypto {
       );
     }
     final kek = await _deriveRecoveryKey(raw);
-    return _unwrap(
-      metadata.recoveryKey,
-      kek,
-      '$_recoveryAadPrefix:${metadata.vaultId}',
-      wrongSecretMessage: AppStrings.tr('Chave de recuperação incorreta.'),
-    );
+    try {
+      return await _unwrap(
+        metadata.recoveryKey,
+        kek,
+        '$_recoveryAadPrefix:${metadata.vaultId}',
+        wrongSecretMessage: AppStrings.tr('Chave de recuperação incorreta.'),
+      );
+    } finally {
+      kek.destroy();
+    }
   }
 
   Future<VaultMetadata> rewrapPassword({
@@ -148,11 +179,16 @@ class VaultCrypto {
       hashLength: hashLength,
     );
     final kek = await _derivePasswordKey(newPassword, kdf);
-    final wrapped = await _wrap(
-      masterKey,
-      kek,
-      '$_passwordAadPrefix:${metadata.vaultId}',
-    );
+    final WrappedKey wrapped;
+    try {
+      wrapped = await _wrap(
+        masterKey,
+        kek,
+        '$_passwordAadPrefix:${metadata.vaultId}',
+      );
+    } finally {
+      kek.destroy();
+    }
     return metadata.copyWith(
       kdf: kdf,
       passwordKey: wrapped,
@@ -169,11 +205,16 @@ class VaultCrypto {
       RecoveryKey.encodeWithChecksum(recoveryBytes),
     );
     final kek = await _deriveRecoveryKey(recoveryBytes);
-    final wrapped = await _wrap(
-      masterKey,
-      kek,
-      '$_recoveryAadPrefix:${metadata.vaultId}',
-    );
+    final WrappedKey wrapped;
+    try {
+      wrapped = await _wrap(
+        masterKey,
+        kek,
+        '$_recoveryAadPrefix:${metadata.vaultId}',
+      );
+    } finally {
+      kek.destroy();
+    }
     return (
       metadata.copyWith(
         recoveryKey: wrapped,
@@ -190,17 +231,22 @@ class VaultCrypto {
   }) async {
     final algorithm = AesGcm.with256bits();
     final nonce = _randomBytes(12);
-    final box = await algorithm.encrypt(
-      clearBytes,
-      secretKey: SecretKey(keyBytes),
-      nonce: nonce,
-      aad: aad,
-    );
-    return Uint8List.fromList([
-      ...box.nonce,
-      ...box.cipherText,
-      ...box.mac.bytes,
-    ]);
+    final key = SecretKey(keyBytes);
+    try {
+      final box = await algorithm.encrypt(
+        clearBytes,
+        secretKey: key,
+        nonce: nonce,
+        aad: aad,
+      );
+      return Uint8List.fromList([
+        ...box.nonce,
+        ...box.cipherText,
+        ...box.mac.bytes,
+      ]);
+    } finally {
+      key.destroy();
+    }
   }
 
   static Future<Uint8List> open({
@@ -216,10 +262,11 @@ class VaultCrypto {
     final cipherText = sealedBytes.sublist(12, macStart);
     final mac = sealedBytes.sublist(macStart);
     final algorithm = AesGcm.with256bits();
+    final key = SecretKey(keyBytes);
     try {
       final clear = await algorithm.decrypt(
         SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
-        secretKey: SecretKey(keyBytes),
+        secretKey: key,
         aad: aad,
       );
       return Uint8List.fromList(clear);
@@ -227,6 +274,8 @@ class VaultCrypto {
       throw _cryptoError(
         'Não foi possível descriptografar: senha ou arquivo inválido.',
       );
+    } finally {
+      key.destroy();
     }
   }
 
@@ -250,29 +299,33 @@ class VaultCrypto {
       hashLength: params.hashLength,
     );
     final passwordBytes = utf8.encode(password);
+    final passwordKey = SecretKey(passwordBytes);
     try {
       return await algorithm.deriveKey(
-        secretKey: SecretKey(passwordBytes),
+        secretKey: passwordKey,
         nonce: params.salt,
       );
     } finally {
       // Best effort: the String password itself cannot be wiped in Dart,
       // but the encoded copy used for derivation should not linger.
+      passwordKey.destroy();
       passwordBytes.fillRange(0, passwordBytes.length, 0);
     }
   }
 
   Future<SecretKey> _deriveRecoveryKey(Uint8List recoveryBytes) async {
     final hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
+    final recoveryKey = SecretKey(recoveryBytes);
     try {
       return await hkdf.deriveKey(
-        secretKey: SecretKey(recoveryBytes),
+        secretKey: recoveryKey,
         nonce: utf8.encode('forevernote-recovery-salt'),
         info: utf8.encode('forevernote:recovery:v1'),
       );
     } finally {
       // Call sites pass single-use byte lists (generated or just decoded
       // recovery keys); wipe them once the KEK exists.
+      recoveryKey.destroy();
       recoveryBytes.fillRange(0, recoveryBytes.length, 0);
     }
   }

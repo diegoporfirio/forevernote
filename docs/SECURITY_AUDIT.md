@@ -29,7 +29,14 @@ is in [AUDIT_PACKAGE.md](AUDIT_PACKAGE.md).
 | Area | Control | Status |
 |---|---|---|
 | Key derivation | Argon2id with a unique 16-byte salt per vault/snippet | Done |
-| Key derivation | Memory/iterations/parallelism bounded on import | Done |
+| Key derivation | Memory/iterations/parallelism bounded on import, with downgrade floors (≥16 MiB, ≥2 iterations, 32-byte output) | Done |
+| Unlock attempts | Serialized single attempt; exponential cool-down after repeated password/recovery failures | Done |
+| Password policy | ≥12 chars for new secrets, ≤256 chars, denylist of extremely common passwords | Done |
+| Codec parameters | SQLCipher/SQLite3MultipleCiphers parameters pinned in code and applied before the key on native and web | Done |
+| Manifest corruption | Unreadable manifest fails closed; structural repair only when remote metadata matches this device exactly | Done |
+| Artifact blessing | First-manifest artifacts are blessed only after header vaultId check and full payload authentication under the MK | Done |
+| Key hygiene | Derived SecretKeys destroyed after use; vault sessions hand out copies so lock zeroization cannot corrupt in-flight operations | Done |
+| Remote metadata downloads | `vault.json` and sync manifest downloads capped (1 MiB) while streaming | Done |
 | AEAD | AES-256-GCM with a random 96-bit nonce | Done |
 | AEAD | Header/hint bound through AAD | Done |
 | Post-quantum | Symmetric-only hierarchy (AES-256-GCM, Argon2id, HKDF-SHA256); no RSA/ECC key exchange to migrate | Documented |

@@ -17,8 +17,8 @@ void main() {
     'replaces selected text with an encrypted embed and keeps it secret',
     () async {
       final payload = await SnippetCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       ).encrypt(text: 'segredo', password: 'senha-teste-123', hint: 'teste');
 
@@ -54,8 +54,8 @@ void main() {
       );
       expect(
         await SnippetCrypto(
-          memoryKib: 1024,
-          iterations: 1,
+          memoryKib: 16 * 1024,
+          iterations: 2,
           parallelism: 1,
         ).decrypt(payload: restored, password: 'senha-teste-123'),
         'segredo',
@@ -84,8 +84,8 @@ class _FakeSnippetCrypto extends SnippetCrypto {
       version: EncryptedSnippetPayload.currentVersion,
       hint: hint,
       salt: Uint8List(16),
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
       nonce: Uint8List(12),
       cipherText: Uint8List.fromList(utf8.encode(text)),

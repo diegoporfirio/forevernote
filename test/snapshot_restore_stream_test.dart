@@ -118,7 +118,11 @@ void main() {
     final source = AppDatabase(NativeDatabase.memory());
     addTearDown(source.close);
     final document = await _sourceDocument(source);
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
     final creation = await crypto.createVault(password: 'senha-teste-123');
     final sealed = await SnapshotFile.seal(
       document: document,

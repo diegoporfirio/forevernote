@@ -380,6 +380,29 @@ class _FakeDriveServer {
 }
 
 void main() {
+  group('readCapped', () {
+    test('returns the bytes when the stream is within the cap', () async {
+      final bytes = await GoogleDriveService.readCapped(
+        Stream.fromIterable([
+          Uint8List.fromList([1, 2, 3]),
+          Uint8List.fromList([4, 5]),
+        ]),
+        5,
+      );
+      expect(bytes, [1, 2, 3, 4, 5]);
+    });
+
+    test('fails as soon as the stream exceeds the cap', () async {
+      await expectLater(
+        GoogleDriveService.readCapped(
+          Stream.fromIterable([Uint8List(600 * 1024), Uint8List(600 * 1024)]),
+          GoogleDriveService.maxMetadataDownloadBytes,
+        ),
+        throwsA(isA<DriveException>()),
+      );
+    });
+  });
+
   test(
     'creates folders, uploads, lists, downloads, and deletes backups',
     () async {
@@ -497,8 +520,8 @@ void main() {
     final service = GoogleDriveService(_FakeAuth(server.client));
     final sealed = await _sealedBackup();
     final creation = await VaultCrypto(
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
     ).createVault(password: 'senha-delete');
 
@@ -525,8 +548,8 @@ void main() {
     final server = _FakeDriveServer();
     final service = GoogleDriveService(_FakeAuth(server.client));
     final creation = await VaultCrypto(
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
     ).createVault(password: 'senha-drive');
 
@@ -571,8 +594,8 @@ void main() {
     final service = GoogleDriveService(_FakeAuth(server.client));
     final sealed = await _sealedBackup();
     final creation = await VaultCrypto(
-      memoryKib: 1024,
-      iterations: 1,
+      memoryKib: 16 * 1024,
+      iterations: 2,
       parallelism: 1,
     ).createVault(password: 'senha-pastas');
 
@@ -876,8 +899,8 @@ Uint8List _incompressibleBytes(int length) {
 
 Future<Uint8List> _sealedBackup({Uint8List? attachmentBytes}) async {
   final creation = await VaultCrypto(
-    memoryKib: 1024,
-    iterations: 1,
+    memoryKib: 16 * 1024,
+    iterations: 2,
     parallelism: 1,
   ).createVault(password: 'senha-drive');
   return SnapshotFile.seal(

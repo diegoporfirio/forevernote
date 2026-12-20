@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 
 import '../../l10n/app_strings.dart';
+import '../../security/password_policy.dart';
 
 class SnippetException implements Exception {
   const SnippetException(this.message);
@@ -81,14 +82,17 @@ class EncryptedSnippetPayload {
         cipherText.isEmpty ||
         cipherText.length > maxCipherTextBytes ||
         memoryKib is! int ||
-        memoryKib < 512 ||
+        // Floors mirror the vault KDF policy: snippets this app writes
+        // always use 64 MiB / 3 iterations, so weaker parameters in a
+        // payload are a downgrade attempt, not legacy data.
+        memoryKib < 16 * 1024 ||
         memoryKib > 128 * 1024 ||
         iterations is! int ||
-        iterations < 1 ||
+        iterations < 2 ||
         iterations > 5 ||
         parallelism is! int ||
         parallelism < 1 ||
-        parallelism > 8 ||
+        parallelism > 4 ||
         hint.length > maxHintLength) {
       throw SnippetException(
         AppStrings.tr('Texto criptografado inválido ou corrompido.'),
@@ -129,7 +133,20 @@ class SnippetCrypto {
     this.memoryKib = 64 * 1024,
     this.iterations = 3,
     this.parallelism = 1,
-  });
+  }) {
+    // Snippets written by this instance must always pass the payload
+    // bounds checked on decrypt (see EncryptedSnippetPayload.fromJson).
+    if (memoryKib < 16 * 1024 ||
+        memoryKib > 128 * 1024 ||
+        iterations < 2 ||
+        iterations > 5 ||
+        parallelism < 1 ||
+        parallelism > 4) {
+      throw ArgumentError(
+        'Parâmetros de KDF fora dos limites aceitos pelo trecho criptografado.',
+      );
+    }
+  }
 
   final int memoryKib;
   final int iterations;
@@ -146,12 +163,13 @@ class SnippetCrypto {
   }) async {
     // New snippets require a real password; decrypting legacy snippets
     // encrypted with shorter passwords keeps working (see decrypt).
-    if (password.trim().length < 12) {
-      throw SnippetException(
-        AppStrings.tr(
+    final policyError = PasswordPolicy.validateNewPassword(
+      password,
+      minLengthMessage:
           'Use uma senha com pelo menos 12 caracteres para criptografar.',
-        ),
-      );
+    );
+    if (policyError != null) {
+      throw SnippetException(policyError);
     }
     if (text.isEmpty) {
       throw SnippetException(
@@ -190,6 +208,7 @@ class SnippetCrypto {
         aad: _aad(safeHint),
       );
     } finally {
+      key.destroy();
       clearBytes.fillRange(0, clearBytes.length, 0);
     }
     return EncryptedSnippetPayload(
@@ -240,6 +259,8 @@ class SnippetCrypto {
       throw SnippetException(
         AppStrings.tr('Senha incorreta ou texto criptografado corrompido.'),
       );
+    } finally {
+      key.destroy();
     }
   }
 
@@ -251,14 +272,16 @@ class SnippetCrypto {
     int parallel,
   ) async {
     final passwordBytes = utf8.encode(password);
+    final passwordKey = SecretKey(passwordBytes);
     try {
       return await Argon2id(
         memory: memory,
         iterations: rounds,
         parallelism: parallel,
         hashLength: _hashLength,
-      ).deriveKey(secretKey: SecretKey(passwordBytes), nonce: salt);
+      ).deriveKey(secretKey: passwordKey, nonce: salt);
     } finally {
+      passwordKey.destroy();
       passwordBytes.fillRange(0, passwordBytes.length, 0);
     }
   }

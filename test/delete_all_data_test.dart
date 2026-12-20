@@ -198,8 +198,8 @@ void main() {
       addTearDown(coordinator.dispose);
 
       final creation = await VaultCrypto(
-        memoryKib: 1024,
-        iterations: 1,
+        memoryKib: 16 * 1024,
+        iterations: 2,
         parallelism: 1,
       ).createVault(password: 'delete-me-123');
       await storage.writeMetadata(creation.metadata);

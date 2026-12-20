@@ -6,7 +6,7 @@ import 'package:forevernote/services/security/snippet_crypto.dart';
 
 void main() {
   SnippetCrypto crypto() =>
-      SnippetCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+      SnippetCrypto(memoryKib: 16 * 1024, iterations: 2, parallelism: 1);
 
   test('encrypts and decrypts with an independent password', () async {
     final service = crypto();
@@ -120,6 +120,48 @@ void main() {
     expect(
       () => service.encrypt(text: '', password: 'senha-123456'),
       throwsA(isA<SnippetException>()),
+    );
+  });
+
+  test('rejects downgraded KDF parameters in payloads', () async {
+    final payload = await crypto().encrypt(
+      text: 'segredo',
+      password: 'senha-um-123',
+    );
+    final json = payload.toJson();
+
+    final downgradedMemory = Map<String, dynamic>.from(json)
+      ..['memoryKib'] = 512;
+    expect(
+      () => EncryptedSnippetPayload.fromJson(downgradedMemory),
+      throwsA(isA<SnippetException>()),
+    );
+    final weakIterations = Map<String, dynamic>.from(json)..['iterations'] = 1;
+    expect(
+      () => EncryptedSnippetPayload.fromJson(weakIterations),
+      throwsA(isA<SnippetException>()),
+    );
+  });
+
+  test('rejects common and overlong snippet passwords', () async {
+    final service = crypto();
+    await expectLater(
+      service.encrypt(text: 'x', password: 'password1234'),
+      throwsA(
+        isA<SnippetException>().having(
+          (error) => error.message,
+          'message',
+          anyOf(contains('comum'), contains('common')),
+        ),
+      ),
+    );
+    await expectLater(
+      service.encrypt(text: 'x', password: 'a' * 257),
+      throwsA(isA<SnippetException>()),
+    );
+    expect(
+      () => SnippetCrypto(memoryKib: 1024, iterations: 2),
+      throwsArgumentError,
     );
   });
 
