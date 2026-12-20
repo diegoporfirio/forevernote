@@ -7,6 +7,7 @@ import '../../core/app_config.dart';
 import '../../core/delta_utils.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
+import 'snapshot_json_stream.dart';
 
 /// Returns the raw bytes stored in a snapshot attachment/media row.
 ///
@@ -217,6 +218,92 @@ class SnapshotDocument {
         for (final row in (json['coversDeltaIds'] as List? ?? const []))
           if (row is String) row,
       ],
+      documentKind: documentKind,
+      legacyDocumentKind: legacyDocumentKind,
+    );
+  }
+
+  /// Builds a document from a plaintext JSON byte stream element by
+  /// element, without ever materializing the full decoded text. The result
+  /// is equivalent to `fromJson(jsonDecode(...))` for documents written by
+  /// [encodeSnapshotJson]/`snapshotJsonChunkStream`; unknown keys are
+  /// ignored and non-map array elements are dropped (same as [fromJson]).
+  static Future<SnapshotDocument> fromPlaintextStream(
+    Stream<List<int>> plaintext,
+  ) async {
+    var schemaVersion = 1;
+    DateTime? createdAt;
+    var deviceId = '';
+    var appVersion = '';
+    var documentKind = SnapshotDocumentKind.snapshot;
+    var legacyDocumentKind = true;
+    final lists = <String, List<Map<String, dynamic>>>{};
+    final covers = <String>[];
+
+    await for (final event in parseSnapshotJsonStream(plaintext)) {
+      switch (event) {
+        case SnapshotJsonScalar(:final key, :final value):
+          switch (key) {
+            case 'schemaVersion':
+              if (value is int) {
+                schemaVersion = value;
+              }
+            case 'documentKind':
+              legacyDocumentKind = false;
+              documentKind = switch (value) {
+                'delta' => SnapshotDocumentKind.delta,
+                'snapshot' => SnapshotDocumentKind.snapshot,
+                _ => throw FormatException(AppStrings.tr('Backup inválido.')),
+              };
+            case 'createdAt':
+              if (value is String) {
+                createdAt = DateTime.tryParse(value);
+              }
+            case 'deviceId':
+              if (value is String) {
+                deviceId = value;
+              }
+            case 'appVersion':
+              if (value is String) {
+                appVersion = value;
+              }
+          }
+        case SnapshotJsonElement(:final key, :final value):
+          if (key == 'coversDeltaIds') {
+            if (value is String) {
+              covers.add(value);
+            }
+          } else if (value is Map) {
+            (lists[key] ??= []).add(value.cast<String, dynamic>());
+          }
+        case SnapshotJsonArrayStart():
+        case SnapshotJsonArrayEnd():
+          break;
+      }
+    }
+
+    List<Map<String, dynamic>> list(String key) =>
+        lists[key] ?? const <Map<String, dynamic>>[];
+
+    return SnapshotDocument(
+      schemaVersion: schemaVersion,
+      createdAt: createdAt ?? DateTime.now(),
+      deviceId: deviceId,
+      appVersion: appVersion,
+      notebooks: list('notebooks'),
+      notes: list('notes'),
+      tags: list('tags'),
+      noteTags: list('noteTags'),
+      attachments: list('attachments'),
+      settings: list('settings'),
+      syncIds: list('syncIds'),
+      tombstones: list('tombstones'),
+      templates: list('templates'),
+      noteVersions: list('noteVersions'),
+      reminders: list('reminders'),
+      media: list('media'),
+      syncIdAliases: list('syncIdAliases'),
+      coversDeltaIds: covers,
       documentKind: documentKind,
       legacyDocumentKind: legacyDocumentKind,
     );

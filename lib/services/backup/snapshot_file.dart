@@ -369,7 +369,7 @@ class SnapshotFile {
     }
     final headerHash = sha256.convert(headerBytes).bytes;
     final aad = _aadFor(headerHash, kind);
-    final Uint8List decompressed;
+    final SnapshotDocument document;
     if (formatVersion == legacyVersion) {
       final builder = BytesBuilder(copy: false);
       var total = 0;
@@ -390,20 +390,23 @@ class SnapshotFile {
         sealedBytes: builder.takeBytes(),
         aad: aad,
       );
-      decompressed = await gzipDecompressBytes(
+      final decompressed = await gzipDecompressBytes(
         clear,
         maxOutputSize: maxDecodedBytes,
       );
+      document = decodeSnapshotJson(decompressed);
     } else if (formatVersion == currentVersion) {
+      // Streamed decode: chunks are authenticated, decompressed and parsed
+      // element by element, so neither the plaintext nor a second decoded
+      // tree is ever fully materialized.
       final compressed = ChunkedAead.decryptStream(
         input: payload,
         keyBytes: masterKey,
         baseAad: aad,
         chunkSize: streamChunkSize,
       );
-      decompressed = await gzipDecompressStream(
-        compressed,
-        maxOutputSize: maxDecodedBytes,
+      document = await SnapshotDocument.fromPlaintextStream(
+        gzipDecompressToStream(compressed, maxOutputSize: maxDecodedBytes),
       );
     } else {
       throw FormatException(
@@ -413,7 +416,6 @@ class SnapshotFile {
         ),
       );
     }
-    final document = decodeSnapshotJson(decompressed);
     if (!document.legacyDocumentKind && document.documentKind != kind) {
       throw _formatError('O tipo declarado no arquivo de backup não confere.');
     }

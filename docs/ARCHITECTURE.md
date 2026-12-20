@@ -84,6 +84,23 @@ lib/
   and a colored side-by-side comparison; restoring a version records a note
   version first and marks the conflict resolved.
 
+### Streaming backup decode and restore
+
+- `.fnec` v2 payloads are decoded without materializing the plaintext:
+  `SnapshotFile.decryptToPlaintextStream` pipes chunked AES-GCM decryption
+  into streaming gzip decompression, and `snapshot_json_stream.dart` parses
+  the top-level object element by element.
+- `SnapshotDocument.fromPlaintextStream` rebuilds a document from those
+  events (used by the v2 `decryptPayload` path for sync, merge input, and
+  recovery points), while `restoreSnapshotFromPlaintextStream` inserts rows
+  section by section inside one transaction and hydrates note media in a
+  post-pass. The Drive `restoreRemote` path uses the streaming restore for
+  same-vault and native adopted-vault restores; legacy v1 files, the web
+  adopted-vault installer, and file-picker restores keep the in-memory path.
+- Capture still materializes the document lists before streaming them to
+  the encrypting writer (a consistent snapshot needs the read transaction),
+  and sync merge still consumes a decoded document.
+
 ### Media
 
 - Attachment chips open `attachment_viewer.dart`: PDFium for PDFs, an

@@ -41,6 +41,41 @@ Future<SnapshotDocument> _sourceDocument(AppDatabase source) async {
 }
 
 void main() {
+  test('fromPlaintextStream matches the tree decode', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    await source.recordAppliedDelta(fileId: 'delta-1', fileName: 'd1.fnec');
+    final document = await _sourceDocument(source);
+    final plaintext = encodeSnapshotJson(document);
+    final chunks = [
+      for (var i = 0; i < plaintext.length; i += 613)
+        plaintext.sublist(i, (i + 613).clamp(0, plaintext.length)),
+    ];
+
+    final streamed = await SnapshotDocument.fromPlaintextStream(
+      Stream.fromIterable(chunks),
+    );
+    final tree = decodeSnapshotJson(plaintext);
+
+    expect(streamed.schemaVersion, tree.schemaVersion);
+    expect(streamed.documentKind, tree.documentKind);
+    expect(streamed.legacyDocumentKind, tree.legacyDocumentKind);
+    expect(streamed.deviceId, tree.deviceId);
+    expect(streamed.createdAt, tree.createdAt);
+    expect(streamed.notes, hasLength(tree.notes.length));
+    expect(streamed.notes.first['title'], tree.notes.first['title']);
+    expect(streamed.notes.first['content'], tree.notes.first['content']);
+    expect(streamed.attachments, hasLength(tree.attachments.length));
+    expect(
+      snapshotBlobBytes(streamed.attachments.single['bytes']),
+      snapshotBlobBytes(tree.attachments.single['bytes']),
+    );
+    expect(streamed.syncIds, hasLength(tree.syncIds.length));
+    expect(streamed.coversDeltaIds, tree.coversDeltaIds);
+    expect(streamed.coversDeltaIds, contains('delta-1'));
+    expect(streamed.media, hasLength(tree.media.length));
+  });
+
   test('restores from a chunked plaintext stream', () async {
     final source = AppDatabase(NativeDatabase.memory());
     addTearDown(source.close);
