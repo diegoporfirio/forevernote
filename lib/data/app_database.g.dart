@@ -1032,8 +1032,20 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, color];
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, color, updatedAt];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1063,6 +1075,12 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
         color.isAcceptableOrUnknown(data['color']!, _colorMeta),
       );
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -1084,6 +1102,10 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
         DriftSqlType.string,
         data['${effectivePrefix}color'],
       ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -1097,7 +1119,13 @@ class Tag extends DataClass implements Insertable<Tag> {
   final int id;
   final String name;
   final String? color;
-  const Tag({required this.id, required this.name, this.color});
+  final DateTime updatedAt;
+  const Tag({
+    required this.id,
+    required this.name,
+    this.color,
+    required this.updatedAt,
+  });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -1106,6 +1134,7 @@ class Tag extends DataClass implements Insertable<Tag> {
     if (!nullToAbsent || color != null) {
       map['color'] = Variable<String>(color);
     }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -1116,6 +1145,7 @@ class Tag extends DataClass implements Insertable<Tag> {
       color: color == null && nullToAbsent
           ? const Value.absent()
           : Value(color),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -1128,6 +1158,7 @@ class Tag extends DataClass implements Insertable<Tag> {
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       color: serializer.fromJson<String?>(json['color']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -1137,6 +1168,7 @@ class Tag extends DataClass implements Insertable<Tag> {
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
       'color': serializer.toJson<String?>(color),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -1144,16 +1176,19 @@ class Tag extends DataClass implements Insertable<Tag> {
     int? id,
     String? name,
     Value<String?> color = const Value.absent(),
+    DateTime? updatedAt,
   }) => Tag(
     id: id ?? this.id,
     name: name ?? this.name,
     color: color.present ? color.value : this.color,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   Tag copyWithCompanion(TagsCompanion data) {
     return Tag(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       color: data.color.present ? data.color.value : this.color,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -1162,45 +1197,52 @@ class Tag extends DataClass implements Insertable<Tag> {
     return (StringBuffer('Tag(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('color: $color')
+          ..write('color: $color, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, color);
+  int get hashCode => Object.hash(id, name, color, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Tag &&
           other.id == this.id &&
           other.name == this.name &&
-          other.color == this.color);
+          other.color == this.color &&
+          other.updatedAt == this.updatedAt);
 }
 
 class TagsCompanion extends UpdateCompanion<Tag> {
   final Value<int> id;
   final Value<String> name;
   final Value<String?> color;
+  final Value<DateTime> updatedAt;
   const TagsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.color = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   });
   TagsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     this.color = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   }) : name = Value(name);
   static Insertable<Tag> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<String>? color,
+    Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (color != null) 'color': color,
+      if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
 
@@ -1208,11 +1250,13 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     Value<int>? id,
     Value<String>? name,
     Value<String?>? color,
+    Value<DateTime>? updatedAt,
   }) {
     return TagsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       color: color ?? this.color,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -1228,6 +1272,9 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     if (color.present) {
       map['color'] = Variable<String>(color.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     return map;
   }
 
@@ -1236,7 +1283,8 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     return (StringBuffer('TagsCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('color: $color')
+          ..write('color: $color, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -2688,6 +2736,552 @@ class SyncTombstonesCompanion extends UpdateCompanion<SyncTombstone> {
   }
 }
 
+class $AppliedDeltasTable extends AppliedDeltas
+    with TableInfo<$AppliedDeltasTable, AppliedDelta> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AppliedDeltasTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _fileIdMeta = const VerificationMeta('fileId');
+  @override
+  late final GeneratedColumn<String> fileId = GeneratedColumn<String>(
+    'file_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _appliedAtMeta = const VerificationMeta(
+    'appliedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> appliedAt = GeneratedColumn<DateTime>(
+    'applied_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [fileId, fileName, appliedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'applied_deltas';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AppliedDelta> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('file_id')) {
+      context.handle(
+        _fileIdMeta,
+        fileId.isAcceptableOrUnknown(data['file_id']!, _fileIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileIdMeta);
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileNameMeta);
+    }
+    if (data.containsKey('applied_at')) {
+      context.handle(
+        _appliedAtMeta,
+        appliedAt.isAcceptableOrUnknown(data['applied_at']!, _appliedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {fileId};
+  @override
+  AppliedDelta map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AppliedDelta(
+      fileId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_id'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      appliedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}applied_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AppliedDeltasTable createAlias(String alias) {
+    return $AppliedDeltasTable(attachedDatabase, alias);
+  }
+}
+
+class AppliedDelta extends DataClass implements Insertable<AppliedDelta> {
+  final String fileId;
+  final String fileName;
+  final DateTime appliedAt;
+  const AppliedDelta({
+    required this.fileId,
+    required this.fileName,
+    required this.appliedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['file_id'] = Variable<String>(fileId);
+    map['file_name'] = Variable<String>(fileName);
+    map['applied_at'] = Variable<DateTime>(appliedAt);
+    return map;
+  }
+
+  AppliedDeltasCompanion toCompanion(bool nullToAbsent) {
+    return AppliedDeltasCompanion(
+      fileId: Value(fileId),
+      fileName: Value(fileName),
+      appliedAt: Value(appliedAt),
+    );
+  }
+
+  factory AppliedDelta.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AppliedDelta(
+      fileId: serializer.fromJson<String>(json['fileId']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      appliedAt: serializer.fromJson<DateTime>(json['appliedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'fileId': serializer.toJson<String>(fileId),
+      'fileName': serializer.toJson<String>(fileName),
+      'appliedAt': serializer.toJson<DateTime>(appliedAt),
+    };
+  }
+
+  AppliedDelta copyWith({
+    String? fileId,
+    String? fileName,
+    DateTime? appliedAt,
+  }) => AppliedDelta(
+    fileId: fileId ?? this.fileId,
+    fileName: fileName ?? this.fileName,
+    appliedAt: appliedAt ?? this.appliedAt,
+  );
+  AppliedDelta copyWithCompanion(AppliedDeltasCompanion data) {
+    return AppliedDelta(
+      fileId: data.fileId.present ? data.fileId.value : this.fileId,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      appliedAt: data.appliedAt.present ? data.appliedAt.value : this.appliedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AppliedDelta(')
+          ..write('fileId: $fileId, ')
+          ..write('fileName: $fileName, ')
+          ..write('appliedAt: $appliedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(fileId, fileName, appliedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AppliedDelta &&
+          other.fileId == this.fileId &&
+          other.fileName == this.fileName &&
+          other.appliedAt == this.appliedAt);
+}
+
+class AppliedDeltasCompanion extends UpdateCompanion<AppliedDelta> {
+  final Value<String> fileId;
+  final Value<String> fileName;
+  final Value<DateTime> appliedAt;
+  final Value<int> rowid;
+  const AppliedDeltasCompanion({
+    this.fileId = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.appliedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AppliedDeltasCompanion.insert({
+    required String fileId,
+    required String fileName,
+    this.appliedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : fileId = Value(fileId),
+       fileName = Value(fileName);
+  static Insertable<AppliedDelta> custom({
+    Expression<String>? fileId,
+    Expression<String>? fileName,
+    Expression<DateTime>? appliedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (fileId != null) 'file_id': fileId,
+      if (fileName != null) 'file_name': fileName,
+      if (appliedAt != null) 'applied_at': appliedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AppliedDeltasCompanion copyWith({
+    Value<String>? fileId,
+    Value<String>? fileName,
+    Value<DateTime>? appliedAt,
+    Value<int>? rowid,
+  }) {
+    return AppliedDeltasCompanion(
+      fileId: fileId ?? this.fileId,
+      fileName: fileName ?? this.fileName,
+      appliedAt: appliedAt ?? this.appliedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (fileId.present) {
+      map['file_id'] = Variable<String>(fileId.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (appliedAt.present) {
+      map['applied_at'] = Variable<DateTime>(appliedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AppliedDeltasCompanion(')
+          ..write('fileId: $fileId, ')
+          ..write('fileName: $fileName, ')
+          ..write('appliedAt: $appliedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncIdAliasesTable extends SyncIdAliases
+    with TableInfo<$SyncIdAliasesTable, SyncIdAliase> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncIdAliasesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _entityMeta = const VerificationMeta('entity');
+  @override
+  late final GeneratedColumn<String> entity = GeneratedColumn<String>(
+    'entity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _retiredSyncIdMeta = const VerificationMeta(
+    'retiredSyncId',
+  );
+  @override
+  late final GeneratedColumn<String> retiredSyncId = GeneratedColumn<String>(
+    'retired_sync_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _canonicalSyncIdMeta = const VerificationMeta(
+    'canonicalSyncId',
+  );
+  @override
+  late final GeneratedColumn<String> canonicalSyncId = GeneratedColumn<String>(
+    'canonical_sync_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    entity,
+    retiredSyncId,
+    canonicalSyncId,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_id_aliases';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncIdAliase> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('entity')) {
+      context.handle(
+        _entityMeta,
+        entity.isAcceptableOrUnknown(data['entity']!, _entityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityMeta);
+    }
+    if (data.containsKey('retired_sync_id')) {
+      context.handle(
+        _retiredSyncIdMeta,
+        retiredSyncId.isAcceptableOrUnknown(
+          data['retired_sync_id']!,
+          _retiredSyncIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_retiredSyncIdMeta);
+    }
+    if (data.containsKey('canonical_sync_id')) {
+      context.handle(
+        _canonicalSyncIdMeta,
+        canonicalSyncId.isAcceptableOrUnknown(
+          data['canonical_sync_id']!,
+          _canonicalSyncIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_canonicalSyncIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {entity, retiredSyncId};
+  @override
+  SyncIdAliase map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncIdAliase(
+      entity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity'],
+      )!,
+      retiredSyncId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}retired_sync_id'],
+      )!,
+      canonicalSyncId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}canonical_sync_id'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncIdAliasesTable createAlias(String alias) {
+    return $SyncIdAliasesTable(attachedDatabase, alias);
+  }
+}
+
+class SyncIdAliase extends DataClass implements Insertable<SyncIdAliase> {
+  final String entity;
+  final String retiredSyncId;
+  final String canonicalSyncId;
+  const SyncIdAliase({
+    required this.entity,
+    required this.retiredSyncId,
+    required this.canonicalSyncId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['entity'] = Variable<String>(entity);
+    map['retired_sync_id'] = Variable<String>(retiredSyncId);
+    map['canonical_sync_id'] = Variable<String>(canonicalSyncId);
+    return map;
+  }
+
+  SyncIdAliasesCompanion toCompanion(bool nullToAbsent) {
+    return SyncIdAliasesCompanion(
+      entity: Value(entity),
+      retiredSyncId: Value(retiredSyncId),
+      canonicalSyncId: Value(canonicalSyncId),
+    );
+  }
+
+  factory SyncIdAliase.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncIdAliase(
+      entity: serializer.fromJson<String>(json['entity']),
+      retiredSyncId: serializer.fromJson<String>(json['retiredSyncId']),
+      canonicalSyncId: serializer.fromJson<String>(json['canonicalSyncId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'entity': serializer.toJson<String>(entity),
+      'retiredSyncId': serializer.toJson<String>(retiredSyncId),
+      'canonicalSyncId': serializer.toJson<String>(canonicalSyncId),
+    };
+  }
+
+  SyncIdAliase copyWith({
+    String? entity,
+    String? retiredSyncId,
+    String? canonicalSyncId,
+  }) => SyncIdAliase(
+    entity: entity ?? this.entity,
+    retiredSyncId: retiredSyncId ?? this.retiredSyncId,
+    canonicalSyncId: canonicalSyncId ?? this.canonicalSyncId,
+  );
+  SyncIdAliase copyWithCompanion(SyncIdAliasesCompanion data) {
+    return SyncIdAliase(
+      entity: data.entity.present ? data.entity.value : this.entity,
+      retiredSyncId: data.retiredSyncId.present
+          ? data.retiredSyncId.value
+          : this.retiredSyncId,
+      canonicalSyncId: data.canonicalSyncId.present
+          ? data.canonicalSyncId.value
+          : this.canonicalSyncId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncIdAliase(')
+          ..write('entity: $entity, ')
+          ..write('retiredSyncId: $retiredSyncId, ')
+          ..write('canonicalSyncId: $canonicalSyncId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(entity, retiredSyncId, canonicalSyncId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncIdAliase &&
+          other.entity == this.entity &&
+          other.retiredSyncId == this.retiredSyncId &&
+          other.canonicalSyncId == this.canonicalSyncId);
+}
+
+class SyncIdAliasesCompanion extends UpdateCompanion<SyncIdAliase> {
+  final Value<String> entity;
+  final Value<String> retiredSyncId;
+  final Value<String> canonicalSyncId;
+  final Value<int> rowid;
+  const SyncIdAliasesCompanion({
+    this.entity = const Value.absent(),
+    this.retiredSyncId = const Value.absent(),
+    this.canonicalSyncId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncIdAliasesCompanion.insert({
+    required String entity,
+    required String retiredSyncId,
+    required String canonicalSyncId,
+    this.rowid = const Value.absent(),
+  }) : entity = Value(entity),
+       retiredSyncId = Value(retiredSyncId),
+       canonicalSyncId = Value(canonicalSyncId);
+  static Insertable<SyncIdAliase> custom({
+    Expression<String>? entity,
+    Expression<String>? retiredSyncId,
+    Expression<String>? canonicalSyncId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (entity != null) 'entity': entity,
+      if (retiredSyncId != null) 'retired_sync_id': retiredSyncId,
+      if (canonicalSyncId != null) 'canonical_sync_id': canonicalSyncId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncIdAliasesCompanion copyWith({
+    Value<String>? entity,
+    Value<String>? retiredSyncId,
+    Value<String>? canonicalSyncId,
+    Value<int>? rowid,
+  }) {
+    return SyncIdAliasesCompanion(
+      entity: entity ?? this.entity,
+      retiredSyncId: retiredSyncId ?? this.retiredSyncId,
+      canonicalSyncId: canonicalSyncId ?? this.canonicalSyncId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (entity.present) {
+      map['entity'] = Variable<String>(entity.value);
+    }
+    if (retiredSyncId.present) {
+      map['retired_sync_id'] = Variable<String>(retiredSyncId.value);
+    }
+    if (canonicalSyncId.present) {
+      map['canonical_sync_id'] = Variable<String>(canonicalSyncId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncIdAliasesCompanion(')
+          ..write('entity: $entity, ')
+          ..write('retiredSyncId: $retiredSyncId, ')
+          ..write('canonicalSyncId: $canonicalSyncId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $NoteTemplatesTable extends NoteTemplates
     with TableInfo<$NoteTemplatesTable, NoteTemplate> {
   @override
@@ -2765,6 +3359,18 @@ class $NoteTemplatesTable extends NoteTemplates
     requiredDuringInsert: false,
     defaultValue: currentDateAndTime,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2773,6 +3379,7 @@ class $NoteTemplatesTable extends NoteTemplates
     content,
     plainText,
     createdAt,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2823,6 +3430,12 @@ class $NoteTemplatesTable extends NoteTemplates
         createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
       );
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -2856,6 +3469,10 @@ class $NoteTemplatesTable extends NoteTemplates
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -2872,6 +3489,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
   final String content;
   final String plainText;
   final DateTime createdAt;
+  final DateTime updatedAt;
   const NoteTemplate({
     required this.id,
     required this.name,
@@ -2879,6 +3497,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     required this.content,
     required this.plainText,
     required this.createdAt,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2889,6 +3508,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     map['content'] = Variable<String>(content);
     map['plain_text'] = Variable<String>(plainText);
     map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -2900,6 +3520,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       content: Value(content),
       plainText: Value(plainText),
       createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -2915,6 +3536,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       content: serializer.fromJson<String>(json['content']),
       plainText: serializer.fromJson<String>(json['plainText']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -2927,6 +3549,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       'content': serializer.toJson<String>(content),
       'plainText': serializer.toJson<String>(plainText),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -2937,6 +3560,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     String? content,
     String? plainText,
     DateTime? createdAt,
+    DateTime? updatedAt,
   }) => NoteTemplate(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -2944,6 +3568,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     content: content ?? this.content,
     plainText: plainText ?? this.plainText,
     createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   NoteTemplate copyWithCompanion(NoteTemplatesCompanion data) {
     return NoteTemplate(
@@ -2953,6 +3578,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       content: data.content.present ? data.content.value : this.content,
       plainText: data.plainText.present ? data.plainText.value : this.plainText,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -2964,14 +3590,15 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, name, title, content, plainText, createdAt);
+      Object.hash(id, name, title, content, plainText, createdAt, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2981,7 +3608,8 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
           other.title == this.title &&
           other.content == this.content &&
           other.plainText == this.plainText &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
@@ -2991,6 +3619,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
   final Value<String> content;
   final Value<String> plainText;
   final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
   const NoteTemplatesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -2998,6 +3627,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     this.content = const Value.absent(),
     this.plainText = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   });
   NoteTemplatesCompanion.insert({
     this.id = const Value.absent(),
@@ -3006,6 +3636,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     required String content,
     this.plainText = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   }) : name = Value(name),
        content = Value(content);
   static Insertable<NoteTemplate> custom({
@@ -3015,6 +3646,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     Expression<String>? content,
     Expression<String>? plainText,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3023,6 +3655,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
       if (content != null) 'content': content,
       if (plainText != null) 'plain_text': plainText,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
 
@@ -3033,6 +3666,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     Value<String>? content,
     Value<String>? plainText,
     Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
   }) {
     return NoteTemplatesCompanion(
       id: id ?? this.id,
@@ -3041,6 +3675,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
       content: content ?? this.content,
       plainText: plainText ?? this.plainText,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -3065,6 +3700,9 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     return map;
   }
 
@@ -3076,7 +3714,8 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -6267,6 +6906,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettingsTable settings = $SettingsTable(this);
   late final $SyncIdsTable syncIds = $SyncIdsTable(this);
   late final $SyncTombstonesTable syncTombstones = $SyncTombstonesTable(this);
+  late final $AppliedDeltasTable appliedDeltas = $AppliedDeltasTable(this);
+  late final $SyncIdAliasesTable syncIdAliases = $SyncIdAliasesTable(this);
   late final $NoteTemplatesTable noteTemplates = $NoteTemplatesTable(this);
   late final $NoteVersionsTable noteVersions = $NoteVersionsTable(this);
   late final $RecoveryPointsTable recoveryPoints = $RecoveryPointsTable(this);
@@ -6290,6 +6931,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     settings,
     syncIds,
     syncTombstones,
+    appliedDeltas,
+    syncIdAliases,
     noteTemplates,
     noteVersions,
     recoveryPoints,
@@ -7660,11 +8303,13 @@ typedef $$TagsTableCreateCompanionBuilder = TagsCompanion Function({
   Value<int> id,
   required String name,
   Value<String?> color,
+  Value<DateTime> updatedAt,
 });
 typedef $$TagsTableUpdateCompanionBuilder = TagsCompanion Function({
   Value<int> id,
   Value<String> name,
   Value<String?> color,
+  Value<DateTime> updatedAt,
 });
 
 final class $$TagsTableReferences
@@ -7711,6 +8356,11 @@ class $$TagsTableFilterComposer extends Composer<_$AppDatabase, $TagsTable> {
 
   ColumnFilters<String> get color => $composableBuilder(
     column: $table.color,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7762,6 +8412,11 @@ class $$TagsTableOrderingComposer extends Composer<_$AppDatabase, $TagsTable> {
     column: $table.color,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TagsTableAnnotationComposer
@@ -7781,6 +8436,9 @@ class $$TagsTableAnnotationComposer
 
   GeneratedColumn<String> get color =>
       $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   Expression<T> noteTagsRefs<T extends Object>(
     Expression<T> Function($$NoteTagsTableAnnotationComposer a) f,
@@ -7834,16 +8492,30 @@ class $$TagsTableTableManager
               $$TagsTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$TagsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> name = const Value.absent(),
-            Value<String?> color = const Value.absent(),
-          }) => TagsCompanion(id: id, name: name, color: color),
-          createCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            required String name,
-            Value<String?> color = const Value.absent(),
-          }) => TagsCompanion.insert(id: id, name: name, color: color),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> color = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => TagsCompanion(
+                id: id,
+                name: name,
+                color: color,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String name,
+                Value<String?> color = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => TagsCompanion.insert(
+                id: id,
+                name: name,
+                color: color,
+                updatedAt: updatedAt,
+              ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
@@ -9171,6 +9843,352 @@ typedef $$SyncTombstonesTableProcessedTableManager =
       SyncTombstone,
       PrefetchHooks Function()
     >;
+typedef $$AppliedDeltasTableCreateCompanionBuilder =
+    AppliedDeltasCompanion Function({
+      required String fileId,
+      required String fileName,
+      Value<DateTime> appliedAt,
+      Value<int> rowid,
+    });
+typedef $$AppliedDeltasTableUpdateCompanionBuilder =
+    AppliedDeltasCompanion Function({
+      Value<String> fileId,
+      Value<String> fileName,
+      Value<DateTime> appliedAt,
+      Value<int> rowid,
+    });
+
+class $$AppliedDeltasTableFilterComposer
+    extends Composer<_$AppDatabase, $AppliedDeltasTable> {
+  $$AppliedDeltasTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get fileId => $composableBuilder(
+    column: $table.fileId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get appliedAt => $composableBuilder(
+    column: $table.appliedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AppliedDeltasTableOrderingComposer
+    extends Composer<_$AppDatabase, $AppliedDeltasTable> {
+  $$AppliedDeltasTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get fileId => $composableBuilder(
+    column: $table.fileId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get appliedAt => $composableBuilder(
+    column: $table.appliedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AppliedDeltasTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AppliedDeltasTable> {
+  $$AppliedDeltasTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get fileId =>
+      $composableBuilder(column: $table.fileId, builder: (column) => column);
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get appliedAt =>
+      $composableBuilder(column: $table.appliedAt, builder: (column) => column);
+}
+
+class $$AppliedDeltasTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AppliedDeltasTable,
+          AppliedDelta,
+          $$AppliedDeltasTableFilterComposer,
+          $$AppliedDeltasTableOrderingComposer,
+          $$AppliedDeltasTableAnnotationComposer,
+          $$AppliedDeltasTableCreateCompanionBuilder,
+          $$AppliedDeltasTableUpdateCompanionBuilder,
+          (
+            AppliedDelta,
+            BaseReferences<_$AppDatabase, $AppliedDeltasTable, AppliedDelta>,
+          ),
+          AppliedDelta,
+          PrefetchHooks Function()
+        > {
+  $$AppliedDeltasTableTableManager(_$AppDatabase db, $AppliedDeltasTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AppliedDeltasTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AppliedDeltasTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AppliedDeltasTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> fileId = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<DateTime> appliedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AppliedDeltasCompanion(
+                fileId: fileId,
+                fileName: fileName,
+                appliedAt: appliedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String fileId,
+                required String fileName,
+                Value<DateTime> appliedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AppliedDeltasCompanion.insert(
+                fileId: fileId,
+                fileName: fileName,
+                appliedAt: appliedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AppliedDeltasTable, AppliedDelta>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $AppliedDeltasTable,
+                    AppliedDelta
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AppliedDeltasTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AppliedDeltasTable,
+      AppliedDelta,
+      $$AppliedDeltasTableFilterComposer,
+      $$AppliedDeltasTableOrderingComposer,
+      $$AppliedDeltasTableAnnotationComposer,
+      $$AppliedDeltasTableCreateCompanionBuilder,
+      $$AppliedDeltasTableUpdateCompanionBuilder,
+      (
+        AppliedDelta,
+        BaseReferences<_$AppDatabase, $AppliedDeltasTable, AppliedDelta>,
+      ),
+      AppliedDelta,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncIdAliasesTableCreateCompanionBuilder =
+    SyncIdAliasesCompanion Function({
+      required String entity,
+      required String retiredSyncId,
+      required String canonicalSyncId,
+      Value<int> rowid,
+    });
+typedef $$SyncIdAliasesTableUpdateCompanionBuilder =
+    SyncIdAliasesCompanion Function({
+      Value<String> entity,
+      Value<String> retiredSyncId,
+      Value<String> canonicalSyncId,
+      Value<int> rowid,
+    });
+
+class $$SyncIdAliasesTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncIdAliasesTable> {
+  $$SyncIdAliasesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get retiredSyncId => $composableBuilder(
+    column: $table.retiredSyncId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get canonicalSyncId => $composableBuilder(
+    column: $table.canonicalSyncId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncIdAliasesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncIdAliasesTable> {
+  $$SyncIdAliasesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get retiredSyncId => $composableBuilder(
+    column: $table.retiredSyncId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get canonicalSyncId => $composableBuilder(
+    column: $table.canonicalSyncId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncIdAliasesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncIdAliasesTable> {
+  $$SyncIdAliasesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get entity =>
+      $composableBuilder(column: $table.entity, builder: (column) => column);
+
+  GeneratedColumn<String> get retiredSyncId => $composableBuilder(
+    column: $table.retiredSyncId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get canonicalSyncId => $composableBuilder(
+    column: $table.canonicalSyncId,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncIdAliasesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncIdAliasesTable,
+          SyncIdAliase,
+          $$SyncIdAliasesTableFilterComposer,
+          $$SyncIdAliasesTableOrderingComposer,
+          $$SyncIdAliasesTableAnnotationComposer,
+          $$SyncIdAliasesTableCreateCompanionBuilder,
+          $$SyncIdAliasesTableUpdateCompanionBuilder,
+          (
+            SyncIdAliase,
+            BaseReferences<_$AppDatabase, $SyncIdAliasesTable, SyncIdAliase>,
+          ),
+          SyncIdAliase,
+          PrefetchHooks Function()
+        > {
+  $$SyncIdAliasesTableTableManager(_$AppDatabase db, $SyncIdAliasesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncIdAliasesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncIdAliasesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncIdAliasesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> entity = const Value.absent(),
+                Value<String> retiredSyncId = const Value.absent(),
+                Value<String> canonicalSyncId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncIdAliasesCompanion(
+                entity: entity,
+                retiredSyncId: retiredSyncId,
+                canonicalSyncId: canonicalSyncId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String entity,
+                required String retiredSyncId,
+                required String canonicalSyncId,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncIdAliasesCompanion.insert(
+                entity: entity,
+                retiredSyncId: retiredSyncId,
+                canonicalSyncId: canonicalSyncId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncIdAliasesTable, SyncIdAliase>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncIdAliasesTable,
+                    SyncIdAliase
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncIdAliasesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncIdAliasesTable,
+      SyncIdAliase,
+      $$SyncIdAliasesTableFilterComposer,
+      $$SyncIdAliasesTableOrderingComposer,
+      $$SyncIdAliasesTableAnnotationComposer,
+      $$SyncIdAliasesTableCreateCompanionBuilder,
+      $$SyncIdAliasesTableUpdateCompanionBuilder,
+      (
+        SyncIdAliase,
+        BaseReferences<_$AppDatabase, $SyncIdAliasesTable, SyncIdAliase>,
+      ),
+      SyncIdAliase,
+      PrefetchHooks Function()
+    >;
 typedef $$NoteTemplatesTableCreateCompanionBuilder =
     NoteTemplatesCompanion Function({
       Value<int> id,
@@ -9179,6 +10197,7 @@ typedef $$NoteTemplatesTableCreateCompanionBuilder =
       required String content,
       Value<String> plainText,
       Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
     });
 typedef $$NoteTemplatesTableUpdateCompanionBuilder =
     NoteTemplatesCompanion Function({
@@ -9188,6 +10207,7 @@ typedef $$NoteTemplatesTableUpdateCompanionBuilder =
       Value<String> content,
       Value<String> plainText,
       Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
     });
 
 class $$NoteTemplatesTableFilterComposer
@@ -9226,6 +10246,11 @@ class $$NoteTemplatesTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -9268,6 +10293,11 @@ class $$NoteTemplatesTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$NoteTemplatesTableAnnotationComposer
@@ -9296,6 +10326,9 @@ class $$NoteTemplatesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$NoteTemplatesTableTableManager
@@ -9335,6 +10368,7 @@ class $$NoteTemplatesTableTableManager
                 Value<String> content = const Value.absent(),
                 Value<String> plainText = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
               }) => NoteTemplatesCompanion(
                 id: id,
                 name: name,
@@ -9342,6 +10376,7 @@ class $$NoteTemplatesTableTableManager
                 content: content,
                 plainText: plainText,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           createCompanionCallback:
               ({
@@ -9351,6 +10386,7 @@ class $$NoteTemplatesTableTableManager
                 required String content,
                 Value<String> plainText = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
               }) => NoteTemplatesCompanion.insert(
                 id: id,
                 name: name,
@@ -9358,6 +10394,7 @@ class $$NoteTemplatesTableTableManager
                 content: content,
                 plainText: plainText,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -11827,6 +12864,10 @@ class $AppDatabaseManager {
       $$SyncIdsTableTableManager(_db, _db.syncIds);
   $$SyncTombstonesTableTableManager get syncTombstones =>
       $$SyncTombstonesTableTableManager(_db, _db.syncTombstones);
+  $$AppliedDeltasTableTableManager get appliedDeltas =>
+      $$AppliedDeltasTableTableManager(_db, _db.appliedDeltas);
+  $$SyncIdAliasesTableTableManager get syncIdAliases =>
+      $$SyncIdAliasesTableTableManager(_db, _db.syncIdAliases);
   $$NoteTemplatesTableTableManager get noteTemplates =>
       $$NoteTemplatesTableTableManager(_db, _db.noteTemplates);
   $$NoteVersionsTableTableManager get noteVersions =>

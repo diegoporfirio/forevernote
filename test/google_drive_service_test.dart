@@ -31,9 +31,10 @@ class _FakeFile {
 }
 
 class _ResumableSession {
-  _ResumableSession({required this.metadata});
+  _ResumableSession({required this.metadata, this.existingFileId});
 
   final Map<String, dynamic> metadata;
+  final String? existingFileId;
   final BytesBuilder bytes = BytesBuilder(copy: false);
 }
 
@@ -106,10 +107,21 @@ class _FakeDriveServer {
     final query = Uri.decodeComponent(url.queryParameters['q'] ?? '');
     final method = request.method;
 
-    if (method == 'POST' && url.path == '/resumable/upload/drive/v3/files') {
+    if ((method == 'POST' &&
+            (url.path.startsWith('/resumable/upload/drive/v3/files') ||
+                url.path.startsWith('/upload/drive/v3/files/'))) ||
+        (method == 'PATCH' &&
+            url.path.startsWith('/resumable/upload/drive/v3/files/'))) {
       final metadata = _metadata(request);
       final sessionId = 'session-${_nextSessionId++}';
-      _resumableSessions[sessionId] = _ResumableSession(metadata: metadata);
+      final lastSegment = url.pathSegments.last;
+      final existing = lastSegment == 'files'
+          ? null
+          : files.where((file) => file.id == lastSegment).firstOrNull;
+      _resumableSessions[sessionId] = _ResumableSession(
+        metadata: metadata,
+        existingFileId: existing?.id,
+      );
       return http.Response(
         '',
         200,
@@ -144,6 +156,20 @@ class _FakeDriveServer {
         }
         final bytes = session.bytes.takeBytes();
         _resumableSessions.remove(sessionId);
+        final existingId = session.existingFileId;
+        if (existingId != null) {
+          final existing = files
+              .where((file) => file.id == existingId)
+              .firstOrNull;
+          if (existing == null) {
+            return _notFound();
+          }
+          existing.bytes = bytes;
+          if (session.metadata['name'] is String) {
+            existing.name = session.metadata['name'] as String;
+          }
+          return _json(_fileJson(existing));
+        }
         final file = _create(session.metadata, bytes);
         return _json(_fileJson(file));
       }
@@ -642,6 +668,76 @@ void main() {
         [root.id],
       );
       expect(backups.single.name, 'backup.fnec');
+    },
+  );
+
+  test('duplicate root folders converge on the oldest', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(_FakeAuth(server.client));
+    final now = DateTime.now();
+    // Insertion order mirrors Drive's createdTime ordering: oldest first.
+    server.files.addAll([
+      _FakeFile(
+        id: 'root-old',
+        name: 'ForeverNote',
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: const ['root'],
+        bytes: Uint8List(0),
+        createdAt: now.subtract(const Duration(days: 2)),
+      ),
+      _FakeFile(
+        id: 'root-new',
+        name: 'ForeverNote',
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: const ['root'],
+        bytes: Uint8List(0),
+        createdAt: now,
+      ),
+    ]);
+
+    await service.listSnapshots();
+
+    expect(service.hasDuplicateFolders, isTrue);
+    expect(
+      server.files.where((file) => file.name == 'ForeverNote'),
+      hasLength(2),
+    );
+    expect(
+      server.files.singleWhere((file) => file.name == 'snapshots').parents,
+      ['root-old'],
+    );
+    expect(server.files.singleWhere((file) => file.name == 'deltas').parents, [
+      'root-old',
+    ]);
+  });
+
+  test(
+    'uploading the same file name twice updates instead of duplicating',
+    () async {
+      final server = _FakeDriveServer();
+      final service = GoogleDriveService(_FakeAuth(server.client));
+      final first = await _sealedBackup();
+      final second = await _sealedBackup();
+
+      final result1 = await service.uploadSnapshotStream(
+        fileName: 'backup.fnec',
+        bytes: () => Stream<List<int>>.value(first),
+      );
+      final result2 = await service.uploadSnapshotStream(
+        fileName: 'backup.fnec',
+        bytes: () => Stream<List<int>>.value(second),
+      );
+
+      expect(result2.file.id, result1.file.id);
+      expect(
+        server.files.where((file) => file.name == 'backup.fnec'),
+        hasLength(1),
+      );
+      expect(
+        server.files.singleWhere((file) => file.name == 'backup.fnec').bytes,
+        second,
+      );
+      expect(result2.sha256, sha256.convert(second).toString());
     },
   );
 

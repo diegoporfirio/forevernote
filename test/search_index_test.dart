@@ -338,86 +338,81 @@ void main() {
     );
   });
 
-  test(
-    'restore clears stale image matches and rebuilds derived index',
-    () async {
-      final target = AppDatabase(NativeDatabase.memory());
-      final source = AppDatabase(NativeDatabase.memory());
-      addTearDown(target.close);
-      addTearDown(source.close);
+  test('restore clears stale image matches and rebuilds derived index', () async {
+    final target = AppDatabase(NativeDatabase.memory());
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    addTearDown(source.close);
 
-      final imageContent = jsonEncode([
-        {'insert': 'imagem '},
-        {
-          'insert': {'image': 'data:image/png;base64,AQID'},
-        },
-        {'insert': '\n'},
-      ]);
-      final oldNoteId = await target.createNote(
-        title: 'Antiga',
-        content: imageContent,
-      );
-      await target.insertAttachment(
-        AttachmentsCompanion.insert(
-          id: 'old-attachment',
-          noteId: oldNoteId,
-          name: 'old.pdf',
-          mimeType: 'application/pdf',
-          size: 3,
-          sha256: 'old',
-          bytes: Uint8List.fromList([1, 2, 3]),
-        ),
-      );
-      final extractor = _FakeExtractor('texto antigo');
-      final service = SearchIndexService(
-        database: target,
-        extractor: extractor,
-      );
-      await service.initialize();
-      await service.processPending();
-      expect(
-        (await target.watchNotes(query: 'antigo').first).map((note) => note.id),
-        contains(oldNoteId),
-      );
+    final imageContent = jsonEncode([
+      {'insert': 'imagem '},
+      {
+        'insert': {'image': 'data:image/png;base64,AQID'},
+      },
+      {'insert': '\n'},
+    ]);
+    final oldNoteId = await target.createNote(
+      title: 'Antiga',
+      content: imageContent,
+    );
+    await target.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'old-attachment',
+        noteId: oldNoteId,
+        name: 'old.pdf',
+        mimeType: 'application/pdf',
+        size: 3,
+        sha256: 'old',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    final extractor = _FakeExtractor('texto antigo');
+    final service = SearchIndexService(database: target, extractor: extractor);
+    await service.initialize();
+    await service.processPending();
+    expect(
+      (await target.watchNotes(query: 'antigo').first).map((note) => note.id),
+      contains(oldNoteId),
+    );
 
-      final sourceNoteId = await source.createNote(
-        title: 'Restaurada',
-        content: imageContent,
-      );
-      await source.insertAttachment(
-        AttachmentsCompanion.insert(
-          id: 'restored-attachment',
-          noteId: sourceNoteId,
-          name: 'restored.pdf',
-          mimeType: 'application/pdf',
-          size: 3,
-          sha256: 'restored',
-          bytes: Uint8List.fromList([4, 5, 6]),
-        ),
-      );
-      final snapshot = await SnapshotDocument.capture(source);
-      await snapshot.restoreInto(target);
+    final sourceNoteId = await source.createNote(
+      title: 'Restaurada',
+      content: imageContent,
+    );
+    await source.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'restored-attachment',
+        noteId: sourceNoteId,
+        name: 'restored.pdf',
+        mimeType: 'application/pdf',
+        size: 3,
+        sha256:
+            '787c798e39a5bc1910355bae6d0cd87a36b2e10fd0202a83e3bb6b005da83472',
+        bytes: Uint8List.fromList([4, 5, 6]),
+      ),
+    );
+    final snapshot = await SnapshotDocument.capture(source);
+    await snapshot.restoreInto(target);
 
-      // The stale image OCR entry must be gone before anything is reindexed.
-      expect(await target.watchNotes(query: 'antigo').first, isEmpty);
-      expect(
-        (await target.getAttachmentText('restored-attachment'))?.status,
-        'pending',
-      );
-      expect(await target.pendingNoteImageTexts(), isNotEmpty);
+    // The stale image OCR entry must be gone before anything is reindexed.
+    expect(await target.watchNotes(query: 'antigo').first, isEmpty);
+    expect(
+      (await target.getAttachmentText('restored-attachment'))?.status,
+      'pending',
+    );
+    expect(await target.pendingNoteImageTexts(), isNotEmpty);
 
-      extractor.text = 'texto novo';
-      await service.rebuildAfterRestore();
+    extractor.text = 'texto novo';
+    await service.rebuildAfterRestore();
 
-      final found = await target.watchNotes(query: 'novo').first;
-      expect(found.map((note) => note.title), contains('Restaurada'));
-      expect(
-        (await target.getAttachmentText('restored-attachment'))?.content,
-        contains('novo'),
-      );
-      expect(await target.watchNotes(query: 'antigo').first, isEmpty);
-    },
-  );
+    final found = await target.watchNotes(query: 'novo').first;
+    expect(found.map((note) => note.title), contains('Restaurada'));
+    expect(
+      (await target.getAttachmentText('restored-attachment'))?.content,
+      contains('novo'),
+    );
+    expect(await target.watchNotes(query: 'antigo').first, isEmpty);
+  });
 
   test('reindexAll creates missing inline image rows', () async {
     final database = AppDatabase(NativeDatabase.memory());

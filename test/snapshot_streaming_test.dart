@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/delta_utils.dart';
@@ -243,7 +244,7 @@ void main() {
         name: 'dados.bin',
         mimeType: 'application/octet-stream',
         size: attachmentBytes.length,
-        sha256: 'hash-capture',
+        sha256: sha256.convert(attachmentBytes).toString(),
         bytes: attachmentBytes,
       ),
       touchNote: false,

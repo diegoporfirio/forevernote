@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../core/app_config.dart';
@@ -29,6 +30,31 @@ Uint8List? snapshotBlobBytes(Object? value) {
   return null;
 }
 
+/// Settings that describe this device/installation and must never travel in
+/// a snapshot: applying another device's values (above all the manifest
+/// sequence and applied-delta bookkeeping) corrupts local sync state. This
+/// single list is used by both capture and restore so the two cannot drift.
+const Set<String> nonPortableSettings = {
+  'deviceId',
+  'lastSyncAt',
+  'lastBackupAt',
+  'lastCloudSnapshotAt',
+  'lastOwnSnapshotId',
+  'appliedDeltaFiles',
+  'syncManifestSequence',
+  'pendingManifestArtifacts',
+  'autoSyncOnOpen',
+  'backupRetentionCount',
+  'deltaRetentionDays',
+  'noteSyncBaselines',
+  'noteSyncBaselinesUpdatedAt',
+  'noteSyncBaselinesRevision',
+  'backupHealthLastAttemptAt',
+  'backupHealthLastSuccessAt',
+  'backupHealthLastError',
+  'backupHealthLastOperation',
+};
+
 /// Purpose of a sealed `.fnec` payload. Snapshots replace all local data on
 /// restore; deltas are partial documents that may only be merged.
 enum SnapshotDocumentKind { snapshot, delta }
@@ -53,6 +79,8 @@ class SnapshotDocument {
     this.noteVersions = const [],
     this.reminders = const [],
     this.media = const [],
+    this.syncIdAliases = const [],
+    this.coversDeltaIds = const [],
     this.documentKind = SnapshotDocumentKind.snapshot,
     this.legacyDocumentKind = false,
   });
@@ -75,6 +103,12 @@ class SnapshotDocument {
   final List<Map<String, dynamic>> noteVersions;
   final List<Map<String, dynamic>> reminders;
   final List<Map<String, dynamic>> media;
+  final List<Map<String, dynamic>> syncIdAliases;
+
+  /// Drive file IDs of deltas this device had applied before capturing this
+  /// (full) snapshot. The sync manifest records the same proof so delta
+  /// pruning never deletes a change no snapshot actually contains.
+  final List<String> coversDeltaIds;
   final SnapshotDocumentKind documentKind;
 
   /// True only for payloads produced before [documentKind] was serialized.
@@ -111,6 +145,8 @@ class SnapshotDocument {
     'noteVersions': noteVersions,
     'reminders': reminders,
     'media': media,
+    'syncIdAliases': syncIdAliases,
+    'coversDeltaIds': coversDeltaIds,
   };
 
   static List<Map<String, dynamic>> _jsonBlobRows(
@@ -176,6 +212,11 @@ class SnapshotDocument {
       noteVersions: list('noteVersions'),
       reminders: list('reminders'),
       media: list('media'),
+      syncIdAliases: list('syncIdAliases'),
+      coversDeltaIds: [
+        for (final row in (json['coversDeltaIds'] as List? ?? const []))
+          if (row is String) row,
+      ],
       documentKind: documentKind,
       legacyDocumentKind: legacyDocumentKind,
     );
@@ -225,6 +266,14 @@ class SnapshotDocument {
           ? const <NoteVersion>[]
           : await database.allNoteVersions();
       final reminders = await database.allReminders();
+      final syncIdAliases = await database.allSyncIdAliases();
+      final coversDeltaIds = <String>[
+        if (!delta) ...(await database.appliedDeltaIds()),
+      ]..sort();
+      final templateSyncIdByLocalId = <int, String>{
+        for (final row in syncIds)
+          if (row.entity == 'template') row.localId: row.syncId,
+      };
 
       final liveSyncIds = <String>{
         for (final row in syncIds)
@@ -269,12 +318,28 @@ class SnapshotDocument {
         selectedReminders = reminders.where((row) {
           return isAfterSince(row.updatedAt ?? row.createdAt);
         }).toList();
+        // Template/tag-only edits must produce a delta too; without this a
+        // template edit syncs nowhere and silently reverts on other devices.
+        final changedTemplates = templates.where(
+          (row) => isAfterSince(row.updatedAt),
+        );
+        final changedTags = tags.where((row) => isAfterSince(row.updatedAt));
+        final changedTemplateTombstones = selectedTombstones.any(
+          (row) => row.entity == 'template',
+        );
+        final changedTagTombstones = selectedTombstones.any(
+          (row) => row.entity == 'tag',
+        );
 
         final hasChanges =
             selectedNotes.isNotEmpty ||
             selectedTombstones.isNotEmpty ||
             changedNotebooks.isNotEmpty ||
-            selectedReminders.isNotEmpty;
+            selectedReminders.isNotEmpty ||
+            changedTemplates.isNotEmpty ||
+            changedTags.isNotEmpty ||
+            changedTemplateTombstones ||
+            changedTagTombstones;
         if (!hasChanges) {
           return null;
         }
@@ -346,6 +411,7 @@ class SnapshotDocument {
                 'id': row.id,
                 'name': row.name,
                 'color': row.color,
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
               },
             )
             .toList(),
@@ -372,28 +438,23 @@ class SnapshotDocument {
             )
             .toList(),
         settings: settings
-            .where(
-              (row) => !const {
-                'deviceId',
-                'lastSyncAt',
-                'lastBackupAt',
-                'lastCloudSnapshotAt',
-                'lastOwnSnapshotId',
-                'appliedDeltaFiles',
-                'autoSyncOnOpen',
-                'backupRetentionCount',
-                'noteSyncBaselines',
-                'noteSyncBaselinesUpdatedAt',
-                'noteSyncBaselinesRevision',
-                'backupHealthLastAttemptAt',
-                'backupHealthLastSuccessAt',
-                'backupHealthLastError',
-                'backupHealthLastOperation',
-              }.contains(row.key),
-            )
+            .where((row) => !nonPortableSettings.contains(row.key))
             .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
             .toList(),
+        // Export only mappings whose local row still exists; stale rows
+        // otherwise accumulate in every snapshot forever.
         syncIds: syncIds
+            .where((row) {
+              final exists = switch (row.entity) {
+                'notebook' => notebooks.any((item) => item.id == row.localId),
+                'note' => allNotes.any((item) => item.id == row.localId),
+                'tag' => tags.any((item) => item.id == row.localId),
+                'reminder' => reminders.any((item) => item.id == row.localId),
+                'template' => templates.any((item) => item.id == row.localId),
+                _ => true,
+              };
+              return exists;
+            })
             .map(
               (row) => <String, dynamic>{
                 'entity': row.entity,
@@ -402,6 +463,16 @@ class SnapshotDocument {
               },
             )
             .toList(),
+        syncIdAliases: syncIdAliases
+            .map(
+              (row) => <String, dynamic>{
+                'entity': row.entity,
+                'retiredSyncId': row.retiredSyncId,
+                'canonicalSyncId': row.canonicalSyncId,
+              },
+            )
+            .toList(),
+        coversDeltaIds: coversDeltaIds,
         tombstones: selectedTombstones
             .map(
               (row) => <String, dynamic>{
@@ -415,11 +486,13 @@ class SnapshotDocument {
             .map(
               (row) => <String, dynamic>{
                 'id': row.id,
+                'syncId': templateSyncIdByLocalId[row.id],
                 'name': row.name,
                 'title': row.title,
                 'content': row.content,
                 'plainText': row.plainText,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
               },
             )
             .toList(),
@@ -506,11 +579,99 @@ class SnapshotDocument {
     }
   }
 
+  /// Fails loudly on corrupt rows instead of restoring emptied notes or
+  /// silently dropping attachments. Runs before any local mutation; the
+  /// caller transaction is a second safety net.
+  void validateRestorableRows() {
+    FormatException corrupt(String what) => FormatException(
+      AppStrings.tr('O backup está corrompido: {what}.', args: {'what': what}),
+    );
+
+    for (final row in media) {
+      final hash = row['sha256'] as String?;
+      final mime = row['mimeType'] as String?;
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (hash == null || hash.isEmpty || mime == null || bytes == null) {
+        throw corrupt('imagem incorporada inválida');
+      }
+      // Media blob IDs are the hash of the image data URI (see
+      // inlineImageHash), not of the raw bytes.
+      if (inlineImageHash(buildImageDataUri(mime, bytes)) != hash) {
+        throw corrupt('imagem incorporada com hash divergente');
+      }
+      final size = row['size'];
+      if (size is int && size != bytes.length) {
+        throw corrupt('imagem incorporada com tamanho divergente');
+      }
+    }
+
+    final mediaUris = mediaDataUris();
+    for (final row in notes) {
+      final content = hydrateMediaReferences(
+        row['content'] as String? ?? emptyDeltaJson,
+        mediaUris,
+      );
+      if (!isValidDeltaJson(content)) {
+        throw corrupt(
+          AppStrings.tr(
+            'nota {id} com conteúdo inválido',
+            args: {'id': '${row['id']}'},
+          ),
+        );
+      }
+    }
+
+    for (final row in attachments) {
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (bytes == null) {
+        throw corrupt(
+          AppStrings.tr(
+            'anexo {id} inválido',
+            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+          ),
+        );
+      }
+      final expectedSha = row['sha256'] as String?;
+      if (expectedSha != null &&
+          expectedSha.isNotEmpty &&
+          sha256.convert(bytes).toString() != expectedSha) {
+        throw corrupt(
+          AppStrings.tr(
+            'anexo {id} com hash divergente',
+            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+          ),
+        );
+      }
+      final size = row['size'];
+      if (size is int && size != bytes.length) {
+        throw corrupt(
+          AppStrings.tr(
+            'anexo {id} com tamanho divergente',
+            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+          ),
+        );
+      }
+    }
+
+    for (final row in templates) {
+      final content = row['content'] as String?;
+      if (content == null || !isValidDeltaJson(content)) {
+        throw corrupt(
+          AppStrings.tr(
+            'modelo {name} com conteúdo inválido',
+            args: {'name': '${row['name'] ?? '?'}'},
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> restoreInto(
     AppDatabase database, {
     bool clearRecoveryPoints = false,
   }) async {
     validateForRestore();
+    validateRestorableRows();
 
     await database.transaction(() async {
       // Derived search data is rebuilt after the rows are restored. Clear the
@@ -528,6 +689,8 @@ class SnapshotDocument {
       }
       await database.delete(database.syncTombstones).go();
       await database.delete(database.syncIds).go();
+      await database.delete(database.syncIdAliases).go();
+      await database.delete(database.appliedDeltas).go();
       await database.delete(database.noteTemplates).go();
       await database.delete(database.noteVersions).go();
       await database.delete(database.mediaBlobs).go();
@@ -581,6 +744,7 @@ class SnapshotDocument {
                 id: Value(row['id'] as int),
                 name: Value(row['name'] as String? ?? ''),
                 color: Value(row['color'] as String?),
+                updatedAt: Value(_date(row['updatedAt'])),
               ),
             );
       }
@@ -674,23 +838,7 @@ class SnapshotDocument {
         if (key == null) {
           continue;
         }
-        if (const {
-          'deviceId',
-          'lastSyncAt',
-          'lastBackupAt',
-          'lastCloudSnapshotAt',
-          'lastOwnSnapshotId',
-          'appliedDeltaFiles',
-          'autoSyncOnOpen',
-          'backupRetentionCount',
-          'noteSyncBaselines',
-          'noteSyncBaselinesUpdatedAt',
-          'noteSyncBaselinesRevision',
-          'backupHealthLastAttemptAt',
-          'backupHealthLastSuccessAt',
-          'backupHealthLastError',
-          'backupHealthLastOperation',
-        }.contains(key)) {
+        if (nonPortableSettings.contains(key)) {
           continue;
         }
         await database
@@ -843,6 +991,9 @@ class SnapshotDocument {
             .into(database.noteTemplates)
             .insert(
               NoteTemplatesCompanion.insert(
+                id: row['id'] is int
+                    ? Value(row['id'] as int)
+                    : const Value.absent(),
                 name: name,
                 title: Value(row['title'] as String? ?? ''),
                 content: content,
@@ -851,8 +1002,54 @@ class SnapshotDocument {
                       plainTextFromDeltaJson(content),
                 ),
                 createdAt: Value(_date(row['createdAt'])),
+                updatedAt: Value(
+                  row['updatedAt'] is String
+                      ? _date(row['updatedAt'])
+                      : _date(row['createdAt']),
+                ),
               ),
             );
+      }
+
+      // Template sync identities are restored after the template rows (the
+      // rows keep their backup-time local IDs, so mappings line up).
+      final restoredTemplateIds = (await database.allTemplates())
+          .map((row) => row.id)
+          .toSet();
+      for (final row in syncIds) {
+        if (row['entity'] != 'template') {
+          continue;
+        }
+        final localId = row['localId'] as int?;
+        final syncId = row['syncId'] as String?;
+        if (localId == null ||
+            syncId == null ||
+            !restoredTemplateIds.contains(localId)) {
+          continue;
+        }
+        await database
+            .into(database.syncIds)
+            .insertOnConflictUpdate(
+              SyncIdsCompanion.insert(
+                entity: 'template',
+                localId: localId,
+                syncId: syncId,
+              ),
+            );
+      }
+
+      for (final row in syncIdAliases) {
+        final entity = row['entity'] as String?;
+        final retired = row['retiredSyncId'] as String?;
+        final canonical = row['canonicalSyncId'] as String?;
+        if (entity == null || retired == null || canonical == null) {
+          continue;
+        }
+        await database.recordSyncIdAlias(
+          entity: entity,
+          retiredSyncId: retired,
+          canonicalSyncId: canonical,
+        );
       }
       if (schemaVersion < 3) {
         await database.ensureDefaultTemplates();

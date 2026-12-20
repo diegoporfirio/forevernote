@@ -132,28 +132,33 @@ class NoteSyncBaselines {
   }
 
   Future<void> saveBaselines(Map<String, NoteSyncBaseline> baselines) async {
-    await _db.setSetting(
-      settingKey,
-      jsonEncode({
-        for (final entry in baselines.entries) entry.key: entry.value.hash,
-      }),
-    );
-    await _db.setSetting(
-      updatedAtSettingKey,
-      jsonEncode({
-        for (final entry in baselines.entries)
-          if (entry.value.updatedAt != null)
-            entry.key: entry.value.updatedAt!.toUtc().toIso8601String(),
-      }),
-    );
-    await _db.setSetting(
-      revisionSettingKey,
-      jsonEncode({
-        for (final entry in baselines.entries)
-          if (entry.value.revision != null)
-            entry.key: '${entry.value.revision}',
-      }),
-    );
+    // The three settings form one logical record; writing them outside a
+    // transaction can leave a new hash paired with an old revision after a
+    // crash, which breaks stale-remote detection on the next sync.
+    await _db.transaction(() async {
+      await _db.setSetting(
+        settingKey,
+        jsonEncode({
+          for (final entry in baselines.entries) entry.key: entry.value.hash,
+        }),
+      );
+      await _db.setSetting(
+        updatedAtSettingKey,
+        jsonEncode({
+          for (final entry in baselines.entries)
+            if (entry.value.updatedAt != null)
+              entry.key: entry.value.updatedAt!.toUtc().toIso8601String(),
+        }),
+      );
+      await _db.setSetting(
+        revisionSettingKey,
+        jsonEncode({
+          for (final entry in baselines.entries)
+            if (entry.value.revision != null)
+              entry.key: '${entry.value.revision}',
+        }),
+      );
+    });
   }
 
   static DateTime? _laterDate(DateTime? a, DateTime? b) {

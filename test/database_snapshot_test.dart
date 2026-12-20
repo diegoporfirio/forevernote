@@ -6,60 +6,149 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 
 void main() {
-  test(
-    'captures and restores notes, tags, notebooks, and attachments',
-    () async {
-      final source = AppDatabase(NativeDatabase.memory());
-      addTearDown(source.close);
+  test('captures and restores notes, tags, notebooks, and attachments', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
 
-      final notebookId = await source.createNotebook('Projetos');
-      final noteId = await source.createNote(
-        notebookId: notebookId,
-        title: 'Planejamento',
-        content: '[{"insert":"Linha um\\n"},{"insert":"Linha dois\\n"}]',
-      );
-      final tag = await source.ensureTag('trabalho');
-      await source.setNoteTags(noteId, [tag.id]);
-      final bytes = Uint8List.fromList([1, 2, 3, 4, 5]);
-      await source.insertAttachment(
-        AttachmentsCompanion.insert(
-          id: 'anexo-1',
-          noteId: noteId,
-          name: 'arquivo.bin',
-          mimeType: 'application/octet-stream',
-          size: bytes.length,
-          sha256: 'abc',
-          bytes: bytes,
-        ),
-      );
+    final notebookId = await source.createNotebook('Projetos');
+    final noteId = await source.createNote(
+      notebookId: notebookId,
+      title: 'Planejamento',
+      content: '[{"insert":"Linha um\\n"},{"insert":"Linha dois\\n"}]',
+    );
+    final tag = await source.ensureTag('trabalho');
+    await source.setNoteTags(noteId, [tag.id]);
+    final bytes = Uint8List.fromList([1, 2, 3, 4, 5]);
+    await source.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'anexo-1',
+        noteId: noteId,
+        name: 'arquivo.bin',
+        mimeType: 'application/octet-stream',
+        size: bytes.length,
+        sha256:
+            '74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f25d5e5a3936ff3dcec60d0',
+        bytes: bytes,
+      ),
+    );
 
-      final snapshot = await SnapshotDocument.capture(source);
-      expect(snapshot.notes.length, 2); // welcome + planning
-      expect(snapshot.notebooks.length, 2);
+    final snapshot = await SnapshotDocument.capture(source);
+    expect(snapshot.notes.length, 2); // welcome + planning
+    expect(snapshot.notebooks.length, 2);
 
-      final target = AppDatabase(NativeDatabase.memory());
-      addTearDown(target.close);
-      await snapshot.restoreInto(target);
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    await snapshot.restoreInto(target);
 
-      final notes = await target.allNotes();
-      expect(notes.length, 2);
-      final restored = notes.firstWhere((note) => note.title == 'Planejamento');
-      expect(restored.content, contains('Linha um'));
-      final noteTags = await target.watchNoteTags(restored.id).first;
-      expect(noteTags.single.name, 'trabalho');
-      final attachments = await target.allAttachments();
-      expect(attachments.single.name, 'arquivo.bin');
-      expect(attachments.single.bytes, bytes);
+    final notes = await target.allNotes();
+    expect(notes.length, 2);
+    final restored = notes.firstWhere((note) => note.title == 'Planejamento');
+    expect(restored.content, contains('Linha um'));
+    final noteTags = await target.watchNoteTags(restored.id).first;
+    expect(noteTags.single.name, 'trabalho');
+    final attachments = await target.allAttachments();
+    expect(attachments.single.name, 'arquivo.bin');
+    expect(attachments.single.bytes, bytes);
 
-      final sourceSyncId = (await source.allSyncIds()).firstWhere(
-        (row) => row.entity == 'note' && row.localId == noteId,
-      );
-      final targetSyncId = (await target.allSyncIds()).firstWhere(
-        (row) => row.entity == 'note' && row.localId == restored.id,
-      );
-      expect(targetSyncId.syncId, sourceSyncId.syncId);
-    },
-  );
+    final sourceSyncId = (await source.allSyncIds()).firstWhere(
+      (row) => row.entity == 'note' && row.localId == noteId,
+    );
+    final targetSyncId = (await target.allSyncIds()).firstWhere(
+      (row) => row.entity == 'note' && row.localId == restored.id,
+    );
+    expect(targetSyncId.syncId, sourceSyncId.syncId);
+  });
+
+  test('restore rejects corrupt note content and divergent attachments', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    final noteId = await source.createNote(
+      title: 'Corruptível',
+      content: '[{"insert":"ok\\n"}]',
+    );
+    await source.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-ok',
+        noteId: noteId,
+        name: 'ok.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256:
+            '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    final snapshot = await SnapshotDocument.capture(source);
+
+    final badContent = SnapshotDocument.fromJson(
+      Map<String, dynamic>.from(snapshot.toJson()),
+    );
+    badContent.notes.firstWhere(
+      (row) => row['title'] == 'Corruptível',
+    )['content'] = 'não é json';
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    await expectLater(
+      badContent.restoreInto(target),
+      throwsA(isA<FormatException>()),
+    );
+    expect(
+      (await target.allNotes()).map((row) => row.title),
+      isNot(contains('Corruptível')),
+    );
+
+    final badAttachment = SnapshotDocument.fromJson(
+      Map<String, dynamic>.from(snapshot.toJson()),
+    );
+    badAttachment.attachments.single['bytes'] = Uint8List.fromList([7, 7, 7]);
+    await expectLater(
+      badAttachment.restoreInto(target),
+      throwsA(isA<FormatException>()),
+    );
+    expect(await target.allAttachments(), isEmpty);
+  });
+
+  test('restore does not import device-local sync settings', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    await source.setSetting('syncManifestSequence', '42');
+    await source.setSetting('pendingManifestArtifacts', '[{"x":1}]');
+    await source.setSetting('deltaRetentionDays', '7');
+    await source.setSetting('themeMode', 'dark');
+    final snapshot = await SnapshotDocument.capture(source);
+    expect(
+      snapshot.settings.map((row) => row['key']),
+      isNot(contains('syncManifestSequence')),
+    );
+    expect(
+      snapshot.settings.map((row) => row['key']),
+      isNot(contains('pendingManifestArtifacts')),
+    );
+    expect(
+      snapshot.settings.map((row) => row['key']),
+      isNot(contains('deltaRetentionDays')),
+    );
+    expect(snapshot.settings.map((row) => row['key']), contains('themeMode'));
+
+    // Even a hand-crafted document carrying those keys cannot overwrite
+    // local sync state on restore.
+    final crafted = SnapshotDocument.fromJson(
+      Map<String, dynamic>.from(snapshot.toJson()),
+    );
+    crafted.settings.addAll([
+      {'key': 'syncManifestSequence', 'value': '999'},
+      {'key': 'pendingManifestArtifacts', 'value': '[{"y":2}]'},
+      {'key': 'deltaRetentionDays', 'value': '1'},
+    ]);
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    await target.setSetting('syncManifestSequence', '5');
+    await crafted.restoreInto(target);
+    expect(await target.getSetting('syncManifestSequence'), isNull);
+    expect(await target.getSetting('pendingManifestArtifacts'), isNull);
+    expect(await target.getSetting('deltaRetentionDays'), isNull);
+    expect(await target.getSetting('themeMode'), 'dark');
+  });
 
   test('restores an old v1 snapshot and generates new identities', () async {
     final target = AppDatabase(NativeDatabase.memory());

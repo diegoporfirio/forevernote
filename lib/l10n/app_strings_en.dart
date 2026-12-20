@@ -1576,4 +1576,24 @@ const Map<String, String> englishStrings = <String, String>{
   'As senhas não coincidem.': 'The passwords do not match.',
   'Você precisa guardar a chave de recuperação.':
       'You must save the recovery key.',
+  'O backup está corrompido: {what}.': 'The backup is corrupted: {what}.',
+  'O backup remoto está corrompido: anexo {id} com hash divergente.':
+      'The remote backup is corrupted: attachment {id} hash mismatch.',
+  'O backup remoto está corrompido: anexo {id} com tamanho divergente.':
+      'The remote backup is corrupted: attachment {id} size mismatch.',
+  'O backup remoto está corrompido: anexo {id} inválido.':
+      'The remote backup is corrupted: invalid attachment {id}.',
+  'O backup remoto está corrompido: imagem com hash divergente.':
+      'The remote backup is corrupted: image hash mismatch.',
+  'O backup remoto está corrompido: imagem inválida.':
+      'The remote backup is corrupted: invalid image.',
+  'anexo {id} com hash divergente': 'attachment {id} hash mismatch',
+  'anexo {id} com tamanho divergente': 'attachment {id} size mismatch',
+  'anexo {id} inválido': 'invalid attachment {id}',
+  'limpeza da nuvem falhou em {count} arquivo(s)':
+      'cloud cleanup failed for {count} file(s)',
+  'modelo {name} com conteúdo inválido': 'template {name} has invalid content',
+  'nota {id} com conteúdo inválido': 'note {id} has invalid content',
+  'pastas duplicadas detectadas no Drive; usando a mais antiga':
+      'duplicate folders detected on Drive; using the oldest one',
 };

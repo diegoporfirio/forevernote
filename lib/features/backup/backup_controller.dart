@@ -338,15 +338,33 @@ class BackupController extends Notifier<BackupState> {
   Future<bool> createBackup(VaultSession session) async {
     return _run(VaultOperationKind.backup, (token) async {
       final now = DateTime.now();
-      // An explicit backup repairs a missing or corrupt manifest, but it must
-      // never overwrite a valid manifest belonging to another vault.
+      // An explicit backup may repair a *missing* manifest, but a manifest
+      // that exists and cannot be opened with this vault's key (wrong key
+      // or corruption) must never be overwritten: it may belong to another
+      // vault sharing the same Drive account.
       SyncManifest? remoteManifest;
       try {
         remoteManifest = await _readSyncManifest(session);
       } on FormatException {
-        // A structurally corrupt manifest can be repaired by a new backup.
+        final existing = await _drive.downloadSyncManifest();
+        if (existing != null) {
+          // Structurally corrupt bytes (not even a manifest file) can be
+          // repaired; a well-formed manifest that fails to open belongs to
+          // another vault/key and must never be overwritten.
+          var structurallyCorrupt = false;
+          try {
+            SyncManifestFile.parse(existing);
+          } on FormatException {
+            structurallyCorrupt = true;
+          }
+          if (!structurallyCorrupt) {
+            rethrow;
+          }
+        }
         remoteManifest = null;
       }
+      token.throwIfCancelled();
+      await _assertRemoteVaultMatches(session);
       token.throwIfCancelled();
       final document = await SnapshotDocument.capture(_db);
       token.throwIfCancelled();
@@ -368,6 +386,7 @@ class BackupController extends Notifier<BackupState> {
         kind: SnapshotDocumentKind.snapshot,
         sha256: uploaded.sha256,
         sequence: 0,
+        coversDeltaIds: document.coversDeltaIds,
       );
       final knownArtifacts = await _readPendingArtifacts();
       knownArtifacts[_artifactKey(SnapshotDocumentKind.snapshot, file.id)] =
@@ -379,10 +398,9 @@ class BackupController extends Notifier<BackupState> {
       await _db.setSetting('lastBackupAt', nowIso);
       await _db.setSetting('lastCloudSnapshotAt', nowIso);
       token.throwIfCancelled();
-      final backups = await _pruneBackups();
-      token.throwIfCancelled();
       final deviceId = await _db.getOrCreateDeviceId();
-      await _writeSyncManifest(
+      // Manifest first, prune second (same ordering rule as syncNow).
+      final writtenManifest = await _writeSyncManifest(
         session: session,
         deviceId: deviceId,
         remoteSequence: remoteManifest?.sequence ?? 0,
@@ -394,15 +412,29 @@ class BackupController extends Notifier<BackupState> {
         appliedDeltas: await _readAppliedDeltas(),
       );
       token.throwIfCancelled();
-      state = state.copyWith(
-        backups: backups,
-        connected: true,
-        accountEmail: _drive.accountEmail,
-        lastBackupAt: now,
-        message: AppStrings.tr(
+      final pruneResult = await _pruneBackups(manifest: writtenManifest);
+      token.throwIfCancelled();
+      final messageParts = <String>[
+        AppStrings.tr(
           'Backup enviado: {notes} nota(s), {size}.',
           args: {'notes': document.noteCount, 'size': formatBytes(file.size)},
         ),
+        if (pruneResult.errors.isNotEmpty)
+          AppStrings.tr(
+            'limpeza da nuvem falhou em {count} arquivo(s)',
+            args: {'count': pruneResult.errors.length},
+          ),
+        if (_drive.hasDuplicateFolders)
+          AppStrings.tr(
+            'pastas duplicadas detectadas no Drive; usando a mais antiga',
+          ),
+      ];
+      state = state.copyWith(
+        backups: pruneResult.files,
+        connected: true,
+        accountEmail: _drive.accountEmail,
+        lastBackupAt: now,
+        message: messageParts.join(' '),
       );
     });
   }
@@ -420,6 +452,7 @@ class BackupController extends Notifier<BackupState> {
       token.throwIfCancelled();
       final deltas = await _drive.listDeltas();
       token.throwIfCancelled();
+      await _importLegacyAppliedDeltas(applied, deltas);
       final remoteManifest = await _readSyncManifest(session);
       token.throwIfCancelled();
       final remoteSequence = remoteManifest?.sequence ?? 0;
@@ -448,7 +481,7 @@ class BackupController extends Notifier<BackupState> {
           deltas
               .where(
                 (delta) =>
-                    !applied.contains(delta.name) &&
+                    !applied.isApplied(delta) &&
                     !delta.name.startsWith('${deviceId}_') &&
                     isListed(delta, SnapshotDocumentKind.delta),
               )
@@ -480,15 +513,20 @@ class BackupController extends Notifier<BackupState> {
           manifest: remoteManifest,
           token: token,
         );
-        knownArtifacts[_artifactKey(
+        final pendingKey = _artifactKey(
           SnapshotDocumentKind.snapshot,
           latestSnapshot.id,
-        )] = SyncManifestArtifact(
+        );
+        knownArtifacts[pendingKey] = SyncManifestArtifact(
           id: latestSnapshot.id,
           name: latestSnapshot.name,
           kind: SnapshotDocumentKind.snapshot,
           sha256: preparedSnapshot.sha256,
           sequence: 0,
+          coversDeltaIds:
+              preparedSnapshot.document?.coversDeltaIds ??
+              knownArtifacts[pendingKey]?.coversDeltaIds ??
+              const [],
         );
       }
       final preparedDeltas = <_PreparedDelta>[];
@@ -551,9 +589,21 @@ class BackupController extends Notifier<BackupState> {
           // Reminders remain stored; notification scheduling is best effort.
         }
       }
+      if (mergeResult.totalChanges > 0) {
+        token.throwIfCancelled();
+        try {
+          // Merged attachments/images queued pending extraction rows during
+          // the merge; index them now instead of at the next app start.
+          await ref.read(searchIndexServiceProvider).processPending();
+        } catch (_) {
+          // Search indexing is retried on the next sync/start.
+        }
+      }
       token.throwIfCancelled();
 
-      // Keeps vault.json (public vault metadata) up to date.
+      // Keeps vault.json (public vault metadata) up to date, after proving
+      // the remote vault.json belongs to this vault.
+      await _assertRemoteVaultMatches(session);
       await _drive.uploadVaultMetadata(session.metadata);
       token.throwIfCancelled();
 
@@ -584,13 +634,11 @@ class BackupController extends Notifier<BackupState> {
           .fillMissing(stableBefore: now.subtract(const Duration(seconds: 2)));
       token.throwIfCancelled();
 
-      await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
-      await _writeAppliedDeltas(applied);
-      final list = await _pruneBackups();
-      token.throwIfCancelled();
-      await _pruneDeltas();
-      token.throwIfCancelled();
-      await _writeSyncManifest(
+      await _persistLegacyAppliedNames(applied);
+      // Publish the manifest before any pruning: if pruning fails or the
+      // process dies mid-prune, freshly uploaded artifacts must already be
+      // listed or every other device would skip them forever.
+      final writtenManifest = await _writeSyncManifest(
         session: session,
         deviceId: deviceId,
         remoteSequence: remoteSequence,
@@ -602,6 +650,17 @@ class BackupController extends Notifier<BackupState> {
         appliedDeltas: applied,
       );
       token.throwIfCancelled();
+      await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
+      token.throwIfCancelled();
+      final pruneResult = await _pruneBackups(manifest: writtenManifest);
+      token.throwIfCancelled();
+      final deltaPruneResult = await _pruneDeltas(manifest: writtenManifest);
+      final pruneWarnings = <String>[
+        ...pruneResult.errors,
+        ...deltaPruneResult.errors,
+      ];
+      token.throwIfCancelled();
+      final list = pruneResult.files;
       final summary = mergeResult.totalChanges == 0
           ? AppStrings.tr(
               'Sincronização concluída. {count} nota(s) alterada(s) neste aparelho.',
@@ -628,6 +687,15 @@ class BackupController extends Notifier<BackupState> {
           AppStrings.tr(
             'backup completo atualizado ({size})',
             args: {'size': formatBytes(uploadedBackup.size)},
+          ),
+        if (pruneWarnings.isNotEmpty)
+          AppStrings.tr(
+            'limpeza da nuvem falhou em {count} arquivo(s)',
+            args: {'count': pruneWarnings.length},
+          ),
+        if (_drive.hasDuplicateFolders)
+          AppStrings.tr(
+            'pastas duplicadas detectadas no Drive; usando a mais antiga',
           ),
       ];
       state = state.copyWith(
@@ -820,7 +888,7 @@ class BackupController extends Notifier<BackupState> {
   Future<int> _applyPreparedDeltas({
     required String deviceId,
     required List<_PreparedDelta> preparedDeltas,
-    required Set<String> applied,
+    required _AppliedDeltaIndex applied,
     required SnapshotMergeResult mergeResult,
     required VaultOperationToken token,
   }) async {
@@ -828,14 +896,22 @@ class BackupController extends Notifier<BackupState> {
     for (final prepared in preparedDeltas) {
       token.throwIfCancelled();
       if (prepared.document.deviceId == deviceId) {
-        applied.add(prepared.file.name);
-        await _writeAppliedDeltas(applied);
+        await _db.recordAppliedDelta(
+          fileId: prepared.file.id,
+          fileName: prepared.file.name,
+        );
+        applied.record(prepared.file.id, prepared.file.name);
         continue;
       }
       mergeResult.add(await SnapshotMergeService(_db).merge(prepared.document));
-      applied.add(prepared.file.name);
+      // Recorded by file ID immediately after the merge commits; replay is
+      // idempotent if the process dies between the two steps.
+      await _db.recordAppliedDelta(
+        fileId: prepared.file.id,
+        fileName: prepared.file.name,
+      );
+      applied.record(prepared.file.id, prepared.file.name);
       appliedDeltas++;
-      await _writeAppliedDeltas(applied);
     }
     return appliedDeltas;
   }
@@ -845,7 +921,7 @@ class BackupController extends Notifier<BackupState> {
     required String deviceId,
     required DateTime now,
     required DateTime? lastSyncAt,
-    required Set<String> applied,
+    required _AppliedDeltaIndex applied,
     required VaultOperationToken token,
     required Map<String, SyncManifestArtifact> knownArtifacts,
   }) async {
@@ -886,7 +962,11 @@ class BackupController extends Notifier<BackupState> {
         deltaArtifact;
     await _rememberPendingArtifact(deltaArtifact);
     await baseline.rememberDocument(deltaDocument);
-    applied.add(uploadedDelta.name);
+    await _db.recordAppliedDelta(
+      fileId: uploadedDelta.id,
+      fileName: uploadedDelta.name,
+    );
+    applied.record(uploadedDelta.id, uploadedDelta.name);
     return (deltaDocument, uploadedDelta);
   }
 
@@ -945,6 +1025,7 @@ class BackupController extends Notifier<BackupState> {
     token.throwIfCancelled();
     final full = await SnapshotDocument.capture(_db);
     token.throwIfCancelled();
+    await _assertRemoteVaultMatches(session);
     await _drive.uploadVaultMetadata(session.metadata);
     token.throwIfCancelled();
     final uploaded = await _drive.uploadSnapshotStream(
@@ -963,6 +1044,7 @@ class BackupController extends Notifier<BackupState> {
       kind: SnapshotDocumentKind.snapshot,
       sha256: uploaded.sha256,
       sequence: 0,
+      coversDeltaIds: full.coversDeltaIds,
     );
     knownArtifacts[_artifactKey(
           SnapshotDocumentKind.snapshot,
@@ -978,70 +1060,148 @@ class BackupController extends Notifier<BackupState> {
     return uploadedBackup;
   }
 
-  Future<List<DriveBackupFile>> _pruneBackups() async {
+  /// Deletes snapshots beyond the retention count, best effort per file:
+  /// one failing delete must never abort the sync or the manifest publish
+  /// that already happened before pruning. Retention counts only artifacts
+  /// listed in the authenticated manifest: an unlisted file may be another
+  /// device's in-flight upload, so it is never deleted here (only the
+  /// owning device republishes it).
+  Future<({List<DriveBackupFile> files, List<String> errors})> _pruneBackups({
+    SyncManifest? manifest,
+  }) async {
     final raw = await _db.getSetting('backupRetentionCount');
     final keep = int.tryParse(raw ?? '') ?? 20;
     final backups = await _drive.listSnapshots();
-    if (keep <= 0 || backups.length <= keep) {
-      return backups;
+    if (keep <= 0) {
+      return (files: backups, errors: const <String>[]);
     }
-    backups.sort(
+    final enforceListed = manifest != null && manifest.enforcesArtifacts;
+    final listed = enforceListed
+        ? backups
+              .where(
+                (file) =>
+                    manifest.artifactFor(
+                      file.id,
+                      SnapshotDocumentKind.snapshot,
+                    ) !=
+                    null,
+              )
+              .toList()
+        : backups;
+    if (listed.length <= keep) {
+      return (files: backups, errors: const <String>[]);
+    }
+    listed.sort(
       (a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
           .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
     );
-    for (final file in backups.skip(keep)) {
-      await _drive.deleteSnapshot(file.id);
+    final errors = <String>[];
+    final survivors = <DriveBackupFile>[...listed.take(keep)];
+    for (final file in listed.skip(keep)) {
+      try {
+        await _drive.deleteSnapshot(file.id);
+      } catch (error) {
+        errors.add('${file.name}: $error');
+        survivors.add(file);
+      }
     }
-    return _drive.listSnapshots();
+    try {
+      return (files: await _drive.listSnapshots(), errors: errors);
+    } catch (_) {
+      final unlisted = backups.where((file) => !listed.contains(file));
+      return (files: [...survivors, ...unlisted], errors: errors);
+    }
   }
 
-  Future<void> _pruneDeltas() async {
+  /// Deletes deltas only when a manifest-listed snapshot proves coverage
+  /// (the capturing device had applied the delta before the snapshot) and
+  /// the delta is older than the configured retention. Time proximity to
+  /// an unrelated snapshot is never proof of coverage.
+  Future<({int pruned, List<String> errors})> _pruneDeltas({
+    required SyncManifest? manifest,
+  }) async {
     final raw = await _db.getSetting('deltaRetentionDays');
     final days = int.tryParse(raw ?? '') ?? 30;
-    if (days <= 0) {
-      return;
+    if (days <= 0 || manifest == null || !manifest.enforcesArtifacts) {
+      return (pruned: 0, errors: const <String>[]);
     }
-    final snapshots = await _drive.listSnapshots();
-    if (snapshots.isEmpty) {
-      return;
-    }
-    final snapshotAt = snapshots.first.createdAt;
-    if (snapshotAt == null) {
-      return;
+    final covered = <String>{
+      for (final artifact in manifest.artifacts)
+        if (artifact.kind == SnapshotDocumentKind.snapshot)
+          ...artifact.coversDeltaIds,
+    };
+    if (covered.isEmpty) {
+      return (pruned: 0, errors: const <String>[]);
     }
     final cutoff = DateTime.now().subtract(Duration(days: days));
     final deltas = await _drive.listDeltas();
+    final errors = <String>[];
+    final prunedIds = <String>[];
     for (final delta in deltas) {
       final created = delta.createdAt;
-      if (created == null) {
+      if (created == null || !covered.contains(delta.id)) {
         continue;
       }
-      // Only delete a delta when a later full snapshot covers it and it is
-      // older than the configured retention. Uncovered deltas are never lost.
-      if (created.isBefore(snapshotAt) && created.isBefore(cutoff)) {
+      if (!created.isBefore(cutoff)) {
+        continue;
+      }
+      try {
         await _drive.deleteDelta(delta.id);
+        prunedIds.add(delta.id);
+      } catch (error) {
+        errors.add('${delta.name}: $error');
       }
     }
+    if (prunedIds.isNotEmpty) {
+      await _db.deleteAppliedDeltas(prunedIds);
+    }
+    return (pruned: prunedIds.length, errors: errors);
   }
 
-  Future<Set<String>> _readAppliedDeltas() async {
+  Future<_AppliedDeltaIndex> _readAppliedDeltas() async {
+    final index = _AppliedDeltaIndex(ids: await _db.appliedDeltaIds());
     final raw = await _db.getSetting('appliedDeltaFiles');
-    if (raw == null || raw.isEmpty) {
-      return {};
-    }
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        return decoded.whereType<String>().toSet();
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          index.legacyNames.addAll(decoded.whereType<String>());
+        }
+      } catch (_) {
+        // Ignore corrupted legacy value; the table above stays authoritative.
       }
-    } catch (_) {
-      // Ignore corrupted value and restart the list.
     }
-    return {};
+    return index;
   }
 
-  Future<void> _writeAppliedDeltas(Set<String> applied) async {
-    await _db.setSetting('appliedDeltaFiles', jsonEncode(applied.toList()));
+  /// Resolves legacy applied-delta names against the current Drive listing
+  /// and records them by file ID so name collisions can never skip a delta.
+  Future<void> _importLegacyAppliedDeltas(
+    _AppliedDeltaIndex index,
+    List<DriveBackupFile> deltas,
+  ) async {
+    if (index.legacyNames.isEmpty) {
+      return;
+    }
+    final listedNames = <String>{};
+    for (final delta in deltas) {
+      listedNames.add(delta.name);
+      if (index.legacyNames.contains(delta.name)) {
+        await _db.recordAppliedDelta(fileId: delta.id, fileName: delta.name);
+        index.record(delta.id, delta.name);
+      }
+    }
+    // Names whose files no longer exist on Drive can never resolve to an
+    // ID again; drop them instead of carrying them forever.
+    index.legacyNames.removeWhere((name) => !listedNames.contains(name));
+    await _persistLegacyAppliedNames(index);
+  }
+
+  Future<void> _persistLegacyAppliedNames(_AppliedDeltaIndex index) async {
+    await _db.setSetting(
+      'appliedDeltaFiles',
+      jsonEncode(index.legacyNames.toList()),
+    );
   }
 
   Future<Map<String, SyncManifestArtifact>> _readPendingArtifacts() async {
@@ -1512,6 +1672,19 @@ class BackupController extends Notifier<BackupState> {
     return downloaded?.manifest;
   }
 
+  /// Refuses to overwrite Drive pointers when the remote vault.json belongs
+  /// to a different vault (two vaults sharing one Google account). The
+  /// manifest carries the same check; this guards the unguarded
+  /// vault.json upload path.
+  Future<void> _assertRemoteVaultMatches(VaultSession session) async {
+    final remote = await _drive.downloadVaultMetadata();
+    if (remote != null && remote.vaultId != session.metadata.vaultId) {
+      throw const DriveException(
+        'O Google Drive contém backups de outro cofre. Nada foi enviado.',
+      );
+    }
+  }
+
   static bool _sameBytes(Uint8List a, Uint8List b) {
     if (identical(a, b)) {
       return true;
@@ -1535,13 +1708,13 @@ class BackupController extends Notifier<BackupState> {
     required VaultOperationToken token,
     required String? lastOwnSnapshotId,
     required DateTime? lastCloudSnapshotAt,
-    required Set<String> appliedDeltas,
+    required _AppliedDeltaIndex appliedDeltas,
   }) async {
     token.throwIfCancelled();
     try {
       if (kind == SnapshotDocumentKind.delta) {
         if (!file.name.startsWith('${deviceId}_') ||
-            !appliedDeltas.contains(file.name)) {
+            !appliedDeltas.isApplied(file)) {
           return null;
         }
         final prepared = await _prepareRemoteDelta(
@@ -1614,6 +1787,7 @@ class BackupController extends Notifier<BackupState> {
         kind: kind,
         sha256: digest,
         sequence: 0,
+        coversDeltaIds: document.coversDeltaIds,
       );
     } on VaultOperationCancelled {
       rethrow;
@@ -1627,7 +1801,7 @@ class BackupController extends Notifier<BackupState> {
         0;
   }
 
-  Future<void> _writeSyncManifest({
+  Future<SyncManifest> _writeSyncManifest({
     required VaultSession session,
     required String deviceId,
     required int remoteSequence,
@@ -1636,7 +1810,7 @@ class BackupController extends Notifier<BackupState> {
     required VaultOperationToken token,
     required SyncManifest? previousManifest,
     required Map<String, SyncManifestArtifact> knownArtifacts,
-    required Set<String> appliedDeltas,
+    required _AppliedDeltaIndex appliedDeltas,
   }) async {
     token.throwIfCancelled();
     final carried = <String, SyncManifestArtifact>{...knownArtifacts};
@@ -1765,7 +1939,7 @@ class BackupController extends Notifier<BackupState> {
       if (verified != null && _sameBytes(verified, bytes)) {
         await _db.setSetting('syncManifestSequence', '$sequence');
         await _clearPendingArtifacts();
-        return;
+        return manifest;
       }
       // Another device replaced the manifest concurrently. Keep every artifact
       // we accepted or uploaded and merge it with the latest remote manifest.
@@ -2006,6 +2180,27 @@ class _PreparedDelta {
   final DriveBackupFile file;
   final SnapshotDocument document;
   final String sha256;
+}
+
+/// Deltas already applied by this device. [ids] holds Drive file IDs (the
+/// stable identity); [legacyNames] holds not-yet-migrated names from the
+/// pre-table `appliedDeltaFiles` setting, matched by name until the sync
+/// listing resolves them to IDs.
+class _AppliedDeltaIndex {
+  _AppliedDeltaIndex({Set<String>? ids, Set<String>? legacyNames})
+    : ids = ids ?? <String>{},
+      legacyNames = legacyNames ?? <String>{};
+
+  final Set<String> ids;
+  final Set<String> legacyNames;
+
+  bool isApplied(DriveBackupFile file) =>
+      ids.contains(file.id) || legacyNames.contains(file.name);
+
+  void record(String id, String name) {
+    ids.add(id);
+    legacyNames.remove(name);
+  }
 }
 
 final unresolvedConflictCountProvider = StreamProvider<int>((ref) {

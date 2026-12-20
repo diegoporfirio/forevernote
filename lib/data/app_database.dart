@@ -46,6 +46,8 @@ enum NoteSortOrder { updatedDesc, updatedAsc, createdDesc, titleAsc }
     Settings,
     SyncIds,
     SyncTombstones,
+    AppliedDeltas,
+    SyncIdAliases,
     NoteTemplates,
     NoteVersions,
     RecoveryPoints,
@@ -76,7 +78,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -175,6 +177,45 @@ class AppDatabase extends _$AppDatabase {
       if (from >= 6 && from < 14) {
         await migrator.addColumn(reminders, reminders.recurrence);
       }
+      if (from < 15) {
+        // Idempotent so a migration interrupted halfway can be retried from
+        // the same starting version without duplicate-table/column errors.
+        if (!await _tableExists('applied_deltas')) {
+          await migrator.createTable(appliedDeltas);
+        }
+        if (!await _tableExists('sync_id_aliases')) {
+          await migrator.createTable(syncIdAliases);
+        }
+        // SQLite cannot ADD COLUMN with Drift's CURRENT_TIMESTAMP default,
+        // so add the columns with a constant placeholder and backfill real
+        // timestamps (Drift stores DateTime as unix epoch seconds).
+        if (!await _columnExists('tags', 'updated_at')) {
+          await customStatement(
+            'ALTER TABLE tags ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0',
+          );
+          await customStatement(
+            "UPDATE tags SET updated_at = CAST(strftime('%s', 'now') AS INTEGER)",
+          );
+        }
+        if (!await _columnExists('note_templates', 'updated_at')) {
+          await customStatement(
+            'ALTER TABLE note_templates ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0',
+          );
+          await customStatement(
+            'UPDATE note_templates SET updated_at = created_at',
+          );
+        }
+        // Collapse duplicate (entity, sync_id) mappings deterministically
+        // (keep the lowest rowid) before adding the unique index.
+        await customStatement(
+          'DELETE FROM sync_ids WHERE rowid NOT IN ('
+          'SELECT MIN(rowid) FROM sync_ids GROUP BY entity, sync_id)',
+        );
+        await customStatement(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_ids_entity_sync_id '
+          'ON sync_ids (entity, sync_id)',
+        );
+      }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations
       // (such as reminders in v6), which would fail on a v1 -> current upgrade.
@@ -185,8 +226,27 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      // Fresh installs never run the upgrade path above; make sure the
+      // (entity, sync_id) uniqueness invariant holds there as well.
+      await customStatement(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_ids_entity_sync_id '
+        'ON sync_ids (entity, sync_id)',
+      );
     },
   );
+
+  Future<bool> _tableExists(String name) async {
+    final row = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      variables: [Variable.withString(name)],
+    ).getSingleOrNull();
+    return row != null;
+  }
+
+  Future<bool> _columnExists(String table, String column) async {
+    final rows = await customSelect("PRAGMA table_info('$table')").get();
+    return rows.any((row) => row.data['name'] == column);
+  }
 
   Future<void> _seed() async {
     final welcomeTitle = AppStrings.tr('Bem-vindo ao ForeverNote');
@@ -253,14 +313,19 @@ class AppDatabase extends _$AppDatabase {
     required String title,
     required String content,
   }) {
-    return into(noteTemplates).insert(
-      NoteTemplatesCompanion.insert(
-        name: name.trim(),
-        title: Value(title),
-        content: content,
-        plainText: Value(plainTextFromDeltaJson(content)),
-      ),
-    );
+    return transaction(() async {
+      final id = await into(noteTemplates).insert(
+        NoteTemplatesCompanion.insert(
+          name: name.trim(),
+          title: Value(title),
+          content: content,
+          plainText: Value(plainTextFromDeltaJson(content)),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+      await ensureSyncId('template', id);
+      return id;
+    });
   }
 
   Future<void> updateTemplate(
@@ -275,12 +340,18 @@ class AppDatabase extends _$AppDatabase {
         title: Value(title),
         content: Value(content),
         plainText: Value(plainTextFromDeltaJson(content)),
+        updatedAt: Value(DateTime.now()),
       ),
     );
   }
 
-  Future<void> deleteTemplate(int id) {
-    return (delete(noteTemplates)..where((row) => row.id.equals(id))).go();
+  Future<void> deleteTemplate(int id) async {
+    await transaction(() async {
+      final syncId = await ensureSyncId('template', id);
+      await (delete(noteTemplates)..where((row) => row.id.equals(id))).go();
+      await recordTombstone('template', syncId);
+      await deleteSyncMapping('template', id);
+    });
   }
 
   Future<void> ensureDefaultTemplates() async {
@@ -474,10 +545,12 @@ class AppDatabase extends _$AppDatabase {
     final noteRows = await allNotes();
     final tagRows = await allTags();
     final reminderRows = await allReminders();
+    final templateRows = await allTemplates();
     await _ensureEntitySyncIds('notebook', notebookRows.map((row) => row.id));
     await _ensureEntitySyncIds('note', noteRows.map((row) => row.id));
     await _ensureEntitySyncIds('tag', tagRows.map((row) => row.id));
     await _ensureEntitySyncIds('reminder', reminderRows.map((row) => row.id));
+    await _ensureEntitySyncIds('template', templateRows.map((row) => row.id));
   }
 
   Future<void> _ensureEntitySyncIds(
@@ -505,6 +578,7 @@ class AppDatabase extends _$AppDatabase {
               ),
             )
             .toList(),
+        mode: InsertMode.insertOrIgnore,
       );
     });
   }
@@ -519,10 +593,18 @@ class AppDatabase extends _$AppDatabase {
       return existing.syncId;
     }
     final syncId = const Uuid().v4();
+    // insertOrIgnore + re-read: a concurrent capture/merge may have created
+    // the mapping first; the winner's sync ID is the one to return.
     await into(syncIds).insert(
       SyncIdsCompanion.insert(entity: entity, localId: localId, syncId: syncId),
+      mode: InsertMode.insertOrIgnore,
     );
-    return syncId;
+    final created =
+        await (select(syncIds)..where(
+              (row) => row.entity.equals(entity) & row.localId.equals(localId),
+            ))
+            .getSingleOrNull();
+    return created?.syncId ?? syncId;
   }
 
   Future<int?> localIdForSyncId(String entity, String syncId) async {
@@ -566,6 +648,59 @@ class AppDatabase extends _$AppDatabase {
           (row) => row.entity.equals(entity) & row.localId.equals(localId),
         ))
         .go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Applied sync deltas (by Drive file ID) and sync ID aliases
+  // ---------------------------------------------------------------------------
+
+  Future<List<AppliedDelta>> allAppliedDeltas() => select(appliedDeltas).get();
+
+  Future<Set<String>> appliedDeltaIds() async {
+    final rows = await select(appliedDeltas).get();
+    return rows.map((row) => row.fileId).toSet();
+  }
+
+  Future<void> recordAppliedDelta({
+    required String fileId,
+    required String fileName,
+  }) {
+    return into(appliedDeltas).insertOnConflictUpdate(
+      AppliedDeltasCompanion.insert(
+        fileId: fileId,
+        fileName: fileName,
+        appliedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> deleteAppliedDeltas(Iterable<String> fileIds) async {
+    final ids = fileIds.toSet();
+    if (ids.isEmpty) {
+      return;
+    }
+    await (delete(appliedDeltas)..where((row) => row.fileId.isIn(ids))).go();
+  }
+
+  Future<void> clearAppliedDeltas() => delete(appliedDeltas).go();
+
+  Future<List<SyncIdAliase>> allSyncIdAliases() => select(syncIdAliases).get();
+
+  /// First alias wins: once a retired ID resolves to a canonical ID, later
+  /// merges must not silently re-point it.
+  Future<void> recordSyncIdAlias({
+    required String entity,
+    required String retiredSyncId,
+    required String canonicalSyncId,
+  }) {
+    return into(syncIdAliases).insert(
+      SyncIdAliasesCompanion.insert(
+        entity: entity,
+        retiredSyncId: retiredSyncId,
+        canonicalSyncId: canonicalSyncId,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -977,27 +1112,32 @@ class AppDatabase extends _$AppDatabase {
     DateTime? updatedAt,
     bool recordVersion = true,
   }) async {
-    final current = await getNote(id);
-    if (current == null) {
-      return;
-    }
-    final newTitle = title ?? current.title;
-    final newContent = content ?? current.content;
-    if (newTitle == current.title && newContent == current.content) {
-      return;
-    }
-    if (recordVersion) {
-      await recordNoteVersion(id);
-    }
-    await (update(notes)..where((t) => t.id.equals(id))).write(
-      NotesCompanion(
-        title: Value(newTitle),
-        content: Value(newContent),
-        plainText: Value(plainTextFromDeltaJson(newContent)),
-        updatedAt: Value(updatedAt ?? DateTime.now()),
-        revision: Value(current.revision + 1),
-      ),
-    );
+    // Read, version snapshot and write must be one transaction: otherwise a
+    // concurrent write between them can lose an update or record a version
+    // that does not match either side of the change.
+    await transaction(() async {
+      final current = await getNote(id);
+      if (current == null) {
+        return;
+      }
+      final newTitle = title ?? current.title;
+      final newContent = content ?? current.content;
+      if (newTitle == current.title && newContent == current.content) {
+        return;
+      }
+      if (recordVersion) {
+        await recordNoteVersion(id);
+      }
+      await (update(notes)..where((t) => t.id.equals(id))).write(
+        NotesCompanion(
+          title: Value(newTitle),
+          content: Value(newContent),
+          plainText: Value(plainTextFromDeltaJson(newContent)),
+          updatedAt: Value(updatedAt ?? DateTime.now()),
+          revision: Value(current.revision + 1),
+        ),
+      );
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1434,7 +1574,9 @@ class AppDatabase extends _$AppDatabase {
     if (existing != null) {
       return existing;
     }
-    final id = await into(tags).insert(TagsCompanion.insert(name: name));
+    final id = await into(tags).insert(
+      TagsCompanion.insert(name: name, updatedAt: Value(DateTime.now())),
+    );
     return (select(tags)..where((t) => t.id.equals(id))).getSingle();
   }
 
@@ -1621,17 +1763,19 @@ class AppDatabase extends _$AppDatabase {
     AttachmentsCompanion attachment, {
     bool touchNote = true,
   }) async {
-    await into(attachments).insert(attachment);
-    await into(attachmentTexts).insert(
-      AttachmentTextsCompanion.insert(
-        attachmentId: attachment.id.value,
-        noteId: attachment.noteId.value,
-      ),
-      mode: InsertMode.insertOrIgnore,
-    );
-    if (touchNote) {
-      await this.touchNote(attachment.noteId.value);
-    }
+    await transaction(() async {
+      await into(attachments).insert(attachment);
+      await into(attachmentTexts).insert(
+        AttachmentTextsCompanion.insert(
+          attachmentId: attachment.id.value,
+          noteId: attachment.noteId.value,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+      if (touchNote) {
+        await this.touchNote(attachment.noteId.value);
+      }
+    });
   }
 
   Future<AttachmentText?> getAttachmentText(String attachmentId) {
@@ -1927,17 +2071,19 @@ class AppDatabase extends _$AppDatabase {
     String recurrence = 'none',
   }) async {
     final now = DateTime.now();
-    final id = await into(reminders).insert(
-      RemindersCompanion.insert(
-        noteId: noteId,
-        remindAt: remindAt,
-        message: Value(message),
-        recurrence: Value(recurrence),
-        updatedAt: Value(now),
-      ),
-    );
-    await ensureSyncId('reminder', id);
-    return (select(reminders)..where((row) => row.id.equals(id))).getSingle();
+    return transaction(() async {
+      final id = await into(reminders).insert(
+        RemindersCompanion.insert(
+          noteId: noteId,
+          remindAt: remindAt,
+          message: Value(message),
+          recurrence: Value(recurrence),
+          updatedAt: Value(now),
+        ),
+      );
+      await ensureSyncId('reminder', id);
+      return (select(reminders)..where((row) => row.id.equals(id))).getSingle();
+    });
   }
 
   Future<void> updateReminder({

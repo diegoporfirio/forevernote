@@ -108,6 +108,7 @@ class _FakeDrive extends GoogleDriveService {
   VaultMetadata? uploadedMetadata;
   VaultMetadata? remoteMetadata;
   bool hasSavedSessionResult = true;
+  bool failDeletes = false;
   int listSnapshotsCalls = 0;
   Object? listSnapshotsError;
   Object? uploadSyncManifestError;
@@ -238,6 +239,9 @@ class _FakeDrive extends GoogleDriveService {
 
   @override
   Future<void> deleteSnapshot(String fileId) async {
+    if (failDeletes) {
+      throw const DriveException('delete failed');
+    }
     snapshots.remove(fileId);
   }
 
@@ -344,6 +348,9 @@ class _FakeDrive extends GoogleDriveService {
 
   @override
   Future<void> deleteDelta(String fileId) async {
+    if (failDeletes) {
+      throw const DriveException('delete failed');
+    }
     deltas.remove(fileId);
   }
 }
@@ -1333,6 +1340,183 @@ void main() {
     expect(drive.deltas.containsKey('recent.fnec'), isTrue);
   });
 
+  test('does not prune old deltas no snapshot covers', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-cobertura');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final deviceId = await database.getOrCreateDeviceId();
+    final ownDelta = '${deviceId}_old.fnec';
+
+    final now = DateTime.now();
+    await database.setSetting('deltaRetentionDays', '30');
+    await database.setSetting('lastSyncAt', now.toUtc().toIso8601String());
+    // Only the covered delta was applied before the snapshot capture that
+    // this sync uploads; the own old delta was never applied anywhere.
+    await database.setSetting(
+      'appliedDeltaFiles',
+      jsonEncode(['covered.fnec']),
+    );
+    drive.snapshots['snap.fnec'] = Uint8List(0);
+    drive.snapshotDates['snap.fnec'] = now.subtract(const Duration(days: 40));
+    drive.deltas['covered.fnec'] = Uint8List(0);
+    drive.deltaDates['covered.fnec'] = now.subtract(const Duration(days: 35));
+    drive.deltas[ownDelta] = Uint8List(0);
+    drive.deltaDates[ownDelta] = now.subtract(const Duration(days: 35));
+
+    await _waitUntilReady(container);
+    expect(
+      await container.read(backupControllerProvider.notifier).syncNow(session),
+      isTrue,
+    );
+
+    // Covered + old enough: pruned. Old but uncovered: retained, because
+    // no snapshot proves its changes are contained anywhere else.
+    expect(drive.deltas.containsKey('covered.fnec'), isFalse);
+    expect(drive.deltas.containsKey(ownDelta), isTrue);
+  });
+
+  test(
+    'manifest is published before pruning and prune failures warn',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-prune');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+
+      await database.setSetting('backupRetentionCount', '1');
+      final now = DateTime.now();
+      for (var i = 0; i < 3; i++) {
+        drive.snapshots['old$i.fnec'] = Uint8List(0);
+        drive.snapshotDates['old$i.fnec'] = now.subtract(Duration(days: i + 1));
+      }
+      drive.failDeletes = true;
+
+      await _waitUntilReady(container);
+      final ok = await container
+          .read(backupControllerProvider.notifier)
+          .createBackup(session);
+      expect(ok, isTrue);
+      // The manifest went out first, so other devices can see the new backup
+      // even though every retention delete failed.
+      expect(drive.manifestBytes, isNotNull);
+      expect(
+        container.read(backupControllerProvider).message,
+        contains('cleanup failed'),
+      );
+    },
+  );
+
+  test('createBackup refuses to overwrite another vault on Drive', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-dono');
+    final other = await crypto.createVault(password: 'senha-outro');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    drive.remoteMetadata = other.metadata;
+
+    await _waitUntilReady(container);
+    final ok = await container
+        .read(backupControllerProvider.notifier)
+        .createBackup(session);
+    expect(ok, isFalse);
+    expect(drive.uploadedMetadata, isNull);
+    expect(
+      container.read(backupControllerProvider).error,
+      contains('outro cofre'),
+    );
+  });
+
+  test(
+    'createBackup does not repair a manifest sealed for another vault',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-dono');
+      final other = await crypto.createVault(password: 'senha-outro');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.manifestBytes = await SyncManifestFile.seal(
+        manifest: SyncManifest(
+          vaultId: other.metadata.vaultId,
+          sequence: 3,
+          updatedAt: DateTime.now(),
+          deviceId: 'other-device',
+          snapshotCount: 0,
+          deltaCount: 0,
+        ),
+        masterKey: other.masterKey,
+      );
+      final originalManifest = drive.manifestBytes;
+
+      await _waitUntilReady(container);
+      final ok = await container
+          .read(backupControllerProvider.notifier)
+          .createBackup(session);
+      expect(ok, isFalse);
+      expect(drive.manifestBytes, originalManifest);
+    },
+  );
+
   test('refuses to sync when the cloud appears to have rolled back', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final drive = _FakeDrive();
@@ -1996,41 +2180,59 @@ void main() {
     expect(drive.manifestBytes, isNull);
   });
 
-  test('keeps applied delta names beyond one thousand entries', () async {
-    final database = AppDatabase(NativeDatabase.memory());
-    final drive = _FakeDrive();
-    addTearDown(database.close);
-    final container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(database),
-        googleDriveServiceProvider.overrideWithValue(drive),
-      ],
-    );
-    addTearDown(container.dispose);
+  test(
+    'imports legacy applied delta names beyond one thousand entries',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
-    final creation = await crypto.createVault(password: 'senha-cursor');
-    final session = VaultSession(
-      metadata: creation.metadata,
-      masterKey: creation.masterKey,
-    );
-    final existing = List.generate(1001, (index) => 'delta_$index.fnec');
-    await database.setSetting('appliedDeltaFiles', jsonEncode(existing));
-    await database.createNote(
-      title: 'Nova alteração',
-      content: _delta('conteúdo'),
-    );
-    await _waitUntilReady(container);
-    expect(
-      await container.read(backupControllerProvider.notifier).syncNow(session),
-      isTrue,
-    );
-    final decoded = jsonDecode(
-      await database.getSetting('appliedDeltaFiles') ?? '[]',
-    ) as List;
-    expect(decoded, contains('delta_0.fnec'));
-    expect(decoded.length, greaterThan(1001));
-  });
+      final crypto = VaultCrypto(
+        memoryKib: 1024,
+        iterations: 1,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-cursor');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      final existing = List.generate(1001, (index) => 'delta_$index.fnec');
+      // The legacy names resolve against files that exist on Drive, so the
+      // import converts them to file IDs in the applied_deltas table.
+      for (final name in existing) {
+        drive.deltas[name] = Uint8List.fromList([1, 2, 3]);
+        drive.deltaDates[name] = DateTime.now();
+      }
+      await database.setSetting('appliedDeltaFiles', jsonEncode(existing));
+      await database.createNote(
+        title: 'Nova alteração',
+        content: _delta('conteúdo'),
+      );
+      await _waitUntilReady(container);
+      expect(
+        await container
+            .read(backupControllerProvider.notifier)
+            .syncNow(session),
+        isTrue,
+      );
+      final appliedIds = await database.appliedDeltaIds();
+      expect(appliedIds, contains('delta_0.fnec'));
+      expect(appliedIds.length, greaterThan(1001));
+      // All legacy names were resolved (or expired), leaving an empty setting.
+      final legacy = jsonDecode(
+        await database.getSetting('appliedDeltaFiles') ?? '[]',
+      ) as List;
+      expect(legacy, isEmpty);
+    },
+  );
 
   test(
     'manifest rejects a replaced snapshot before any local mutation',

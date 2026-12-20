@@ -20,54 +20,49 @@ Future<Note> _noteByTitle(AppDatabase db, String title) async {
 }
 
 void main() {
-  test(
-    'merges notes, notebooks, tags, and attachments between two devices',
-    () async {
-      final a = AppDatabase(NativeDatabase.memory());
-      final b = AppDatabase(NativeDatabase.memory());
-      addTearDown(a.close);
-      addTearDown(b.close);
+  test('merges notes, notebooks, tags, and attachments between two devices', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
 
-      final notebookId = await a.createNotebook('Projetos');
-      final noteId = await a.createNote(
-        notebookId: notebookId,
-        title: 'Nota sincronizada',
-        content: _delta('conteúdo original'),
-      );
-      final tag = await a.ensureTag('trabalho');
-      await a.setNoteTags(noteId, [tag.id]);
-      await a.insertAttachment(
-        AttachmentsCompanion.insert(
-          id: 'anexo-sync',
-          noteId: noteId,
-          name: 'doc.bin',
-          mimeType: 'application/octet-stream',
-          size: 3,
-          sha256: 'abc',
-          bytes: Uint8List.fromList([1, 2, 3]),
-        ),
-      );
+    final notebookId = await a.createNotebook('Projetos');
+    final noteId = await a.createNote(
+      notebookId: notebookId,
+      title: 'Nota sincronizada',
+      content: _delta('conteúdo original'),
+    );
+    final tag = await a.ensureTag('trabalho');
+    await a.setNoteTags(noteId, [tag.id]);
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'anexo-sync',
+        noteId: noteId,
+        name: 'doc.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256:
+            '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
 
-      final snapshotA = await SnapshotDocument.capture(a);
-      final result = await SnapshotMergeService(b).merge(snapshotA);
+    final snapshotA = await SnapshotDocument.capture(a);
+    final result = await SnapshotMergeService(b).merge(snapshotA);
 
-      expect(result.notesAdded, 1);
-      expect(result.notebooksAdded, 1);
-      expect(result.tagsAdded, 1);
-      expect(result.conflicts, 0);
+    expect(result.notesAdded, 1);
+    expect(result.notebooksAdded, 1);
+    expect(result.tagsAdded, 1);
+    expect(result.conflicts, 0);
 
-      final bNotes = await b.allNotes();
-      expect(
-        bNotes.where((note) => note.title == 'Nota sincronizada').length,
-        1,
-      );
-      expect(bNotes.length, 2); // welcome + imported
-      expect((await b.allNotebooks()).length, 2);
-      expect((await b.allTags()).length, 1);
-      final bAttachments = await b.allAttachments();
-      expect(bAttachments.single.bytes, [1, 2, 3]);
-    },
-  );
+    final bNotes = await b.allNotes();
+    expect(bNotes.where((note) => note.title == 'Nota sincronizada').length, 1);
+    expect(bNotes.length, 2); // welcome + imported
+    expect((await b.allNotebooks()).length, 2);
+    expect((await b.allTags()).length, 1);
+    final bAttachments = await b.allAttachments();
+    expect(bAttachments.single.bytes, [1, 2, 3]);
+  });
 
   test('creates a conflict copy when both sides edited', () async {
     final a = AppDatabase(NativeDatabase.memory());
@@ -167,69 +162,67 @@ void main() {
     expect(titles, contains('Só no aparelho B'));
   });
 
-  test(
-    'does not delete attachments when the remote snapshot omits them',
-    () async {
-      final a = AppDatabase(NativeDatabase.memory());
-      final b = AppDatabase(NativeDatabase.memory());
-      addTearDown(a.close);
-      addTearDown(b.close);
+  test('does not delete attachments when the remote snapshot omits them', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
 
-      final noteId = await a.createNote(
-        title: 'Com anexo',
-        content: _delta('v1'),
-      );
-      await a.insertAttachment(
-        AttachmentsCompanion.insert(
-          id: 'anexo-preservado',
-          noteId: noteId,
-          name: 'doc.bin',
-          mimeType: 'application/octet-stream',
-          size: 3,
-          sha256: 'abc',
-          bytes: Uint8List.fromList([1, 2, 3]),
-        ),
-      );
-      await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
-      final bNote = await _noteByTitle(b, 'Com anexo');
-      expect(
-        (await b.allAttachments()).where((row) => row.noteId == bNote.id),
-        hasLength(1),
-      );
+    final noteId = await a.createNote(
+      title: 'Com anexo',
+      content: _delta('v1'),
+    );
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'anexo-preservado',
+        noteId: noteId,
+        name: 'doc.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256:
+            '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final bNote = await _noteByTitle(b, 'Com anexo');
+    expect(
+      (await b.allAttachments()).where((row) => row.noteId == bNote.id),
+      hasLength(1),
+    );
 
-      await a.updateNoteContent(
-        noteId,
-        _delta('v2'),
-        updatedAt: DateTime.now().add(const Duration(seconds: 2)),
-      );
-      final base = await SnapshotDocument.capture(a);
-      final withoutAttachments = SnapshotDocument(
-        schemaVersion: base.schemaVersion,
-        createdAt: base.createdAt,
-        deviceId: base.deviceId,
-        appVersion: base.appVersion,
-        notebooks: base.notebooks,
-        notes: base.notes,
-        tags: base.tags,
-        noteTags: base.noteTags,
-        attachments: const [],
-        settings: base.settings,
-        syncIds: base.syncIds,
-        tombstones: base.tombstones,
-        templates: base.templates,
-        noteVersions: base.noteVersions,
-      );
+    await a.updateNoteContent(
+      noteId,
+      _delta('v2'),
+      updatedAt: DateTime.now().add(const Duration(seconds: 2)),
+    );
+    final base = await SnapshotDocument.capture(a);
+    final withoutAttachments = SnapshotDocument(
+      schemaVersion: base.schemaVersion,
+      createdAt: base.createdAt,
+      deviceId: base.deviceId,
+      appVersion: base.appVersion,
+      notebooks: base.notebooks,
+      notes: base.notes,
+      tags: base.tags,
+      noteTags: base.noteTags,
+      attachments: const [],
+      settings: base.settings,
+      syncIds: base.syncIds,
+      tombstones: base.tombstones,
+      templates: base.templates,
+      noteVersions: base.noteVersions,
+    );
 
-      await SnapshotMergeService(b).merge(withoutAttachments);
+    await SnapshotMergeService(b).merge(withoutAttachments);
 
-      final attachments = (await b.allAttachments())
-          .where((row) => row.noteId == bNote.id)
-          .toList();
-      expect(attachments, hasLength(1));
-      expect(attachments.single.name, 'doc.bin');
-      expect((await b.getNote(bNote.id))?.plainText, contains('v2'));
-    },
-  );
+    final attachments = (await b.allAttachments())
+        .where((row) => row.noteId == bNote.id)
+        .toList();
+    expect(attachments, hasLength(1));
+    expect(attachments.single.name, 'doc.bin');
+    expect((await b.getNote(bNote.id))?.plainText, contains('v2'));
+  });
 
   test(
     'preserves a local edit made in the same second as the deletion',
@@ -301,7 +294,8 @@ void main() {
         name: 'arquivo.bin',
         mimeType: 'application/octet-stream',
         size: 3,
-        sha256: 'sha-att',
+        sha256:
+            '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
         bytes: Uint8List.fromList([1, 2, 3]),
       ),
     );
@@ -454,7 +448,8 @@ void main() {
         name: 'meta.bin',
         mimeType: 'application/octet-stream',
         size: 2,
-        sha256: 'sha-meta',
+        sha256:
+            '2fa1b377bf67309f65e5e7bc9d924345ca648dec4e601a398a9cb497dcba3765',
         bytes: Uint8List.fromList([4, 5]),
       ),
     );
@@ -633,6 +628,245 @@ void main() {
     expect(bTags.map((row) => row.id), contains(localTag.id));
     expect(
       (await b.allTags()).where((row) => row.name == 'trabalho'),
+      hasLength(1),
+    );
+  });
+
+  test(
+    'tag sync-id collision aliases instead of overwriting (3 devices)',
+    () async {
+      final a = AppDatabase(NativeDatabase.memory());
+      final b = AppDatabase(NativeDatabase.memory());
+      final c = AppDatabase(NativeDatabase.memory());
+      addTearDown(a.close);
+      addTearDown(b.close);
+      addTearDown(c.close);
+
+      // A and B independently create tag 'trabalho' before any sync.
+      final tagA = await a.ensureTag('trabalho');
+      final noteA = await a.createNote(
+        title: 'Nota de A',
+        content: _delta('a'),
+      );
+      await a.setNoteTags(noteA, [tagA.id]);
+      final tagB = await b.ensureTag('trabalho');
+      await a.ensureAllSyncIds();
+      await b.ensureAllSyncIds();
+      final syncA = (await a.allSyncIds()).singleWhere(
+        (row) => row.entity == 'tag' && row.localId == tagA.id,
+      );
+      final syncB = (await b.allSyncIds()).singleWhere(
+        (row) => row.entity == 'tag' && row.localId == tagB.id,
+      );
+      expect(syncA.syncId, isNot(syncB.syncId));
+
+      await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+
+      // B keeps its canonical ID; A's ID becomes an alias, not an overwrite.
+      expect(
+        await b.allSyncIdAliases().then(
+          (rows) =>
+              rows.map((row) => '${row.retiredSyncId}->${row.canonicalSyncId}'),
+        ),
+        contains('${syncA.syncId}->${syncB.syncId}'),
+      );
+      expect(
+        (await b.allSyncIds()).where((row) => row.entity == 'tag'),
+        hasLength(1),
+      );
+      final bNote = await _noteByTitle(b, 'Nota de A');
+      expect(
+        (await b.watchNoteTags(bNote.id).first).map((row) => row.id),
+        contains(tagB.id),
+      );
+
+      // A third device merging B's capture resolves A's retired ID too.
+      final captureB = await SnapshotDocument.capture(b);
+      expect(captureB.syncIdAliases, isNotEmpty);
+      await SnapshotMergeService(c).merge(captureB);
+      final cNote = await _noteByTitle(c, 'Nota de A');
+      final cTags = await c.watchNoteTags(cNote.id).first;
+      expect(cTags.map((row) => row.name), ['trabalho']);
+    },
+  );
+
+  test('tag rename propagates last-write-wins by updatedAt', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final tag = await a.ensureTag('antes');
+    final noteId = await a.createNote(
+      title: 'Nota renomeável',
+      content: _delta('x'),
+    );
+    await a.setNoteTags(noteId, [tag.id]);
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    expect((await b.allTags()).map((row) => row.name), contains('antes'));
+
+    await a.customStatement(
+      "UPDATE tags SET name = 'depois', color = '#112233', "
+      "updated_at = CAST(strftime('%s', 'now') AS INTEGER) + 60 "
+      'WHERE id = ${tag.id}',
+    );
+    final result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.tagsUpdated, greaterThanOrEqualTo(1));
+    expect((await b.allTags()).map((row) => row.name), contains('depois'));
+    expect(
+      (await b.allTags()).map((row) => row.name),
+      isNot(contains('antes')),
+    );
+  });
+
+  test('template edits propagate and deletions tombstone', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final templateId = await a.createTemplate(
+      name: 'Template onda1',
+      title: 'Título 1',
+      content: _delta('v1'),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    expect(
+      (await b.allTemplates()).where((row) => row.name == 'Template onda1'),
+      hasLength(1),
+    );
+
+    await a.updateTemplate(
+      templateId,
+      name: 'Template onda1',
+      title: 'Título 2',
+      content: _delta('v2'),
+    );
+    await a.customStatement(
+      "UPDATE note_templates SET updated_at = "
+      "CAST(strftime('%s', 'now') AS INTEGER) + 60 WHERE id = $templateId",
+    );
+    final result = await SnapshotMergeService(b)
+        .merge(await SnapshotDocument.capture(a));
+    expect(result.templatesUpdated, greaterThanOrEqualTo(1));
+    final bTemplate = (await b.allTemplates()).singleWhere(
+      (row) => row.name == 'Template onda1',
+    );
+    expect(bTemplate.content, _delta('v2'));
+
+    await a.deleteTemplate(templateId);
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    expect(
+      (await b.allTemplates()).where((row) => row.name == 'Template onda1'),
+      isEmpty,
+    );
+    expect(
+      (await b.allTombstones()).any((row) => row.entity == 'template'),
+      isTrue,
+    );
+  });
+
+  test('captureDelta is not empty for template-only changes', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final since = DateTime.now();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await a.createTemplate(
+      name: 'Template delta',
+      title: '',
+      content: _delta('conteúdo'),
+    );
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final delta = await SnapshotDocument.captureDelta(a, since: since);
+    expect(delta, isNotNull);
+    expect(
+      delta!.templates.map((row) => row['name']),
+      contains('Template delta'),
+    );
+  });
+
+  test('merge rejects an attachment with divergent hash without changes', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final noteId = await a.createNote(
+      title: 'Com anexo corrompido',
+      content: _delta('x'),
+    );
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-corrupt',
+        noteId: noteId,
+        name: 'doc.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256:
+            '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    final document = await SnapshotDocument.capture(a);
+    document.attachments.single['bytes'] = Uint8List.fromList([9, 9, 9]);
+
+    await expectLater(
+      SnapshotMergeService(b).merge(document),
+      throwsA(isA<SnapshotMergeException>()),
+    );
+    expect(
+      (await b.allNotes()).map((row) => row.title),
+      isNot(contains('Com anexo corrompido')),
+    );
+    expect(await b.allAttachments(), isEmpty);
+  });
+
+  test('merge queues search extraction for attachments and inline images', () async {
+    const tinyPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final noteId = await a.createNote(
+      title: 'Mídia e anexo',
+      content: jsonEncode([
+        {'insert': 'foto\n'},
+        {
+          'insert': {'image': tinyPng},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-searchable',
+        noteId: noteId,
+        name: 'nota.txt',
+        mimeType: 'text/plain',
+        size: 3,
+        sha256:
+            '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+
+    final bNote = await _noteByTitle(b, 'Mídia e anexo');
+    expect((await b.getAttachmentText('att-searchable'))?.status, 'pending');
+    final imageRows = await b
+        .customSelect(
+          'SELECT image_hash FROM note_image_texts WHERE note_id = ${bNote.id}',
+        )
+        .get();
+    expect(imageRows, hasLength(1));
+    expect(imageRows.single.data['image_hash'], inlineImageHash(tinyPng));
+    expect(
+      await b.mediaBlobsForHashes([inlineImageHash(tinyPng)]),
       hasLength(1),
     );
   });

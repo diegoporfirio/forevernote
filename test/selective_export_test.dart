@@ -47,7 +47,8 @@ void main() {
         name: 'alvo.txt',
         mimeType: 'text/plain',
         size: 4,
-        sha256: 'aa',
+        sha256:
+            'e12e115acf4552b2568b55e93cbd39394c4ef81c82447fafc997882a02d23677',
         bytes: Uint8List.fromList([65, 66, 67, 68]),
       ),
       touchNote: false,

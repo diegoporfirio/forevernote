@@ -14,6 +14,7 @@ class SyncManifestArtifact {
     required this.kind,
     required this.sha256,
     required this.sequence,
+    this.coversDeltaIds = const [],
   });
 
   final String id;
@@ -22,12 +23,19 @@ class SyncManifestArtifact {
   final String sha256;
   final int sequence;
 
+  /// For snapshots: Drive IDs of deltas the capturing device had applied
+  /// before the snapshot. A delta may be pruned only when a listed snapshot
+  /// covers it. Empty for deltas and for snapshots written before this
+  /// field existed (treated as covering nothing).
+  final List<String> coversDeltaIds;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'kind': kind.name,
     'sha256': sha256,
     'sequence': sequence,
+    if (coversDeltaIds.isNotEmpty) 'coversDeltaIds': coversDeltaIds,
   };
 
   factory SyncManifestArtifact.fromJson(Map<String, dynamic> json) {
@@ -50,22 +58,37 @@ class SyncManifestArtifact {
       'delta' => SnapshotDocumentKind.delta,
       _ => throw const FormatException('Invalid sync manifest artifact kind.'),
     };
+    final rawCovers = json['coversDeltaIds'];
+    final covers = <String>[
+      if (rawCovers is List)
+        for (final entry in rawCovers)
+          if (entry is String) entry,
+    ];
+    if (rawCovers != null && rawCovers is! List) {
+      throw const FormatException('Invalid sync manifest artifact.');
+    }
     return SyncManifestArtifact(
       id: id,
       name: name,
       kind: parsedKind,
       sha256: sha256,
       sequence: sequence,
+      coversDeltaIds: covers,
     );
   }
 
-  SyncManifestArtifact copyWith({String? name, int? sequence}) {
+  SyncManifestArtifact copyWith({
+    String? name,
+    int? sequence,
+    List<String>? coversDeltaIds,
+  }) {
     return SyncManifestArtifact(
       id: id,
       name: name ?? this.name,
       kind: kind,
       sha256: sha256,
       sequence: sequence ?? this.sequence,
+      coversDeltaIds: coversDeltaIds ?? this.coversDeltaIds,
     );
   }
 }

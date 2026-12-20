@@ -191,4 +191,80 @@ void main() {
     expect(blobs, hasLength(1));
     expect(blobs.single.bytes, decodeDataUriBytes(tinyPng));
   });
+
+  test('upgrades a v14 database collapsing duplicate sync ids', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'forevernote_migration_v14_',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'legacy_v14.sqlite'));
+
+    final seed = AppDatabase(NativeDatabase(file));
+    final tagId = await seed.ensureTag('legado').then((tag) => tag.id);
+    final templateId = await seed.createTemplate(
+      name: 'Modelo legado',
+      title: '',
+      content: '[{"insert":"x\\n"}]',
+    );
+    await seed.customStatement('PRAGMA foreign_keys = OFF');
+    await seed.customStatement(
+      'DROP INDEX IF EXISTS idx_sync_ids_entity_sync_id',
+    );
+    await seed.customStatement('DROP TABLE applied_deltas');
+    await seed.customStatement('DROP TABLE sync_id_aliases');
+    await seed.customStatement('ALTER TABLE tags DROP COLUMN updated_at');
+    await seed.customStatement(
+      'ALTER TABLE note_templates DROP COLUMN updated_at',
+    );
+    // Legacy duplicates: the same (entity, sync_id) mapped to two rows.
+    await seed.customStatement(
+      "INSERT INTO sync_ids (entity, local_id, sync_id) "
+      "VALUES ('tag', $tagId, 'dup-sync-id'), "
+      "('tag', ${tagId + 100}, 'dup-sync-id')",
+    );
+    await seed.customStatement('PRAGMA user_version = 14');
+    await seed.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+
+    final version = await upgraded
+        .customSelect('PRAGMA user_version')
+        .getSingle();
+    expect(version.data.values.first, 15);
+
+    final duplicates = await upgraded
+        .customSelect(
+          "SELECT COUNT(*) AS n FROM sync_ids "
+          "WHERE entity = 'tag' AND sync_id = 'dup-sync-id'",
+        )
+        .getSingle();
+    expect(duplicates.data['n'], 1);
+
+    // The unique index now rejects a fresh duplicate mapping.
+    await expectLater(
+      upgraded.customStatement(
+        "INSERT INTO sync_ids (entity, local_id, sync_id) "
+        "VALUES ('tag', ${tagId + 200}, 'dup-sync-id')",
+      ),
+      throwsA(isA<Object>()),
+    );
+
+    final tag = (await upgraded.allTags()).single;
+    expect(tag.updatedAt, isNotNull);
+    final template = (await upgraded.allTemplates()).firstWhere(
+      (row) => row.id == templateId,
+    );
+    expect(template.updatedAt, template.createdAt);
+
+    // New tables exist and accept writes.
+    await upgraded.customStatement(
+      "INSERT INTO applied_deltas (file_id, file_name, applied_at) "
+      "VALUES ('drive-1', 'dev_1.fnec', CURRENT_TIMESTAMP)",
+    );
+    await upgraded.customStatement(
+      "INSERT INTO sync_id_aliases (entity, retired_sync_id, canonical_sync_id) "
+      "VALUES ('tag', 'old-id', 'new-id')",
+    );
+  });
 }

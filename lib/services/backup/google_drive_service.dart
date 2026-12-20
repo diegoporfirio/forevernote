@@ -62,6 +62,13 @@ class GoogleDriveService {
   String? _rootFolderId;
   String? _snapshotsFolderId;
   String? _deltasFolderId;
+  bool _hasDuplicateFolders = false;
+
+  /// True when folder resolution found more than one candidate folder (for
+  /// example two devices creating the root concurrently). The oldest folder
+  /// is always chosen deterministically so every device converges on it;
+  /// callers surface this so the user knows duplicates exist.
+  bool get hasDuplicateFolders => _hasDuplicateFolders;
 
   bool get isConfigured => _auth.isConfigured;
   bool get requiresWebButton => _auth.requiresWebButton;
@@ -85,6 +92,7 @@ class GoogleDriveService {
     _rootFolderId = null;
     _snapshotsFolderId = null;
     _deltasFolderId = null;
+    _hasDuplicateFolders = false;
   }
 
   Future<T> _withClient<T>(
@@ -155,12 +163,42 @@ class GoogleDriveService {
       spaces: 'drive',
       orderBy: 'createdTime',
       pageSize: 10,
-      $fields: 'files(id,name)',
+      $fields: 'files(id,name,createdTime)',
     );
     if (rootList.files == null || rootList.files!.isEmpty) {
       return null;
     }
+    // Two devices racing the first sync can create duplicate roots. Always
+    // converging on the oldest keeps every session on the same folder
+    // instead of splitting backups across folders per launch.
+    if (rootList.files!.length > 1) {
+      _hasDuplicateFolders = true;
+    }
     return rootList.files!.first.id;
+  }
+
+  Future<String?> _findChildFolder(
+    drive.DriveApi api, {
+    required String name,
+    required String parentId,
+  }) async {
+    final list = await api.files.list(
+      q:
+          "name = '$name' and "
+          "'$parentId' in parents and "
+          "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+      spaces: 'drive',
+      orderBy: 'createdTime',
+      pageSize: 10,
+      $fields: 'files(id,name,createdTime)',
+    );
+    if (list.files == null || list.files!.isEmpty) {
+      return null;
+    }
+    if (list.files!.length > 1) {
+      _hasDuplicateFolders = true;
+    }
+    return list.files!.first.id;
   }
 
   Future<void> _ensureFolders(drive.DriveApi api) async {
@@ -187,20 +225,11 @@ class GoogleDriveService {
     }
     _rootFolderId = rootId;
 
-    final snapshotsQuery =
-        "name = '${AppConfig.driveSnapshotsFolderName}' and "
-        "'$rootId' in parents and "
-        "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
-    final snapshotsList = await api.files.list(
-      q: snapshotsQuery,
-      spaces: 'drive',
-      pageSize: 10,
-      $fields: 'files(id,name)',
+    var snapshotsId = await _findChildFolder(
+      api,
+      name: AppConfig.driveSnapshotsFolderName,
+      parentId: rootId,
     );
-    var snapshotsId =
-        (snapshotsList.files != null && snapshotsList.files!.isNotEmpty)
-        ? snapshotsList.files!.first.id
-        : null;
     if (snapshotsId == null) {
       final created = await api.files.create(
         drive.File(
@@ -217,19 +246,11 @@ class GoogleDriveService {
     }
     _snapshotsFolderId = snapshotsId;
 
-    final deltasQuery =
-        "name = '${AppConfig.driveDeltasFolderName}' and "
-        "'$rootId' in parents and "
-        "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
-    final deltasList = await api.files.list(
-      q: deltasQuery,
-      spaces: 'drive',
-      pageSize: 10,
-      $fields: 'files(id,name)',
+    var deltasId = await _findChildFolder(
+      api,
+      name: AppConfig.driveDeltasFolderName,
+      parentId: rootId,
     );
-    var deltasId = (deltasList.files != null && deltasList.files!.isNotEmpty)
-        ? deltasList.files!.first.id
-        : null;
     if (deltasId == null) {
       final created = await api.files.create(
         drive.File(
@@ -261,8 +282,9 @@ class GoogleDriveService {
             "name = '${AppConfig.driveVaultFileName}' and "
             "'$rootId' in parents and trashed = false",
         spaces: 'drive',
+        orderBy: 'createdTime',
         pageSize: 10,
-        $fields: 'files(id,name)',
+        $fields: 'files(id,name,createdTime)',
       );
       final media = drive.Media(
         Stream<List<int>>.value(bytes),
@@ -340,6 +362,8 @@ class GoogleDriveService {
   }) {
     return _withClient((api) async {
       final prepared = await _prepareSealedUploadStream(bytes());
+      String? createdFileId;
+      var createdNewFile = false;
       try {
         await _ensureFolders(api);
         final parentId = snapshot ? _snapshotsFolderId! : _deltasFolderId!;
@@ -375,28 +399,61 @@ class GoogleDriveService {
           null,
           contentType: 'application/octet-stream',
         );
-        final created = await api.files.create(
-          drive.File(name: fileName, parents: [parentId]),
-          uploadMedia: media,
-          uploadOptions: drive.ResumableUploadOptions(
-            chunkSize: SnapshotFile.streamChunkSize,
-            numberOfAttempts: retryDelays.isEmpty ? 1 : retryDelays.length + 1,
-            backoffFunction: (failedAttempts) {
-              final index = failedAttempts - 1;
-              if (index < 0 || index >= retryDelays.length) {
-                return null;
-              }
-              return retryDelays[index];
-            },
-          ),
-          $fields: 'id,name,size,createdTime',
+        // Idempotent by deterministic name: a retry after a lost response
+        // updates the already-created file instead of duplicating it.
+        final escapedName = fileName.replaceAll("'", r"\'");
+        final existingList = await api.files.list(
+          q:
+              "name = '$escapedName' and "
+              "'$parentId' in parents and trashed = false",
+          spaces: 'drive',
+          orderBy: 'createdTime',
+          pageSize: 10,
+          $fields: 'files(id,name)',
         );
+        final existing =
+            (existingList.files != null && existingList.files!.isNotEmpty)
+            ? existingList.files!.first
+            : null;
+        final uploadOptions = drive.ResumableUploadOptions(
+          chunkSize: SnapshotFile.streamChunkSize,
+          numberOfAttempts: retryDelays.isEmpty ? 1 : retryDelays.length + 1,
+          backoffFunction: (failedAttempts) {
+            final index = failedAttempts - 1;
+            if (index < 0 || index >= retryDelays.length) {
+              return null;
+            }
+            return retryDelays[index];
+          },
+        );
+        final drive.File created;
+        if (existing?.id != null) {
+          createdFileId = existing!.id;
+          created = await api.files.update(
+            drive.File(name: fileName, parents: [parentId]),
+            existing.id!,
+            uploadMedia: media,
+            uploadOptions: uploadOptions,
+            $fields: 'id,name,size,createdTime',
+          );
+        } else {
+          created = await api.files.create(
+            drive.File(name: fileName, parents: [parentId]),
+            uploadMedia: media,
+            uploadOptions: uploadOptions,
+            $fields: 'id,name,size,createdTime',
+          );
+          createdFileId = created.id;
+          createdNewFile = true;
+        }
         final uploadedSize = int.tryParse(created.size ?? '') ?? total;
         if (uploadedSize != total) {
+          await _deleteFileQuietly(api, createdFileId);
+          createdFileId = null;
           throw _driveError(
             snapshot
-                ? 'O Google Drive recebeu {size} bytes, mas o backup tem {expected}. O arquivo foi mantido para diagnóstico.'
-                : 'O Google Drive recebeu {size} bytes, mas o delta tem {expected}. O arquivo foi mantido para diagnóstico.',
+                ? 'O Google Drive recebeu {size} bytes, mas o backup tem {expected}. O arquivo foi removido.'
+                : 'O Google Drive recebeu {size} bytes, mas o delta tem {expected}. O arquivo foi removido.',
             {'size': uploadedSize, 'expected': total},
           );
         }
@@ -410,10 +467,28 @@ class GoogleDriveService {
           sha256: digest.sha256Hex,
         );
       } catch (_) {
+        // Never leave a partial upload behind: unlisted garbage files must
+        // not survive to displace valid backups during retention pruning.
+        // A pre-existing file being updated is kept: its previous content
+        // is still the last complete upload under this deterministic name.
+        if (createdNewFile) {
+          await _deleteFileQuietly(api, createdFileId);
+        }
         await prepared.cancel();
         rethrow;
       }
     });
+  }
+
+  Future<void> _deleteFileQuietly(drive.DriveApi api, String? fileId) async {
+    if (fileId == null || fileId.isEmpty) {
+      return;
+    }
+    try {
+      await api.files.delete(fileId);
+    } catch (_) {
+      // Best effort: the original error matters more than cleanup failures.
+    }
   }
 
   Future<_PreparedUploadStream> _prepareSealedUploadStream(
@@ -524,8 +599,9 @@ class GoogleDriveService {
             "name = '${AppConfig.driveSyncManifestFileName}' and "
             "'$rootId' in parents and trashed = false",
         spaces: 'drive',
+        orderBy: 'createdTime',
         pageSize: 10,
-        $fields: 'files(id,name)',
+        $fields: 'files(id,name,createdTime)',
       );
       final media = drive.Media(
         Stream<List<int>>.value(bytes),
@@ -566,8 +642,9 @@ class GoogleDriveService {
             "name = '${AppConfig.driveVaultFileName}' and "
             "'$rootId' in parents and trashed = false",
         spaces: 'drive',
+        orderBy: 'createdTime',
         pageSize: 10,
-        $fields: 'files(id,name)',
+        $fields: 'files(id,name,createdTime)',
       );
       final file = (list.files != null && list.files!.isNotEmpty)
           ? list.files!.first
@@ -606,8 +683,9 @@ class GoogleDriveService {
             "name = '${AppConfig.driveSyncManifestFileName}' and "
             "'$rootId' in parents and trashed = false",
         spaces: 'drive',
+        orderBy: 'createdTime',
         pageSize: 10,
-        $fields: 'files(id,name)',
+        $fields: 'files(id,name,createdTime)',
       );
       final file = (list.files != null && list.files!.isNotEmpty)
           ? list.files!.first
