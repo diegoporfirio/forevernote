@@ -142,6 +142,10 @@ class _RestoreOnboardingScreenState
             bytes: bytes,
             password: _useRecovery ? null : _secret.text,
             recoveryKey: _useRecovery ? _secret.text : null,
+            // First-vault onboarding (no existing user data to lose beyond
+            // the seeded welcome content), so a selective export is an
+            // acceptable restore source here.
+            allowPartial: true,
           );
       if (mounted) {
         showAppSnack(

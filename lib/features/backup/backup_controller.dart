@@ -1318,6 +1318,7 @@ class BackupController extends Notifier<BackupState> {
     VaultSession? session,
     String? password,
     String? recoveryKey,
+    bool allowPartial = false,
   }) {
     return _runRestore(
       (token) => _restoreBytesLocked(
@@ -1325,6 +1326,7 @@ class BackupController extends Notifier<BackupState> {
         session: session,
         password: password,
         recoveryKey: recoveryKey,
+        allowPartial: allowPartial,
         token: token,
       ),
     );
@@ -1335,6 +1337,7 @@ class BackupController extends Notifier<BackupState> {
     required VaultSession? session,
     required String? password,
     required String? recoveryKey,
+    required bool allowPartial,
     required VaultOperationToken token,
   }) async {
     token.throwIfCancelled();
@@ -1361,9 +1364,12 @@ class BackupController extends Notifier<BackupState> {
       expectedKind: SnapshotDocumentKind.snapshot,
     );
     token.throwIfCancelled();
+    if (document.partial && !allowPartial) {
+      throw SnapshotDocument.partialBackupError();
+    }
     // Validate the complete document on a throwaway database before touching
     // the current one, adopting metadata, or publishing anything.
-    await validateRestoreDocument(document);
+    await validateRestoreDocument(document, allowPartial: allowPartial);
     token.throwIfCancelled();
 
     final adopted =
@@ -1410,7 +1416,11 @@ class BackupController extends Notifier<BackupState> {
       final previousDocument = await SnapshotDocument.capture(_db);
       final previousPoints = await _db.allRecoveryPoints();
       token.throwIfCancelled();
-      await document.restoreInto(_db, clearRecoveryPoints: true);
+      await document.restoreInto(
+        _db,
+        clearRecoveryPoints: true,
+        allowPartial: allowPartial,
+      );
       token.throwIfCancelled();
       try {
         await ref
@@ -1438,7 +1448,7 @@ class BackupController extends Notifier<BackupState> {
       token.throwIfCancelled();
       await RecoveryPointService(_db).capture('Antes de restaurar backup');
       token.throwIfCancelled();
-      await document.restoreInto(_db);
+      await document.restoreInto(_db, allowPartial: allowPartial);
       token.throwIfCancelled();
     }
     return _finishRestore(
@@ -1521,6 +1531,7 @@ class BackupController extends Notifier<BackupState> {
     VaultSession? session,
     String? password,
     String? recoveryKey,
+    bool allowPartial = false,
   }) {
     return _runRestore((token) async {
       token.throwIfCancelled();
@@ -1536,6 +1547,9 @@ class BackupController extends Notifier<BackupState> {
           throw const FormatException(
             'Um delta de sincronização não pode ser restaurado como backup completo.',
           );
+        }
+        if (file.partial && !allowPartial) {
+          throw SnapshotDocument.partialBackupError();
         }
         final masterKey = await _resolveRestoreMasterKey(
           metadata: file.metadata,
@@ -1565,6 +1579,7 @@ class BackupController extends Notifier<BackupState> {
             session: session,
             password: password,
             recoveryKey: recoveryKey,
+            allowPartial: allowPartial,
             token: token,
           );
         }
@@ -1587,6 +1602,7 @@ class BackupController extends Notifier<BackupState> {
               _db,
               plaintext,
               clearRecoveryPoints: true,
+              allowPartial: allowPartial,
             );
             restored = true;
             token.throwIfCancelled();
@@ -1619,7 +1635,11 @@ class BackupController extends Notifier<BackupState> {
           token.throwIfCancelled();
           await RecoveryPointService(_db).capture('Antes de restaurar backup');
           token.throwIfCancelled();
-          counts = await restoreSnapshotFromPlaintextStream(_db, plaintext);
+          counts = await restoreSnapshotFromPlaintextStream(
+            _db,
+            plaintext,
+            allowPartial: allowPartial,
+          );
         }
         token.throwIfCancelled();
         return await _finishRestore(
@@ -1758,7 +1778,10 @@ class BackupController extends Notifier<BackupState> {
           );
           artifact.verifyDigest();
           token.throwIfCancelled();
-          await validateRestoreDocument(document);
+          // A test restore only proves readability on a throwaway database;
+          // partial exports are valid files even though a real restore of
+          // them requires explicit confirmation.
+          await validateRestoreDocument(document, allowPartial: true);
           stopwatch.stop();
           final duration = stopwatch.elapsed;
           final durationText = duration.inMilliseconds < 1000

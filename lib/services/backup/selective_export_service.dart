@@ -84,6 +84,7 @@ class SelectiveExportService {
         createdAt: DateTime.now().toUtc(),
         deviceId: deviceId,
         appVersion: AppConfig.appVersion,
+        partial: true,
         notebooks: notebooks
             .map(
               (row) => <String, dynamic>{

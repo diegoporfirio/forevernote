@@ -82,6 +82,7 @@ class SnapshotDocument {
     this.media = const [],
     this.syncIdAliases = const [],
     this.coversDeltaIds = const [],
+    this.partial = false,
     this.documentKind = SnapshotDocumentKind.snapshot,
     this.legacyDocumentKind = false,
   });
@@ -110,6 +111,11 @@ class SnapshotDocument {
   /// (full) snapshot. The sync manifest records the same proof so delta
   /// pruning never deletes a change no snapshot actually contains.
   final List<String> coversDeltaIds;
+
+  /// True for selective exports that contain only a subset of the vault.
+  /// Restoring one as a full backup would silently wipe everything else,
+  /// so restore paths require explicit opt-in (see [partialBackupError]).
+  final bool partial;
   final SnapshotDocumentKind documentKind;
 
   /// True only for payloads produced before [documentKind] was serialized.
@@ -148,6 +154,7 @@ class SnapshotDocument {
     'media': media,
     'syncIdAliases': syncIdAliases,
     'coversDeltaIds': coversDeltaIds,
+    if (partial) 'partial': true,
   };
 
   static List<Map<String, dynamic>> _jsonBlobRows(
@@ -218,6 +225,7 @@ class SnapshotDocument {
         for (final row in (json['coversDeltaIds'] as List? ?? const []))
           if (row is String) row,
       ],
+      partial: json['partial'] == true,
       documentKind: documentKind,
       legacyDocumentKind: legacyDocumentKind,
     );
@@ -237,6 +245,7 @@ class SnapshotDocument {
     var appVersion = '';
     var documentKind = SnapshotDocumentKind.snapshot;
     var legacyDocumentKind = true;
+    var partial = false;
     final lists = <String, List<Map<String, dynamic>>>{};
     final covers = <String>[];
 
@@ -266,6 +275,10 @@ class SnapshotDocument {
             case 'appVersion':
               if (value is String) {
                 appVersion = value;
+              }
+            case 'partial':
+              if (value == true) {
+                partial = true;
               }
           }
         case SnapshotJsonElement(:final key, :final value):
@@ -304,6 +317,7 @@ class SnapshotDocument {
       media: list('media'),
       syncIdAliases: list('syncIdAliases'),
       coversDeltaIds: covers,
+      partial: partial,
       documentKind: documentKind,
       legacyDocumentKind: legacyDocumentKind,
     );
@@ -649,6 +663,14 @@ class SnapshotDocument {
     );
   }
 
+  /// Error used when a partial (selective-export) document is about to be
+  /// restored as a full backup without explicit user confirmation.
+  static FormatException partialBackupError() => FormatException(
+    AppStrings.tr(
+      'Este arquivo é uma exportação parcial e não contém o cofre inteiro. Restaurá-lo substituirá todos os dados apenas pelas notas exportadas.',
+    ),
+  );
+
   void validateForRestore() {
     if (documentKind == SnapshotDocumentKind.delta) {
       throw FormatException(
@@ -756,8 +778,12 @@ class SnapshotDocument {
   Future<void> restoreInto(
     AppDatabase database, {
     bool clearRecoveryPoints = false,
+    bool allowPartial = false,
   }) async {
     validateForRestore();
+    if (partial && !allowPartial) {
+      throw partialBackupError();
+    }
     validateRestorableRows();
 
     await database.transaction(() async {

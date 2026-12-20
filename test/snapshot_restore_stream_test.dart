@@ -142,6 +142,40 @@ void main() {
     );
   });
 
+  test('streaming restore rejects partial documents unless allowed', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    final document = await _sourceDocument(source);
+    final partialJson = Map<String, dynamic>.from(document.toJson())
+      ..['partial'] = true;
+    final plaintext = encodeSnapshotJson(
+      SnapshotDocument.fromJson(partialJson),
+    );
+
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    await target.createNote(title: 'Intacta', content: '[{"insert":"x\\n"}]');
+    await expectLater(
+      restoreSnapshotFromPlaintextStream(target, Stream.value(plaintext)),
+      throwsA(isA<FormatException>()),
+    );
+    expect(
+      (await target.allNotes()).map((note) => note.title),
+      contains('Intacta'),
+    );
+
+    final counts = await restoreSnapshotFromPlaintextStream(
+      target,
+      Stream.value(plaintext),
+      allowPartial: true,
+    );
+    expect(counts.notes, document.notes.length);
+    expect(
+      (await target.allNotes()).map((note) => note.title),
+      isNot(contains('Intacta')),
+    );
+  });
+
   test('a corrupt element rolls the whole streaming restore back', () async {
     final source = AppDatabase(NativeDatabase.memory());
     addTearDown(source.close);

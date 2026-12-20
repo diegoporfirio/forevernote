@@ -16,6 +16,7 @@ import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/security/vault_storage.dart';
 import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
+import 'package:forevernote/services/backup/selective_export_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
 import 'package:forevernote/services/backup/stream_digest.dart';
@@ -2255,6 +2256,59 @@ void main() {
       expect(legacy, isEmpty);
     },
   );
+
+  test('refuses to restore a selective export as a full backup', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-parcial');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final exportedId = await database.createNote(
+      title: 'Exportada',
+      content: _delta('vai no subconjunto'),
+    );
+    await database.createNote(
+      title: 'Fica para trás',
+      content: _delta('não vai na exportação'),
+    );
+    final bytes = await SelectiveExportService(database)
+        .exportFnec(session: session, noteIds: [exportedId]);
+    expect(SnapshotFile.parse(bytes).partial, isTrue);
+
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    await expectLater(
+      controller.restoreBytes(bytes: bytes, session: session),
+      throwsA(isA<FormatException>()),
+    );
+    // Nothing was replaced.
+    expect(
+      (await database.allNotes()).map((note) => note.title),
+      containsAll(['Exportada', 'Fica para trás']),
+    );
+
+    final outcome = await controller.restoreBytes(
+      bytes: bytes,
+      session: session,
+      allowPartial: true,
+    );
+    expect(outcome.noteCount, 1);
+    final titles = (await database.allNotes()).map((note) => note.title);
+    expect(titles, contains('Exportada'));
+    expect(titles, isNot(contains('Fica para trás')));
+  });
 
   test(
     'manifest rejects a replaced snapshot before any local mutation',

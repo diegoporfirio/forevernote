@@ -31,6 +31,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
   AppDatabase database,
   Stream<List<int>> plaintext, {
   bool clearRecoveryPoints = false,
+  bool allowPartial = false,
 }) async {
   var schemaVersion = 1;
   var notesInserted = 0;
@@ -91,6 +92,11 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                     ),
                   );
                 }
+              }
+            case 'partial':
+              if (value == true && !allowPartial) {
+                // Rolls back via the surrounding transaction.
+                throw SnapshotDocument.partialBackupError();
               }
             case 'documentKind':
               if (value == 'delta') {

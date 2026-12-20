@@ -37,6 +37,7 @@ class SnapshotFile {
     this.kind = SnapshotDocumentKind.snapshot,
     this.maxDecodedBytes = defaultMaxDecodedBytes,
     this.formatVersion = currentVersion,
+    this.partial = false,
   });
 
   static const List<int> magic = [0x46, 0x4E, 0x45, 0x43]; // FNEC
@@ -56,6 +57,10 @@ class SnapshotFile {
   final SnapshotDocumentKind kind;
   final int maxDecodedBytes;
   final int formatVersion;
+
+  /// True when the authenticated header marks this as a selective export
+  /// containing only part of the vault (see [SnapshotDocument.partial]).
+  final bool partial;
 
   static String fileNameFor(DateTime date) {
     final local = date.toLocal();
@@ -83,6 +88,7 @@ class SnapshotFile {
           : _snapshotHeaderKind,
       'version': currentVersion,
       'metadata': metadata.toJson(),
+      if (document.partial) 'partial': true,
     });
     final headerBytes = Uint8List.fromList(utf8.encode(headerJson));
     final headerHash = sha256.convert(headerBytes).bytes;
@@ -186,7 +192,7 @@ class SnapshotFile {
       if (!await reader.hasMore()) {
         throw _formatError('Cabeçalho de backup truncado.');
       }
-      final (metadata, kind) = _parseHeaderBytes(headerBytes);
+      final (metadata, kind, partial) = _parseHeaderBytes(headerBytes);
       return SnapshotFileStream(
         file: SnapshotFile(
           metadata: metadata,
@@ -195,6 +201,7 @@ class SnapshotFile {
           kind: kind,
           maxDecodedBytes: maxDecodedBytes,
           formatVersion: version,
+          partial: partial,
         ),
         payload: reader.remaining(),
         cancelCallback: reader.cancel,
@@ -225,7 +232,7 @@ class SnapshotFile {
     return version;
   }
 
-  static (VaultMetadata, SnapshotDocumentKind) _parseHeaderBytes(
+  static (VaultMetadata, SnapshotDocumentKind, bool) _parseHeaderBytes(
     Uint8List headerBytes,
   ) {
     final headerJson = jsonDecode(utf8.decode(headerBytes));
@@ -243,7 +250,11 @@ class SnapshotFile {
       _deltaHeaderKind => SnapshotDocumentKind.delta,
       _ => throw _formatError('Tipo de arquivo de backup inválido.'),
     };
-    return (VaultMetadata.fromJson(metadataJson.cast<String, dynamic>()), kind);
+    return (
+      VaultMetadata.fromJson(metadataJson.cast<String, dynamic>()),
+      kind,
+      map['partial'] == true,
+    );
   }
 
   static SnapshotFile parse(
@@ -304,6 +315,7 @@ class SnapshotFile {
       kind: kind,
       maxDecodedBytes: maxDecodedBytes,
       formatVersion: version,
+      partial: map['partial'] == true,
     );
   }
 

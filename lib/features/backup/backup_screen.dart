@@ -300,7 +300,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
-    if (askConfirmation) {
+    var partialConfirmed = false;
+    if (parsed.partial) {
+      // A selective export contains only part of a vault; restoring it as a
+      // full backup would silently wipe everything else. Say so plainly.
+      final confirmed = await showConfirmDialog(
+        context,
+        title: context.tr('Exportação parcial'),
+        message: context.tr(
+          'Este arquivo contém apenas algumas notas exportadas. Restaurá-lo substituirá TODOS os dados atuais por essas notas.',
+        ),
+        confirmLabel: context.tr('Restaurar mesmo assim'),
+        destructive: true,
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
+      partialConfirmed = true;
+    } else if (askConfirmation) {
       final confirmed = await showConfirmDialog(
         context,
         title: context.tr('Restaurar backup?'),
@@ -323,6 +340,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         bytes,
         parsed.metadata,
         session: currentSession,
+        allowPartial: partialConfirmed,
       );
       if (outcome == null && mounted) {
         final credentials = await showDialog<_RestoreCredentials>(
@@ -338,6 +356,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           session: currentSession,
           password: credentials.password,
           recoveryKey: credentials.recoveryKey,
+          allowPartial: partialConfirmed,
         );
       }
       if (outcome != null && mounted) {
@@ -388,6 +407,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     VaultSession? session,
     String? password,
     String? recoveryKey,
+    bool allowPartial = false,
   }) async {
     final sameVault =
         session != null && session.metadata.vaultId == metadata.vaultId;
@@ -401,6 +421,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           session: sameVault ? session : null,
           password: password,
           recoveryKey: recoveryKey,
+          allowPartial: allowPartial,
         );
   }
 

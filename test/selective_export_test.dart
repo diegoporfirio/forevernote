@@ -107,7 +107,15 @@ void main() {
       expectedKind: SnapshotDocumentKind.snapshot,
     );
     expect(document.notes.single['title'], 'Alvo atualizado');
-    await document.restoreInto(target);
+    // Selective exports are flagged partial (header + document) and refuse
+    // a full restore unless explicitly allowed.
+    expect(parsed.partial, isTrue);
+    expect(document.partial, isTrue);
+    await expectLater(
+      document.restoreInto(target),
+      throwsA(isA<FormatException>()),
+    );
+    await document.restoreInto(target, allowPartial: true);
     expect((await target.allNotes()).map((note) => note.title), [
       'Alvo atualizado',
     ]);
