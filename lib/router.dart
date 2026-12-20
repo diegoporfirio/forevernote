@@ -3,15 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/backup/backup_screen.dart';
+import 'features/reminders/reminder_center_screen.dart';
 import 'features/import/import_screen.dart';
 import 'features/notes/note_editor.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/settings/storage_manager_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'features/vault/vault_gate.dart';
 import 'l10n/app_strings.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/',
     routes: [
       ShellRoute(
@@ -37,6 +39,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const BackupScreen(),
           ),
           GoRoute(
+            path: '/reminders',
+            builder: (context, state) => const ReminderCenterScreen(),
+          ),
+          GoRoute(
+            path: '/storage',
+            builder: (context, state) => const StorageManagerScreen(),
+          ),
+          GoRoute(
             path: '/import',
             builder: (context, state) => const ImportScreen(),
           ),
@@ -45,6 +55,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
     errorBuilder: (context, state) => const _RouteError(),
   );
+  ref.onDispose(router.dispose);
+  return router;
 });
 
 class _RouteError extends StatelessWidget {

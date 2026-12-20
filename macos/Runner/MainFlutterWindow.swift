@@ -55,6 +55,70 @@ class MainFlutterWindow: NSWindow {
       }
     }
 
+    var activeBookmarks: [String: URL] = [:]
+    let bookmarkChannel = FlutterMethodChannel(
+      name: "forevernote/folder_bookmark",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    bookmarkChannel.setMethodCallHandler { call, result in
+      guard let arguments = call.arguments as? [String: Any] else {
+        if call.method == "stopAccess" {
+          result(nil)
+        } else {
+          result(FlutterError(code: "invalid_args", message: "Missing arguments", details: nil))
+        }
+        return
+      }
+      switch call.method {
+      case "createBookmark":
+        guard let path = arguments["path"] as? String else {
+          result(FlutterError(code: "invalid_args", message: "Missing path", details: nil))
+          return
+        }
+        do {
+          let url = URL(fileURLWithPath: path)
+          let data = try url.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+          )
+          result(data.base64EncodedString())
+        } catch {
+          result(FlutterError(code: "bookmark_failed", message: error.localizedDescription, details: nil))
+        }
+      case "startAccess":
+        guard
+          let bookmark = arguments["bookmark"] as? String,
+          let data = Data(base64Encoded: bookmark)
+        else {
+          result(FlutterError(code: "invalid_args", message: "Missing bookmark", details: nil))
+          return
+        }
+        do {
+          var stale = false
+          let url = try URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+          )
+          _ = url.startAccessingSecurityScopedResource()
+          activeBookmarks[bookmark] = url
+          result(url.path)
+        } catch {
+          result(FlutterError(code: "bookmark_failed", message: error.localizedDescription, details: nil))
+        }
+      case "stopAccess":
+        if let bookmark = arguments["bookmark"] as? String,
+           let url = activeBookmarks.removeValue(forKey: bookmark) {
+          url.stopAccessingSecurityScopedResource()
+        }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
     super.awakeFromNib()
   }
 }

@@ -4,31 +4,31 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.17.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.22.9` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
-- Vault protected by a master password, a recovery key (QR code + text file), and optional biometric quick unlock.
+- Vault protected by a master password, a recovery key (QR code + text file), and optional biometric quick unlock bound to OS biometric access control on Android, iOS, and macOS.
 - Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
-- Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, links, and images).
+- Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, tables, links, and images).
 - Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files, with highlighted match snippets, the source (note, PDF, or image), and the PDF page.
 - File attachments and images (images are optimized before being stored).
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
 - Encrypted local `.fnec` backups, backups to a chosen folder (for example, a Google Drive desktop folder), and **Google Drive** backups; every byte is sealed before leaving the device.
 - Restore on a new device using the password or the recovery key.
-- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, and attachments. A full encrypted snapshot is kept for new-device bootstrap. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
+- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, reminders, and attachments. A full encrypted snapshot is kept for new-device bootstrap. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
 - **Conflict review:** when two devices edit the same note, both versions are kept. A banner in the note opens a colored side-by-side comparison with restore actions.
 - **In-app media:** open PDFs, images, and text attachments without leaving the app, and embed YouTube videos that play inside the note.
-- **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot.
+- **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot (an explicit attachment deletion propagates as a tombstone).
 - **Note version history** with restore.
 - **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. While encrypted, snippets are never indexed or shown without the password; decrypting inserts the original text back into the note.
-- **Note templates** (meeting, journal, idea, checklist), create from a template, and save any note as a template.
+- **Note templates** (meeting, journal, idea, checklist), create from a template, edit templates in the rich editor, and save any note as a template.
 - **Share notes** through the system sheet as text, HTML, or PDF.
 - **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.
 - **Web clipper:** paste a URL and turn the readable page into a note.
-- **Reminders** with local notifications, including while the app is closed.
+- **Reminders** with local notifications, including while the app is closed, synchronized across devices.
 - **Delete all data** with an uppercase `DELETE` confirmation; removes local data and, when connected, the entire Drive folder.
 - **Rollback detection** through an authenticated sync manifest.
 - Configurable retention for full snapshots and sync deltas.
@@ -57,7 +57,7 @@ lib/
   security/      vault, Argon2id, AES-GCM, recovery key
   services/      attachments, import/export, backup, Google Drive, sync, search, OCR
   widgets/       shared widgets
-  l10n/          generated localizations and ARB files
+  l10n/          Portuguese source strings and the English translation map
 ```
 
 More details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -74,7 +74,7 @@ More details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Secure storage | flutter_secure_storage (Keychain, Keystore, DPAPI, WebCrypto) |
 | Google Drive | google_sign_in + googleapis (Android/iOS/macOS/web) and OAuth loopback (Windows) |
 | Biometrics | local_auth |
-| Localization | flutter_localizations + gen-l10n (ARB) |
+| Localization | flutter_localizations + Dart string maps (`lib/l10n`) |
 
 ## Getting started
 
@@ -118,6 +118,16 @@ The Android application ID and the iOS/macOS bundle ID are `com.forevernote`.
 fvm flutter build apk --release
 ```
 
+Local release builds require release signing: without `android/key.properties`
+the release Gradle build fails instead of falling back to the debug key. Create
+`android/key.properties` (gitignored) with `storeFile`, `storePassword`,
+`keyAlias`, and `keyPassword` so the release build uses your own keystore.
+The CI workflow builds only clearly labelled smoke/debug artifacts without OAuth.
+Official signed builds are produced by `.github/workflows/release.yml`, which
+requires the OAuth and platform signing/notarization secrets and validates
+`apksigner`, `codesign`, hardened runtime, notarization/`spctl` and Authenticode
+before uploading artifacts.
+
 ### Windows
 
 Flutter cannot build Windows on macOS. The repository includes a GitHub Actions workflow (`windows-latest`). On Windows, Drive sign-in uses the **Desktop** OAuth client and the loopback flow in the browser. Enable Windows **Developer Mode** before building: `pdfrx` uses Dart native assets that create symbolic links.
@@ -129,13 +139,16 @@ fvm dart format --set-exit-if-changed lib test integration_test
 fvm flutter analyze --no-pub
 fvm flutter test --no-pub
 fvm flutter test integration_test/app_test.dart -d macos
+fvm flutter test integration_test/ocr_test.dart -d macos
+fvm flutter test integration_test/native_services_test.dart -d macos
+fvm flutter test --platform chrome test/snippet_crypto_test.dart
 ```
 
-CI also builds web, Android, and Windows.
+CI also runs the web crypto test, the web Trusted Types browser check, the macOS integration tests (app, OCR/PDF, and native SQLCipher/OCR), and builds web, Android, and Windows. The audit hand-off package is in [docs/AUDIT_PACKAGE.md](docs/AUDIT_PACKAGE.md).
 
 ### macOS signing
 
-Unsigned development builds use a `SharedPreferences` fallback for public vault metadata and disable biometric quick unlock. For distribution, configure signing in Xcode, add your developer account, and re-enable the **Keychain Sharing** entitlement (`keychain-access-groups`) in `macos/Runner/*.entitlements`. Without it, macOS denies Keychain access with `-34018`. Release builds refuse to store the database key outside secure storage.
+Unsigned development builds use a `SharedPreferences` fallback for public vault metadata and disable biometric quick unlock. For distribution, configure signing in Xcode, add your developer account, and re-enable the **Keychain Sharing** entitlement (`keychain-access-groups`) in `macos/Runner/*.entitlements`. Without it, macOS denies Keychain access with `-34018`. Release builds refuse to store the database key outside secure storage. The Release build configuration uses `Developer ID Application`, hardened runtime, and no `get-task-allow`; the release workflow notarizes and staples the app and verifies it with `codesign`/`spctl`.
 
 ## Roadmap
 
@@ -151,11 +164,11 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Two devices syncing at the exact same time can create a conflict copy. The algorithm is optimistic and does not use a distributed lock.
 - Covered deltas are pruned after the configured retention; a full snapshot is kept for new-device restore. A device that missed pruned deltas bootstraps from the latest snapshot.
 - Renaming a tag locally is not propagated to other devices yet.
-- On the **web**, restoring a different vault in a browser that already has an old local database requires clearing site data; the database is encrypted with the previous vault's key. A clean browser restores normally.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
-- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted.
+- The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build enforces a Content Security Policy and Trusted Types allowlist for script sinks, blocks inline scripts, and self-hosts the Tesseract.js runtime under `web/tesseract/` with an SRI-pinned loader.
+- Quick unlock is available on Android, iOS, and macOS (bound to Android Keystore/Apple Keychain biometric access control). Windows unlocks with the vault password.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
-- OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR loads the Tesseract.js runtime from a CDN; the image itself never leaves the device.
+- OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR uses the self-hosted runtime in `web/tesseract/` (Trusted Types-compatible worker/core); the image itself never leaves the device.
 - Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.
 - Folder backups are snapshots, not live sync: the other device must download the `.fnec` and restore it. The folder option is available on macOS, Windows, and Linux; on mobile use “Salvar backup em arquivo”.
 - On sandboxed macOS, the folder permission may need to be granted again after restarting the app.

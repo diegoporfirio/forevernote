@@ -145,4 +145,46 @@ void main() {
       isTrue,
     );
   });
+
+  test('change sync bypasses the one-minute open/resume interval', () {
+    final now = DateTime.now();
+    final recent = BackupState(
+      configured: true,
+      connected: true,
+      lastSyncAt: now.subtract(const Duration(seconds: 20)),
+    );
+    expect(
+      AutoSyncScope.shouldSync(
+        vault: vault,
+        settings: const SyncSettings(),
+        backup: recent,
+        now: now,
+      ),
+      isFalse,
+    );
+    expect(
+      AutoSyncScope.shouldSync(
+        vault: vault,
+        settings: const SyncSettings(),
+        backup: recent,
+        trigger: AutoSyncTrigger.change,
+        now: now,
+      ),
+      isTrue,
+    );
+  });
+
+  test('tracks local writes during an active sync for a follow-up', () {
+    final tracker = AutoSyncChangeTracker();
+    tracker.recordLocalChange();
+    tracker.beginSync();
+    expect(tracker.syncing, isTrue);
+    expect(tracker.endSync(), isFalse);
+    expect(tracker.syncing, isFalse);
+
+    tracker.beginSync();
+    tracker.recordLocalChange();
+    expect(tracker.endSync(), isTrue);
+    expect(tracker.generation, 2);
+  });
 }

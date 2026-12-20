@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -47,9 +48,16 @@ class PdfTextExtractor {
         final raw = await page.loadText();
         var pageText = raw?.fullText.trim() ?? '';
         if (pageText.isEmpty && ocrPages < maxOcrPages) {
+          // Cap the rasterized pixel count: a small crafted PDF page must
+          // not expand into hundreds of megabytes of pixels during OCR.
+          const maxPixels = 12000000;
+          final pagePixels = page.width * page.height;
+          final scale = pagePixels * 4 > maxPixels
+              ? sqrt(maxPixels / pagePixels)
+              : 2.0;
           final rendered = await page.render(
-            fullWidth: page.width * 2,
-            fullHeight: page.height * 2,
+            fullWidth: (page.width * scale).clamp(1.0, 4000.0),
+            fullHeight: (page.height * scale).clamp(1.0, 4000.0),
           );
           if (rendered != null) {
             try {
@@ -61,11 +69,11 @@ class PdfTextExtractor {
                 order: img.ChannelOrder.bgra,
               );
               final png = Uint8List.fromList(img.encodePng(image));
+              ocrPages++;
               final recognized = await ocr.recognize(png);
               if (recognized != null && recognized.trim().isNotEmpty) {
                 pageText = recognized.trim();
                 usedOcr = true;
-                ocrPages++;
               }
             } finally {
               rendered.dispose();

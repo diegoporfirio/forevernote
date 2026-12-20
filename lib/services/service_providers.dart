@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../data/app_database.dart';
 import '../providers.dart';
 import 'attachment_service.dart';
 import 'enex_importer.dart';
@@ -11,9 +12,14 @@ import 'html_service.dart';
 import 'pdf_service.dart';
 import 'share_service.dart';
 import 'web_clipper_service.dart';
+import 'backup/selective_export_service.dart';
+import 'quick_capture_service.dart';
+import 'maintenance/storage_manager.dart';
+import 'external_image_service.dart';
 import 'reminders/local_notification_scheduler.dart';
 import 'reminders/reminder_scheduler.dart';
 import 'reminders/reminder_service.dart';
+import 'security/snippet_crypto.dart';
 import 'search/attachment_text_extractor.dart';
 import 'search/apple_vision_ocr_service.dart';
 import 'search/ocr_service.dart';
@@ -68,7 +74,10 @@ final attachmentServiceProvider = Provider<AttachmentService>((ref) {
 });
 
 final enexImporterProvider = Provider<EnexImporter>((ref) {
-  return EnexImporter(ref.watch(databaseProvider));
+  return EnexImporter(
+    ref.watch(databaseProvider),
+    searchIndex: ref.watch(searchIndexServiceProvider),
+  );
 });
 
 final markdownServiceProvider = Provider<MarkdownService>((ref) {
@@ -98,6 +107,35 @@ final webClipperServiceProvider = Provider<WebClipperService>((ref) {
 
 final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
   return LocalNotificationReminderScheduler();
+});
+
+final snippetCryptoProvider = Provider<SnippetCrypto>((ref) {
+  return SnippetCrypto();
+});
+
+final externalImageServiceProvider = Provider<ExternalImageService>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return ExternalImageService(client: client);
+});
+
+final selectiveExportServiceProvider = Provider<SelectiveExportService>((ref) {
+  return SelectiveExportService(ref.watch(databaseProvider));
+});
+
+final storageManagerProvider = Provider<StorageManager>((ref) {
+  return StorageManager(ref.watch(databaseProvider));
+});
+
+final quickCaptureServiceProvider = Provider<QuickCaptureService>((ref) {
+  return QuickCaptureService(
+    ref.watch(databaseProvider),
+    ref.watch(webClipperServiceProvider),
+  );
+});
+
+final allRemindersProvider = StreamProvider<List<Reminder>>((ref) {
+  return ref.watch(databaseProvider).watchAllReminders();
 });
 
 final reminderServiceProvider = Provider<ReminderService>((ref) {

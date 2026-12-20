@@ -20,7 +20,11 @@ class ImportScreen extends ConsumerStatefulWidget {
 }
 
 class _ImportScreenState extends ConsumerState<ImportScreen> {
-  final _notebookController = TextEditingController(text: 'Importadas');
+  /// Markdown/HTML files are parsed fully in memory, so cap them well
+  /// below the ENEX limit (which holds a whole XML tree plus blobs).
+  static const int _maxTextImportBytes = 50 * 1024 * 1024;
+
+  late final TextEditingController _notebookController;
   bool _importingEnex = false;
   bool _importingMarkdown = false;
   bool _importingHtml = false;
@@ -30,6 +34,14 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
   EnexImportResult? _result;
   int _markdownNotebookId = -1;
   int _htmlNotebookId = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _notebookController = TextEditingController(
+      text: AppStrings.tr('Importadas'),
+    );
+  }
 
   @override
   void dispose() {
@@ -49,7 +61,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     }
     final notebookName = _notebookController.text.trim();
     if (notebookName.isEmpty) {
-      setState(() => _error = 'Informe o nome do caderno de destino.');
+      setState(
+        () => _error = AppStrings.tr('Informe o nome do caderno de destino.'),
+      );
       return;
     }
     setState(() {
@@ -60,6 +74,15 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _total = 0;
     });
     try {
+      final length = await file.length();
+      if (length > EnexImporter.defaultMaxFileBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'Arquivo .enex muito grande (limite de {size} bytes).',
+            args: {'size': EnexImporter.defaultMaxFileBytes},
+          ),
+        );
+      }
       final content = await file.readAsString();
       final result = await ref
           .read(enexImporterProvider)
@@ -136,6 +159,15 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _error = null;
     });
     try {
+      final length = await file.length();
+      if (length > _maxTextImportBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'Arquivo muito grande (limite de {size} bytes).',
+            args: {'size': _maxTextImportBytes},
+          ),
+        );
+      }
       final content = await file.readAsString();
       final delta = ref.read(markdownServiceProvider).importMarkdown(content);
       final database = ref.read(databaseProvider);
@@ -147,7 +179,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       );
       if (mounted) {
         ref.read(selectedNoteIdProvider.notifier).select(id);
-        showAppSnack(context, 'Markdown importado.');
+        showAppSnack(context, context.tr('Markdown importado.'));
       }
     } catch (error) {
       if (mounted) {
@@ -180,6 +212,15 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _error = null;
     });
     try {
+      final length = await file.length();
+      if (length > _maxTextImportBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'Arquivo muito grande (limite de {size} bytes).',
+            args: {'size': _maxTextImportBytes},
+          ),
+        );
+      }
       final content = await file.readAsString();
       final delta = ref.read(htmlServiceProvider).importHtml(content);
       final database = ref.read(databaseProvider);
@@ -191,7 +232,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       );
       if (mounted) {
         ref.read(selectedNoteIdProvider.notifier).select(id);
-        showAppSnack(context, 'HTML importado.');
+        showAppSnack(context, context.tr('HTML importado.'));
       }
     } catch (error) {
       if (mounted) {
@@ -219,7 +260,13 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/');
+            }
+          },
           tooltip: context.tr('Voltar'),
         ),
         title: Text(
@@ -312,18 +359,45 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                             color: palette.highlight,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Text(
-                            context.tr(
-                              '{notes} nota(s) e {attachments} anexo(s) importados para "{notebook}".',
-                              args: {
-                                'notes': _result!.notesImported,
-                                'attachments': _result!.attachmentsImported,
-                                'notebook': _result!.notebookName,
-                              },
-                            ),
-                            style: context.texts.bodySmall?.copyWith(
-                              height: 1.45,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.tr(
+                                  '{notes} nota(s) e {attachments} anexo(s) importados para "{notebook}".',
+                                  args: {
+                                    'notes': _result!.notesImported,
+                                    'attachments': _result!.attachmentsImported,
+                                    'notebook': _result!.notebookName,
+                                  },
+                                ),
+                                style: context.texts.bodySmall?.copyWith(
+                                  height: 1.45,
+                                ),
+                              ),
+                              if (_result!.errors.isNotEmpty ||
+                                  _result!.duplicatesSkipped > 0 ||
+                                  _result!.skippedResources > 0 ||
+                                  _result!.truncatedNames > 0) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  context.tr(
+                                    '{errors} nota(s) não importada(s); {dups} duplicada(s) ignorada(s); {skipped} recurso(s) inválido(s); {truncated} nome(s) truncado(s).',
+                                    args: {
+                                      'errors': _result!.errors.length,
+                                      'dups': _result!.duplicatesSkipped,
+                                      'skipped': _result!.skippedResources,
+                                      'truncated': _result!.truncatedNames,
+                                    },
+                                  ),
+                                  style: context.texts.bodySmall?.copyWith(
+                                    color: palette.inkMuted,
+                                    height: 1.45,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],

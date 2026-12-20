@@ -15,10 +15,30 @@ class NoteConflictBanner extends ConsumerWidget {
     super.key,
     required this.noteId,
     required this.onReload,
+    this.onBeforeAction,
   });
 
   final int noteId;
   final Future<void> Function() onReload;
+  final Future<bool> Function()? onBeforeAction;
+
+  Future<bool> _ensureSaved(BuildContext context) async {
+    final before = onBeforeAction;
+    if (before == null) {
+      return true;
+    }
+    final ok = await before();
+    if (!ok && context.mounted) {
+      showAppSnack(
+        context,
+        context.tr(
+          'Não foi possível salvar. Resolva o erro antes de continuar.',
+        ),
+        error: true,
+      );
+    }
+    return ok;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -28,56 +48,88 @@ class NoteConflictBanner extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final palette = context.palette;
+    final header = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.warning_amber_rounded, size: 18, color: palette.accent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.tr('Conflito de sincronização'),
+                style: context.texts.labelLarge?.copyWith(
+                  color: palette.accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                context.tr(
+                  'Duas versões desta nota foram preservadas. Compare e escolha qual manter.',
+                ),
+                style: context.texts.bodySmall?.copyWith(
+                  color: palette.inkMuted,
+                  fontSize: 11.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final actions = Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: [
+        TextButton(
+          onPressed: () => _open(context, ref, conflicts.first),
+          child: Text(context.tr('Comparar versões')),
+        ),
+        TextButton(
+          onPressed: () async {
+            for (final conflict in conflicts) {
+              if (!context.mounted) {
+                return;
+              }
+              if (!await _ensureSaved(context)) {
+                return;
+              }
+              await ref.read(databaseProvider).resolveNoteConflict(conflict.id);
+            }
+            await onReload();
+            if (context.mounted) {
+              showAppSnack(context, context.tr('Conflito resolvido.'));
+            }
+          },
+          child: Text(context.tr('Manter atual')),
+        ),
+      ],
+    );
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(28, 8, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 8, 16, 8),
       color: palette.accent.withValues(alpha: 0.10),
-      child: Row(
-        children: [
-          Icon(Icons.warning_amber_rounded, size: 18, color: palette.accent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 560) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  context.tr('Conflito de sincronização'),
-                  style: context.texts.labelLarge?.copyWith(
-                    color: palette.accent,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  context.tr(
-                    'Duas versões desta nota foram preservadas. Compare e escolha qual manter.',
-                  ),
-                  style: context.texts.bodySmall?.copyWith(
-                    color: palette.inkMuted,
-                    fontSize: 11.5,
-                  ),
-                ),
+                header,
+                Align(alignment: Alignment.centerRight, child: actions),
               ],
-            ),
-          ),
-          TextButton(
-            onPressed: () => _open(context, ref, conflicts.first),
-            child: Text(context.tr('Comparar versões')),
-          ),
-          TextButton(
-            onPressed: () async {
-              for (final conflict in conflicts) {
-                await ref
-                    .read(databaseProvider)
-                    .resolveNoteConflict(conflict.id);
-              }
-              await onReload();
-              if (context.mounted) {
-                showAppSnack(context, context.tr('Conflito resolvido.'));
-              }
-            },
-            child: Text(context.tr('Manter atual')),
-          ),
-        ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: header),
+              const SizedBox(width: 8),
+              actions,
+            ],
+          );
+        },
       ),
     );
   }
@@ -92,6 +144,12 @@ class NoteConflictBanner extends ConsumerWidget {
       builder: (context) => _ConflictDialog(conflict: conflict),
     );
     if (action == null || !context.mounted) {
+      return;
+    }
+    if (action != _ConflictAction.openCopy && !await _ensureSaved(context)) {
+      return;
+    }
+    if (!context.mounted) {
       return;
     }
     final database = ref.read(databaseProvider);

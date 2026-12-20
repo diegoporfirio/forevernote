@@ -51,8 +51,11 @@ Every feature or behavior change must include tests for the main path and releva
 
 ## Localization
 
-- User-facing strings live in `lib/l10n/*.arb` and are generated with `flutter gen-l10n`.
-- English is the source locale; Brazilian Portuguese is the second supported locale.
+- User-facing Portuguese source strings and their English translations live in
+  `lib/l10n/app_strings.dart` and `lib/l10n/app_strings_en.dart` (Dart maps, not
+  ARB files) and are resolved with `AppStrings.tr` / `context.tr`.
+- Every new source string must be added to the English map; `test/app_strings_test.dart`
+  enforces complete coverage.
 - Do not hardcode user-facing text in widgets.
 - Code comments and documentation are written in English.
 

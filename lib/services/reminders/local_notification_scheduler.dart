@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
@@ -5,6 +8,20 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import 'reminder_scheduler.dart';
+
+/// Notification body for a reminder. Unless [showContent] was explicitly
+/// enabled by the user, note content never reaches the lock screen.
+String reminderNotificationBody({
+  required String message,
+  required String noteTitle,
+  required bool showContent,
+}) {
+  if (!showContent) {
+    return AppStrings.tr('Você tem um lembrete no ForeverNote.');
+  }
+  final trimmed = message.trim();
+  return trimmed.isEmpty ? noteTitle : trimmed;
+}
 
 /// Schedules reminders with the native notification system.
 class LocalNotificationReminderScheduler implements ReminderScheduler {
@@ -17,7 +34,23 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
       'Note reminders created in ForeverNote.';
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final StreamController<int> _noteTapController =
+      StreamController<int>.broadcast();
   bool _initialized = false;
+  int? _pendingLaunchNoteId;
+
+  @override
+  bool get supportsBackgroundScheduling => !kIsWeb;
+
+  @override
+  Stream<int> get noteTapNoteIds => _noteTapController.stream;
+
+  void _handleNotificationResponse(NotificationResponse response) {
+    final noteId = reminderNoteIdFromPayload(response.payload);
+    if (noteId != null) {
+      _noteTapController.add(noteId);
+    }
+  }
 
   @override
   Future<void> initialize() async {
@@ -46,8 +79,25 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
       web: WebInitializationSettings(),
     );
     try {
-      await _plugin.initialize(settings: settings);
+      await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: _handleNotificationResponse,
+      );
       _initialized = true;
+      final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+      if (launchDetails != null && launchDetails.didNotificationLaunchApp) {
+        final noteId = reminderNoteIdFromPayload(
+          launchDetails.notificationResponse?.payload,
+        );
+        if (noteId != null) {
+          _pendingLaunchNoteId = noteId;
+        }
+      }
+      final pending = _pendingLaunchNoteId;
+      if (pending != null) {
+        _pendingLaunchNoteId = null;
+        _noteTapController.add(pending);
+      }
     } on Object {
       // Reminders remain available in-app even if notifications are denied.
     }
@@ -82,11 +132,22 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
   }
 
   @override
-  Future<void> schedule(Reminder reminder, String noteTitle) async {
+  Future<void> schedule(
+    Reminder reminder,
+    String noteTitle, {
+    bool showContent = false,
+  }) async {
+    // The web plugin does not support zonedSchedule; reminders stay visible
+    // in-app only and the UI explains that capability difference.
+    if (!supportsBackgroundScheduling) {
+      return;
+    }
     await initialize();
-    final body = reminder.message.trim().isEmpty
-        ? noteTitle
-        : reminder.message.trim();
+    final body = reminderNotificationBody(
+      message: reminder.message,
+      noteTitle: noteTitle,
+      showContent: showContent,
+    );
     final when = reminder.remindAt.isAfter(DateTime.now())
         ? reminder.remindAt
         : DateTime.now().add(const Duration(seconds: 1));
@@ -103,6 +164,7 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
             channelDescription: _channelDescription,
             importance: Importance.high,
             priority: Priority.high,
+            visibility: NotificationVisibility.private,
           ),
           iOS: DarwinNotificationDetails(),
           macOS: DarwinNotificationDetails(),
@@ -113,8 +175,8 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         payload: 'note:${reminder.noteId}',
       );
-    } on Object {
-      // The in-app reminder remains visible even without a system notification.
+    } on Object catch (error) {
+      throw reminderScheduleError(error);
     }
   }
 

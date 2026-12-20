@@ -1,8 +1,15 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 import '../l10n/app_strings.dart';
+import 'note_table.dart';
 
 const String emptyDeltaJson = '[{"insert":"\\n"}]';
+
+const String pdfAttachmentEmbedType = 'pdf_attachment';
+const String attachmentEmbedType = 'attachment';
 
 /// Extracts plain text from a Quill Delta, enough for search and preview.
 String plainTextFromDeltaJson(String content) {
@@ -23,11 +30,65 @@ String plainTextFromDeltaJson(String content) {
         buffer.write(' ${AppStrings.tr('[texto criptografado]')} ');
       } else if (insert is Map && insert['youtube'] is String) {
         buffer.write(' https://youtu.be/${insert['youtube']} ');
+      } else if (insert is Map && insert.containsKey(tableEmbedType)) {
+        final table = NoteTable.tryDecode(insert[tableEmbedType]);
+        if (table != null) {
+          buffer.write(' ${table.toPlainText()} ');
+        }
+      } else if (insert is Map && insert[pdfAttachmentEmbedType] is String) {
+        buffer.write(' ${AppStrings.tr('[PDF anexado]')} ');
+      } else if (insert is Map && insert[attachmentEmbedType] is String) {
+        buffer.write(' ${AppStrings.tr('[anexo]')} ');
       }
     }
     return buffer.toString().replaceAll('﻿', '');
   } catch (_) {
     return '';
+  }
+}
+
+/// Whether a link URL uses an allowed scheme. Anything else (`javascript:`,
+/// `data:`, custom app schemes, ...) must never be stored in a note or
+/// handed to the OS launcher: imported/synced content is untrusted.
+bool isAllowedLinkUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || !uri.hasScheme) {
+    return false;
+  }
+  return switch (uri.scheme.toLowerCase()) {
+    'http' || 'https' || 'mailto' || 'forevernote' => true,
+    _ => false,
+  };
+}
+
+/// Strips `link` attributes with disallowed schemes from a Delta JSON
+/// document, keeping the linked text itself. Returns the input unchanged
+/// when nothing needs stripping (or it does not parse).
+String sanitizeDeltaLinks(String content) {
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return content;
+    }
+    var changed = false;
+    for (final operation in decoded) {
+      if (operation is Map) {
+        final attributes = operation['attributes'];
+        if (attributes is Map && attributes['link'] is String) {
+          final link = attributes['link'] as String;
+          if (!isAllowedLinkUrl(link)) {
+            attributes.remove('link');
+            changed = true;
+            if (attributes.isEmpty) {
+              operation.remove('attributes');
+            }
+          }
+        }
+      }
+    }
+    return changed ? jsonEncode(decoded) : content;
+  } catch (_) {
+    return content;
   }
 }
 
@@ -39,6 +100,207 @@ bool isValidDeltaJson(String content) {
   } catch (_) {
     return false;
   }
+}
+
+String inlineImageHash(String dataUri) =>
+    sha256.convert(utf8.encode(dataUri)).toString();
+
+const String mediaReferencePrefix = 'fnmedia:';
+
+String mediaReference(String sha256) => '$mediaReferencePrefix$sha256';
+
+String? mediaReferenceHash(Object? value) {
+  if (value is! String || !value.startsWith(mediaReferencePrefix)) {
+    return null;
+  }
+  final hash = value.substring(mediaReferencePrefix.length);
+  return hash.isEmpty ? null : hash;
+}
+
+/// Extracts the MIME type from an embedded `data:image/...;base64,` URI.
+String? dataUriMimeType(String value) {
+  if (!value.startsWith('data:image/')) {
+    return null;
+  }
+  final headerEnd = value.indexOf(',');
+  if (headerEnd <= 5) {
+    return null;
+  }
+  final header = value.substring(5, headerEnd);
+  final semi = header.indexOf(';base64');
+  if (semi <= 0) {
+    return null;
+  }
+  return header.substring(0, semi);
+}
+
+Uint8List? decodeDataUriBytes(String value) {
+  if (dataUriMimeType(value) == null) {
+    return null;
+  }
+  final comma = value.indexOf(',');
+  try {
+    return Uint8List.fromList(base64Decode(value.substring(comma + 1)));
+  } on FormatException {
+    return null;
+  }
+}
+
+String buildImageDataUri(String mimeType, Uint8List bytes) =>
+    'data:$mimeType;base64,${base64Encode(bytes)}';
+
+/// Replaces `fnmedia:<hash>` image references using [dataUrisByHash].
+String hydrateMediaReferences(
+  String content,
+  Map<String, String> dataUrisByHash,
+) {
+  if (dataUrisByHash.isEmpty || !content.contains(mediaReferencePrefix)) {
+    return content;
+  }
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return content;
+    }
+    var changed = false;
+    final ops = <dynamic>[];
+    for (final raw in decoded) {
+      if (raw is Map) {
+        final insert = raw['insert'];
+        if (insert is Map && insert['image'] is String) {
+          final hash = mediaReferenceHash(insert['image']);
+          final uri = hash == null ? null : dataUrisByHash[hash];
+          if (hash != null && uri != null) {
+            final nextInsert = Map<String, dynamic>.from(insert)
+              ..['image'] = uri;
+            ops.add({...raw.cast<String, dynamic>(), 'insert': nextInsert});
+            changed = true;
+            continue;
+          }
+        }
+      }
+      ops.add(raw);
+    }
+    return changed ? jsonEncode(ops) : content;
+  } catch (_) {
+    return content;
+  }
+}
+
+/// Returns the media hashes referenced by image embeds in [content].
+Set<String> mediaReferenceHashesInContent(String content) {
+  final hashes = <String>{};
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return hashes;
+    }
+    for (final raw in decoded) {
+      if (raw is! Map) {
+        continue;
+      }
+      final insert = raw['insert'];
+      if (insert is Map) {
+        final hash = mediaReferenceHash(insert['image']);
+        if (hash != null) {
+          hashes.add(hash);
+        }
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return hashes;
+}
+
+/// Returns the hashes of inline images embedded in a Quill Delta.
+Set<String> inlineImageHashes(String content) {
+  final hashes = <String>{};
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return hashes;
+    }
+    for (final operation in decoded) {
+      if (operation is! Map) {
+        continue;
+      }
+      final insert = operation['insert'];
+      if (insert is Map && insert['image'] is String) {
+        final image = insert['image'] as String;
+        hashes.add(mediaReferenceHash(image) ?? inlineImageHash(image));
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return hashes;
+}
+
+/// Finds the data URI of an inline image matching [imageHash].
+String? inlineImageDataUri(String content, String imageHash) {
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return null;
+    }
+    for (final operation in decoded) {
+      if (operation is! Map) {
+        continue;
+      }
+      final insert = operation['insert'];
+      if (insert is Map && insert['image'] is String) {
+        final uri = insert['image'] as String;
+        if (inlineImageHash(uri) == imageHash) {
+          return uri;
+        }
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return null;
+}
+
+/// Whether [content] already contains an inline PDF embed for [attachmentId].
+bool deltaContainsPdfAttachment(String content, String attachmentId) {
+  return _deltaContainsAttachmentEmbed(content, attachmentId, const [
+    pdfAttachmentEmbedType,
+  ]);
+}
+
+/// Whether [content] already contains any inline embed for [attachmentId].
+bool deltaContainsAttachment(String content, String attachmentId) {
+  return _deltaContainsAttachmentEmbed(content, attachmentId, const [
+    attachmentEmbedType,
+    pdfAttachmentEmbedType,
+  ]);
+}
+
+bool _deltaContainsAttachmentEmbed(
+  String content,
+  String attachmentId,
+  List<String> embedTypes,
+) {
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return false;
+    }
+    for (final raw in decoded) {
+      if (raw is! Map) {
+        continue;
+      }
+      final insert = raw['insert'];
+      if (insert is Map &&
+          embedTypes.any((type) => insert[type] == attachmentId)) {
+        return true;
+      }
+    }
+  } catch (_) {
+    // Ignore malformed content.
+  }
+  return false;
 }
 
 /// Replaces encrypted embeds with a readable placeholder for export/share.
@@ -61,10 +323,19 @@ String deltaJsonForExport(String content) {
             'insert': 'https://youtu.be/${insert['youtube']}',
           };
         }
+        if (insert is Map && insert[pdfAttachmentEmbedType] is String) {
+          return <String, dynamic>{
+            'insert': ' [${AppStrings.tr('[PDF anexado]')}] ',
+          };
+        }
+        if (insert is Map && insert[attachmentEmbedType] is String) {
+          return <String, dynamic>{'insert': ' [${AppStrings.tr('[anexo]')}] '};
+        }
       }
       return operation;
     }).toList();
-    return jsonEncode(sanitized);
+    // Exported HTML/Markdown must not carry active link schemes either.
+    return sanitizeDeltaLinks(jsonEncode(sanitized));
   } catch (_) {
     return content;
   }

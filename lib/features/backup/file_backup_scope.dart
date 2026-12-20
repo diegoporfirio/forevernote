@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_config.dart';
+import '../../l10n/app_strings.dart';
 import '../../core/formatting.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
+import '../../services/maintenance/vault_operation_coordinator.dart';
 import 'file_backup_settings.dart';
 
 /// Saves an encrypted `.fnec` snapshot to the chosen folder while the vault is
@@ -24,22 +26,44 @@ class FileBackupScope extends ConsumerStatefulWidget {
 class _FileBackupScopeState extends ConsumerState<FileBackupScope> {
   Timer? _timer;
   bool _running = false;
+  VaultOperationCoordinator? _coordinator;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(hours: 6), (_) => _maybeBackup());
+    _coordinator = ref.read(vaultOperationCoordinatorProvider);
+    _coordinator!.deletionState.addListener(_onDeletionStateChanged);
+    _startTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeBackup());
   }
 
   @override
   void dispose() {
+    _coordinator?.deletionState.removeListener(_onDeletionStateChanged);
     _timer?.cancel();
     super.dispose();
   }
 
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(hours: 6), (_) => _maybeBackup());
+  }
+
+  void _onDeletionStateChanged() {
+    if (!mounted) {
+      return;
+    }
+    if (ref.read(vaultOperationCoordinatorProvider).isDeleting) {
+      _timer?.cancel();
+      return;
+    }
+    if (ref.read(vaultControllerProvider).isUnlocked) {
+      _startTimer();
+    }
+  }
+
   Future<void> _maybeBackup() async {
-    if (_running) {
+    if (_running || ref.read(vaultOperationCoordinatorProvider).isDeleting) {
       return;
     }
     final vault = ref.read(vaultControllerProvider);
@@ -66,19 +90,30 @@ class _FileBackupScopeState extends ConsumerState<FileBackupScope> {
     }
     _running = true;
     try {
-      final bytes = await ref
-          .read(backupControllerProvider.notifier)
-          .buildBackupBytes(session);
-      await service.save(
+      final controller = ref.read(backupControllerProvider.notifier);
+      final bytes = controller.buildBackupStream(session);
+      await service.saveStream(
         folder: settings.folder!,
         fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
         bytes: bytes,
+        bookmark: settings.bookmark,
       );
       await ref.read(fileBackupSettingsProvider.notifier).markBackup(now);
     } catch (error) {
-      // Automatic backups must never break the app.
+      // Automatic backups must never break the app, but the failure must be
+      // visible in the backup screen instead of being silently swallowed.
       if (kDebugMode) {
         debugPrint('Automatic file backup failed: $error');
+      }
+      if (mounted) {
+        await ref
+            .read(fileBackupSettingsProvider.notifier)
+            .markError(
+              AppStrings.tr(
+                'Falha no backup automático na pasta: {error}',
+                args: {'error': error},
+              ),
+            );
       }
     } finally {
       _running = false;

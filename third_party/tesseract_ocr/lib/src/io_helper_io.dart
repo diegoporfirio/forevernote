@@ -59,9 +59,8 @@ Future<String?> loadTessDataToAppDocuments(
     for (int i = 0; i < resolved.fileNames.length; i++) {
       final String fileName = resolved.fileNames[i];
       final File destFile = File(join(tessdataDirectory.path, fileName));
-      final Uint8List? destinationBytes = await destFile.exists()
-          ? await destFile.readAsBytes()
-          : null;
+      final Uint8List? destinationBytes =
+          await destFile.exists() ? await destFile.readAsBytes() : null;
       if (!TessDataAssets.needsCopy(
         assetBytes: resolved.assets[i],
         knownLength: null,

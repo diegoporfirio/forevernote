@@ -118,8 +118,61 @@ void main() {
       throwsA(isA<SnippetException>()),
     );
     expect(
-      () => service.encrypt(text: '', password: 'senha-123'),
+      () => service.encrypt(text: '', password: 'senha-123456'),
       throwsA(isA<SnippetException>()),
+    );
+  });
+
+  test('rejects text and hints that would become unreadable', () async {
+    final service = crypto();
+    final oversized = 'a' * (EncryptedSnippetPayload.maxCipherTextBytes + 1);
+    await expectLater(
+      service.encrypt(text: oversized, password: 'senha-123456'),
+      throwsA(
+        isA<SnippetException>().having(
+          (error) => error.message,
+          'message',
+          contains('1 MB'),
+        ),
+      ),
+    );
+
+    final longHint = 'h' * (EncryptedSnippetPayload.maxHintLength + 1);
+    await expectLater(
+      service.encrypt(text: 'texto', password: 'senha-123456', hint: longHint),
+      throwsA(
+        isA<SnippetException>().having(
+          (error) => error.message,
+          'message',
+          contains('120'),
+        ),
+      ),
+    );
+
+    final trimmedHint = '  ${'h' * EncryptedSnippetPayload.maxHintLength}  ';
+    final payload = await service.encrypt(
+      text: 'texto',
+      password: 'senha-123456',
+      hint: trimmedHint,
+    );
+    expect(payload.hint.length, EncryptedSnippetPayload.maxHintLength);
+    expect(
+      await service.decrypt(payload: payload, password: 'senha-123456'),
+      'texto',
+    );
+  });
+
+  test('accepts text exactly at the limit', () async {
+    final service = crypto();
+    final text = 'a' * EncryptedSnippetPayload.maxCipherTextBytes;
+    final payload = await service.encrypt(text: text, password: 'senha-123456');
+    expect(
+      payload.cipherText.length,
+      EncryptedSnippetPayload.maxCipherTextBytes,
+    );
+    expect(
+      await service.decrypt(payload: payload, password: 'senha-123456'),
+      text,
     );
   });
 }

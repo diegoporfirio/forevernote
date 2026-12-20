@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/search/attachment_text_extractor.dart';
 import 'package:forevernote/services/search/page_start.dart';
 import 'package:forevernote/services/search/search_fts_query.dart';
@@ -13,7 +14,7 @@ import 'package:forevernote/services/search/search_index_service.dart';
 class _FakeExtractor implements AttachmentExtractor {
   _FakeExtractor(this.text);
 
-  final String text;
+  String text;
   int calls = 0;
 
   @override
@@ -44,6 +45,42 @@ String _delta(String text) => jsonEncode([
 ]);
 
 void main() {
+  test('initialize retries attachments stuck in the failed state', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Retry',
+      content: _delta('texto'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-retry',
+        noteId: noteId,
+        name: 'retry.pdf',
+        mimeType: 'application/pdf',
+        size: 4,
+        sha256: 'abc',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+      ),
+    );
+    // Simulate a previous session where extraction terminally failed.
+    await database.customStatement(
+      "UPDATE attachment_texts SET status = 'failed'",
+    );
+
+    final extractor = _FakeExtractor('texto recuperado');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    expect((await database.getAttachmentText('pdf-retry'))?.status, 'pending');
+
+    await service.processPending();
+    expect((await database.getAttachmentText('pdf-retry'))?.status, 'done');
+    expect(extractor.calls, greaterThan(0));
+  });
+
   test('indexes note text and attachment text for full-text search', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
@@ -163,8 +200,23 @@ void main() {
     );
     await service.initialize();
 
-    expect(SearchFtsQuery.build('Bem-vindo'), 'Bem* AND vindo*');
+    expect(SearchFtsQuery.build('Bem-vindo'), '"Bem"* AND "vindo"*');
     expect(SearchFtsQuery.build('  ---  '), equals(null));
+    expect(SearchFtsQuery.build('"alpha beta"'), '"alpha beta"');
+    expect(
+      SearchFtsQuery.build('alpha "beta gamma" delta'),
+      '"alpha"* AND "beta gamma" AND "delta"*',
+    );
+    expect(SearchFtsQuery.build('AND OR NOT'), '"AND"* AND "OR"* AND "NOT"*');
+    expect(SearchFtsQuery.build('OR* NOT*'), '"OR"* AND "NOT"*');
+    expect(
+      await database.watchNotes(query: 'AND OR NOT').first,
+      isA<List<Note>>(),
+    );
+    expect(SearchFtsQuery.likeTerms('alpha "beta gamma"'), [
+      'alpha',
+      'beta gamma',
+    ]);
     expect(
       (await database.watchNotes(query: 'Bem-vindo').first).map((n) => n.id),
       contains(noteId),
@@ -212,6 +264,81 @@ void main() {
     );
   });
 
+  test('falls back to literal LIKE matching when FTS is unavailable', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final alphaId = await database.createNote(
+      title: 'Alpha',
+      content: _delta('beta'),
+    );
+    database.ftsAvailable = false;
+
+    expect(await database.watchNotes(query: '%').first, isEmpty);
+    expect(await database.watchNotes(query: '_').first, isEmpty);
+    expect(
+      (await database.watchNotes(query: 'alpha').first).map((note) => note.id),
+      [alphaId],
+    );
+    final spacedId = await database.createNote(
+      title: 'Outra',
+      content: _delta('alpha intermediário beta'),
+    );
+    expect(
+      (await database.watchNotes(query: 'alpha beta').first).map((n) => n.id),
+      containsAll([alphaId, spacedId]),
+    );
+    expect(
+      (await database.watchNotes(query: '"alpha intermediário"').first).map(
+        (n) => n.id,
+      ),
+      [spacedId],
+    );
+
+    final percentId = await database.createNote(
+      title: '100% certo',
+      content: _delta('ok'),
+    );
+    expect(
+      (await database.watchNotes(query: '100%').first).map((note) => note.id),
+      [percentId],
+    );
+  });
+
+  test('supports quoted exact phrases with FTS', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final firstId = await database.createNote(
+      title: 'Primeira',
+      content: _delta('alpha beta gamma'),
+    );
+    final secondId = await database.createNote(
+      title: 'Segunda',
+      content: _delta('alpha x beta'),
+    );
+    final service = SearchIndexService(
+      database: database,
+      extractor: _FakeExtractor(''),
+    );
+    await service.initialize();
+
+    expect(
+      (await database.watchNotes(query: '"alpha beta"').first).map(
+        (note) => note.id,
+      ),
+      [firstId],
+    );
+    expect(
+      (await database.watchNotes(query: '"beta alpha"').first).map(
+        (note) => note.id,
+      ),
+      isEmpty,
+    );
+    expect(
+      (await database.watchNotes(query: 'beta').first).map((note) => note.id),
+      containsAll([firstId, secondId]),
+    );
+  });
+
   test('reindexes all attachments on demand', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
@@ -244,6 +371,115 @@ void main() {
     expect(
       (await database.getAttachmentText('pdf-reindex'))?.content,
       'novo texto',
+    );
+  });
+
+  test('restore clears stale image matches and rebuilds derived index', () async {
+    final target = AppDatabase(NativeDatabase.memory());
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    addTearDown(source.close);
+
+    final imageContent = jsonEncode([
+      {'insert': 'imagem '},
+      {
+        'insert': {'image': 'data:image/png;base64,AQID'},
+      },
+      {'insert': '\n'},
+    ]);
+    final oldNoteId = await target.createNote(
+      title: 'Antiga',
+      content: imageContent,
+    );
+    await target.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'old-attachment',
+        noteId: oldNoteId,
+        name: 'old.pdf',
+        mimeType: 'application/pdf',
+        size: 3,
+        sha256: 'old',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    final extractor = _FakeExtractor('texto antigo');
+    final service = SearchIndexService(database: target, extractor: extractor);
+    await service.initialize();
+    await service.processPending();
+    expect(
+      (await target.watchNotes(query: 'antigo').first).map((note) => note.id),
+      contains(oldNoteId),
+    );
+
+    final sourceNoteId = await source.createNote(
+      title: 'Restaurada',
+      content: imageContent,
+    );
+    await source.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'restored-attachment',
+        noteId: sourceNoteId,
+        name: 'restored.pdf',
+        mimeType: 'application/pdf',
+        size: 3,
+        sha256:
+            '787c798e39a5bc1910355bae6d0cd87a36b2e10fd0202a83e3bb6b005da83472',
+        bytes: Uint8List.fromList([4, 5, 6]),
+      ),
+    );
+    final snapshot = await SnapshotDocument.capture(source);
+    await snapshot.restoreInto(target);
+
+    // The stale image OCR entry must be gone before anything is reindexed.
+    expect(await target.watchNotes(query: 'antigo').first, isEmpty);
+    expect(
+      (await target.getAttachmentText('restored-attachment'))?.status,
+      'pending',
+    );
+    expect(await target.pendingNoteImageTexts(), isNotEmpty);
+
+    extractor.text = 'texto novo';
+    await service.rebuildAfterRestore();
+
+    final found = await target.watchNotes(query: 'novo').first;
+    expect(found.map((note) => note.title), contains('Restaurada'));
+    expect(
+      (await target.getAttachmentText('restored-attachment'))?.content,
+      contains('novo'),
+    );
+    expect(await target.watchNotes(query: 'antigo').first, isEmpty);
+  });
+
+  test('reindexAll creates missing inline image rows', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final extractor = _FakeExtractor('');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+    final noteId = await database.createNote(
+      title: 'Nova com imagem',
+      content: jsonEncode([
+        {'insert': 'antes '},
+        {
+          'insert': {'image': 'data:image/png;base64,AQID'},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    expect(await database.pendingNoteImageTexts(), isEmpty);
+
+    extractor.text = 'texto reconhecido';
+    await service.reindexAll();
+
+    expect(
+      (await database.watchNotes(query: 'reconhecido').first).map(
+        (note) => note.id,
+      ),
+      contains(noteId),
     );
   });
 

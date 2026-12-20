@@ -16,6 +16,8 @@ import '../../services/service_providers.dart';
 import '../../security/vault_models.dart';
 import '../../widgets/dialogs.dart';
 import '../vault/recovery_key_dialog.dart';
+import '../backup/selective_export_dialog.dart';
+import '../notes/notes_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -41,6 +43,16 @@ class SettingsScreen extends ConsumerWidget {
       if (context.mounted) {
         showAppSnack(context, AppStrings.tr(error.message), error: true);
       }
+    } catch (_) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          value
+              ? context.tr('Não foi possível ativar o desbloqueio rápido.')
+              : context.tr('Não foi possível desativar o desbloqueio rápido.'),
+          error: true,
+        );
+      }
     }
   }
 
@@ -51,6 +63,8 @@ class SettingsScreen extends ConsumerWidget {
     final backup = ref.watch(backupControllerProvider);
     final autoLock =
         ref.watch(autoLockSettingsProvider).value ?? const AutoLockSettings();
+    final privacy =
+        ref.watch(privacySettingsProvider).value ?? const PrivacySettings();
     final syncSettings =
         ref.watch(syncSettingsProvider).value ?? const SyncSettings();
 
@@ -58,7 +72,13 @@ class SettingsScreen extends ConsumerWidget {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/');
+            }
+          },
           tooltip: context.tr('Voltar'),
         ),
         title: Text(
@@ -97,7 +117,7 @@ class SettingsScreen extends ConsumerWidget {
                 _SettingsSection(
                   title: context.tr('Cofre e segurança'),
                   children: [
-                    if (supportsLocalBiometrics)
+                    if (supportsBiometricQuickUnlock)
                       _SettingsTile(
                         icon: Icons.fingerprint,
                         title: context.tr('Desbloqueio rápido'),
@@ -116,6 +136,33 @@ class SettingsScreen extends ConsumerWidget {
                               : null,
                         ),
                       ),
+                    if (supportsScreenCaptureBlocking)
+                      _SettingsTile(
+                        icon: Icons.no_photography_outlined,
+                        title: context.tr('Bloquear capturas de tela'),
+                        subtitle: context.tr(
+                          'Impede prints e miniaturas no seletor de apps no Android.',
+                        ),
+                        trailing: Switch(
+                          value: privacy.blockScreenshots,
+                          onChanged: (value) => ref
+                              .read(privacySettingsProvider.notifier)
+                              .setBlockScreenshots(value),
+                        ),
+                      ),
+                    _SettingsTile(
+                      icon: Icons.notifications_active_outlined,
+                      title: context.tr('Mostrar texto dos lembretes'),
+                      subtitle: context.tr(
+                        'Exibe o título da nota e o texto do lembrete nas notificações. Desativado, apenas um aviso genérico é mostrado.',
+                      ),
+                      trailing: Switch(
+                        value: privacy.showReminderContent,
+                        onChanged: (value) => ref
+                            .read(privacySettingsProvider.notifier)
+                            .setShowReminderContent(value),
+                      ),
+                    ),
                     _SettingsTile(
                       icon: Icons.timer_outlined,
                       title: context.tr('Bloquear automaticamente'),
@@ -171,7 +218,9 @@ class SettingsScreen extends ConsumerWidget {
                     _SettingsTile(
                       icon: Icons.logout_outlined,
                       title: context.tr('Bloquear ao sair do app'),
-                      subtitle: context.tr('Ao minimizar ou trocar de aba.'),
+                      subtitle: context.tr(
+                        'Na hora, ao minimizar ou trocar de aba.',
+                      ),
                       trailing: Switch(
                         value: autoLock.lockOnBackground,
                         onChanged: (value) => ref
@@ -415,7 +464,21 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       onTap: () {
                         unawaited(
-                          ref.read(searchIndexServiceProvider).reindexAll(),
+                          ref
+                              .read(searchIndexServiceProvider)
+                              .reindexAll()
+                              .catchError((Object error) {
+                                if (context.mounted) {
+                                  showAppSnack(
+                                    context,
+                                    context.tr(
+                                      'Não foi possível reindexar: {error}',
+                                      args: {'error': error},
+                                    ),
+                                    error: true,
+                                  );
+                                }
+                              }),
                         );
                         showAppSnack(
                           context,
@@ -432,6 +495,14 @@ class SettingsScreen extends ConsumerWidget {
                       onTap: () => showRecoveryPointsDialog(context, ref),
                     ),
                     _SettingsTile(
+                      icon: Icons.notifications_outlined,
+                      title: context.tr('Central de lembretes'),
+                      subtitle: context.tr(
+                        'Próximos, vencidos, adiar, editar e recorrência.',
+                      ),
+                      onTap: () => context.push('/reminders'),
+                    ),
+                    _SettingsTile(
                       icon: Icons.cloud_outlined,
                       title: context.tr('Backup criptografado'),
                       subtitle: backup.lastBackupAt == null
@@ -441,6 +512,28 @@ class SettingsScreen extends ConsumerWidget {
                               args: {'date': _formatDate(backup.lastBackupAt!)},
                             ),
                       onTap: () => context.push('/backup'),
+                    ),
+                    _SettingsTile(
+                      icon: Icons.storage_outlined,
+                      title: context.tr('Gerenciador de armazenamento'),
+                      subtitle: context.tr(
+                        'Maiores notas/anexos, duplicados, mídia órfã e limpeza da lixeira.',
+                      ),
+                      onTap: () => context.push('/storage'),
+                    ),
+                    _SettingsTile(
+                      icon: Icons.ios_share_outlined,
+                      title: context.tr('Exportar por caderno ou seleção'),
+                      subtitle: context.tr(
+                        'Backup .fnec seletivo ou ZIP com Markdown/HTML e anexos.',
+                      ),
+                      onTap: () => showSelectiveExportDialog(
+                        context,
+                        ref,
+                        initialNotebookId: ref
+                            .read(notesFilterProvider)
+                            .notebookId,
+                      ),
                     ),
                     _SettingsTile(
                       icon: Icons.file_download_outlined,
@@ -602,20 +695,18 @@ class SettingsScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final result = await showDialog<String>(
+    final changed = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => const _RegenerateRecoveryDialog(),
     );
-    if (result != null && context.mounted) {
-      await showRecoveryKeyDialog(context, recoveryKey: result);
-      if (context.mounted) {
-        showAppSnack(
-          context,
-          context.tr(
-            'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.',
-          ),
-        );
-      }
+    if (changed == true && context.mounted) {
+      showAppSnack(
+        context,
+        context.tr(
+          'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.',
+        ),
+      );
     }
   }
 }
@@ -644,10 +735,10 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
   }
 
   Future<void> _submit() async {
-    if (_next.text.length < 8) {
+    if (_next.text.length < 12) {
       setState(
         () => _error = AppStrings.tr(
-          'A nova senha precisa de pelo menos 8 caracteres.',
+          'A nova senha precisa de pelo menos 12 caracteres.',
         ),
       );
       return;
@@ -771,16 +862,40 @@ class _RegenerateRecoveryDialogState
   }
 
   Future<void> _submit() async {
+    if (_busy) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
+    final notifier = ref.read(vaultControllerProvider.notifier);
     try {
-      final key = await ref
-          .read(vaultControllerProvider.notifier)
-          .regenerateRecoveryKey(currentPassword: _password.text);
+      final pending = await notifier.prepareRecoveryKeyRegeneration(
+        currentPassword: _password.text,
+      );
+      if (!mounted) {
+        // Nothing was committed yet; the previous recovery key remains valid.
+        return;
+      }
+      final confirmed = await showRecoveryKeyDialog(
+        context,
+        recoveryKey: pending.recoveryKey,
+        title: context.tr('Nova chave de recuperação'),
+      );
+      if (!confirmed) {
+        if (mounted) {
+          setState(
+            () => _error = AppStrings.tr(
+              'Confirme que guardou a nova chave para concluir a alteração.',
+            ),
+          );
+        }
+        return;
+      }
+      await notifier.commitRecoveryKeyRegeneration(pending);
       if (mounted) {
-        Navigator.of(context).pop(key);
+        Navigator.of(context).pop(true);
       }
     } on VaultUnlockException catch (error) {
       if (mounted) {
@@ -804,54 +919,58 @@ class _RegenerateRecoveryDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(context.tr('Nova chave de recuperação')),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              context.tr(
-                'A chave atual será invalidada. Informe sua senha para confirmar.',
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _password,
-              obscureText: true,
-              autofocus: true,
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                labelText: context.tr('Senha do cofre'),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(context.tr('Nova chave de recuperação')),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                context.tr(
+                  'A chave atual será invalidada. Informe sua senha para confirmar.',
+                ),
               ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _password,
+                obscureText: true,
+                autofocus: true,
+                enabled: !_busy,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  labelText: context.tr('Senha do cofre'),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+            child: Text(context.tr('Cancelar')),
+          ),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(context.tr('Gerar chave')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(context.tr('Cancelar')),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(context.tr('Gerar chave')),
-        ),
-      ],
     );
   }
 }

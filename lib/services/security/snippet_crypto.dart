@@ -144,14 +144,32 @@ class SnippetCrypto {
     required String password,
     String hint = '',
   }) async {
-    if (password.trim().isEmpty) {
+    // New snippets require a real password; decrypting legacy snippets
+    // encrypted with shorter passwords keeps working (see decrypt).
+    if (password.trim().length < 12) {
       throw SnippetException(
-        AppStrings.tr('Informe uma senha para criptografar.'),
+        AppStrings.tr(
+          'Use uma senha com pelo menos 12 caracteres para criptografar.',
+        ),
       );
     }
     if (text.isEmpty) {
       throw SnippetException(
         AppStrings.tr('Selecione um texto para criptografar.'),
+      );
+    }
+    final clearBytes = utf8.encode(text);
+    if (clearBytes.length > EncryptedSnippetPayload.maxCipherTextBytes) {
+      throw SnippetException(
+        AppStrings.tr(
+          'O trecho é grande demais para ser criptografado (limite de 1 MB).',
+        ),
+      );
+    }
+    final safeHint = hint.trim();
+    if (safeHint.length > EncryptedSnippetPayload.maxHintLength) {
+      throw SnippetException(
+        AppStrings.tr('A dica é longa demais (limite de 120 caracteres).'),
       );
     }
     final salt = _randomBytes(_saltLength);
@@ -163,9 +181,8 @@ class SnippetCrypto {
       iterations,
       parallelism,
     );
-    final safeHint = hint.trim();
     final box = await AesGcm.with256bits().encrypt(
-      utf8.encode(text),
+      clearBytes,
       secretKey: key,
       nonce: nonce,
       aad: _aad(safeHint),

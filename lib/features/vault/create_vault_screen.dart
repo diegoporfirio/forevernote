@@ -137,8 +137,8 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
               ),
               validator: (value) {
                 final text = value ?? '';
-                if (text.length < 8) {
-                  return context.tr('Use pelo menos 8 caracteres.');
+                if (text.length < 12) {
+                  return context.tr('Use pelo menos 12 caracteres.');
                 }
                 return null;
               },
@@ -283,7 +283,7 @@ class _PasswordStrength extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           password.isEmpty
-              ? context.tr('Mínimo de 8 caracteres')
+              ? context.tr('Mínimo de 12 caracteres')
               : labels[score],
           style: context.texts.bodySmall?.copyWith(
             fontSize: 11,

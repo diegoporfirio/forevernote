@@ -1,11 +1,64 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../core/app_config.dart';
 import '../../core/delta_utils.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
+import 'snapshot_json_stream.dart';
+
+/// Returns the raw bytes stored in a snapshot attachment/media row.
+///
+/// Documents captured from the database keep blobs as [Uint8List] so sealing
+/// can stream Base64 directly into gzip instead of keeping encoded copies in
+/// memory. Decoded JSON documents and legacy snapshots store Base64 strings.
+Uint8List? snapshotBlobBytes(Object? value) {
+  if (value is Uint8List) {
+    return value;
+  }
+  if (value is List<int>) {
+    return Uint8List.fromList(value);
+  }
+  if (value is String) {
+    try {
+      return base64Decode(value);
+    } on FormatException {
+      return null;
+    }
+  }
+  return null;
+}
+
+/// Settings that describe this device/installation and must never travel in
+/// a snapshot: applying another device's values (above all the manifest
+/// sequence and applied-delta bookkeeping) corrupts local sync state. This
+/// single list is used by both capture and restore so the two cannot drift.
+const Set<String> nonPortableSettings = {
+  'deviceId',
+  'lastSyncAt',
+  'lastBackupAt',
+  'lastCloudSnapshotAt',
+  'lastOwnSnapshotId',
+  'appliedDeltaFiles',
+  'syncManifestSequence',
+  'pendingManifestArtifacts',
+  'autoSyncOnOpen',
+  'backupRetentionCount',
+  'deltaRetentionDays',
+  'noteSyncBaselines',
+  'noteSyncBaselinesUpdatedAt',
+  'noteSyncBaselinesRevision',
+  'backupHealthLastAttemptAt',
+  'backupHealthLastSuccessAt',
+  'backupHealthLastError',
+  'backupHealthLastOperation',
+};
+
+/// Purpose of a sealed `.fnec` payload. Snapshots replace all local data on
+/// restore; deltas are partial documents that may only be merged.
+enum SnapshotDocumentKind { snapshot, delta }
 
 /// Represents a complete snapshot of the local database, ready to be compressed
 /// and encrypted.
@@ -26,9 +79,15 @@ class SnapshotDocument {
     this.templates = const [],
     this.noteVersions = const [],
     this.reminders = const [],
+    this.media = const [],
+    this.syncIdAliases = const [],
+    this.coversDeltaIds = const [],
+    this.partial = false,
+    this.documentKind = SnapshotDocumentKind.snapshot,
+    this.legacyDocumentKind = false,
   });
 
-  static const int currentSchemaVersion = 5;
+  static const int currentSchemaVersion = 7;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -45,12 +104,39 @@ class SnapshotDocument {
   final List<Map<String, dynamic>> templates;
   final List<Map<String, dynamic>> noteVersions;
   final List<Map<String, dynamic>> reminders;
+  final List<Map<String, dynamic>> media;
+  final List<Map<String, dynamic>> syncIdAliases;
+
+  /// Drive file IDs of deltas this device had applied before capturing this
+  /// (full) snapshot. The sync manifest records the same proof so delta
+  /// pruning never deletes a change no snapshot actually contains.
+  final List<String> coversDeltaIds;
+
+  /// True for selective exports that contain only a subset of the vault.
+  /// Restoring one as a full backup would silently wipe everything else,
+  /// so restore paths require explicit opt-in (see [partialBackupError]).
+  final bool partial;
+  final SnapshotDocumentKind documentKind;
+
+  /// True only for payloads produced before [documentKind] was serialized.
+  final bool legacyDocumentKind;
 
   int get noteCount => notes.length;
   int get attachmentCount => attachments.length;
 
   Map<String, dynamic> toJson() => {
+    ...toStreamableJson(),
+    'attachments': _jsonBlobRows(attachments),
+    'media': _jsonBlobRows(media),
+  };
+
+  /// Returns the document map with raw blob bytes kept as [Uint8List].
+  ///
+  /// Used by the streaming `.fnec` writer so blob bytes are Base64-encoded in
+  /// bounded chunks instead of materialising a Base64 string per attachment.
+  Map<String, dynamic> toStreamableJson() => {
     'schemaVersion': schemaVersion,
+    'documentKind': documentKind.name,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'deviceId': deviceId,
     'appVersion': appVersion,
@@ -65,7 +151,27 @@ class SnapshotDocument {
     'templates': templates,
     'noteVersions': noteVersions,
     'reminders': reminders,
+    'media': media,
+    'syncIdAliases': syncIdAliases,
+    'coversDeltaIds': coversDeltaIds,
+    if (partial) 'partial': true,
   };
+
+  static List<Map<String, dynamic>> _jsonBlobRows(
+    List<Map<String, dynamic>> rows,
+  ) {
+    return [
+      for (final row in rows)
+        {
+          for (final entry in row.entries)
+            entry.key:
+                entry.key == 'bytes' &&
+                    (entry.value is Uint8List || entry.value is List<int>)
+                ? base64Encode(snapshotBlobBytes(entry.value)!)
+                : entry.value,
+        },
+    ];
+  }
 
   factory SnapshotDocument.fromJson(Map<String, dynamic> json) {
     List<Map<String, dynamic>> list(String key) {
@@ -77,6 +183,22 @@ class SnapshotDocument {
           .whereType<Map>()
           .map((row) => row.cast<String, dynamic>())
           .toList();
+    }
+
+    final rawKind = json['documentKind'];
+    SnapshotDocumentKind documentKind;
+    var legacyDocumentKind = false;
+    if (rawKind == null) {
+      documentKind = SnapshotDocumentKind.snapshot;
+      legacyDocumentKind = true;
+    } else if (rawKind is String) {
+      documentKind = switch (rawKind) {
+        'snapshot' => SnapshotDocumentKind.snapshot,
+        'delta' => SnapshotDocumentKind.delta,
+        _ => throw FormatException(AppStrings.tr('Backup inválido.')),
+      };
+    } else {
+      throw FormatException(AppStrings.tr('Backup inválido.'));
     }
 
     return SnapshotDocument(
@@ -97,241 +219,466 @@ class SnapshotDocument {
       templates: list('templates'),
       noteVersions: list('noteVersions'),
       reminders: list('reminders'),
+      media: list('media'),
+      syncIdAliases: list('syncIdAliases'),
+      coversDeltaIds: [
+        for (final row in (json['coversDeltaIds'] as List? ?? const []))
+          if (row is String) row,
+      ],
+      partial: json['partial'] == true,
+      documentKind: documentKind,
+      legacyDocumentKind: legacyDocumentKind,
     );
   }
 
-  static Future<SnapshotDocument> capture(AppDatabase database) async {
-    await database.ensureAllSyncIds();
-    final deviceId = await database.getOrCreateDeviceId();
-    final notebooks = await database.allNotebooks();
-    final notes = await database.allNotes();
-    final tags = await database.allTags();
-    final noteTags = await database.allNoteTags();
-    final attachments = await database.allAttachments();
-    final settings = await database.allSettings();
-    final syncIds = await database.allSyncIds();
-    final tombstones = await database.allTombstones();
-    final templates = await database.allTemplates();
-    final noteVersions = await database.allNoteVersions();
-    final reminders = await database.allReminders();
+  /// Builds a document from a plaintext JSON byte stream element by
+  /// element, without ever materializing the full decoded text. The result
+  /// is equivalent to `fromJson(jsonDecode(...))` for documents written by
+  /// [encodeSnapshotJson]/`snapshotJsonChunkStream`; unknown keys are
+  /// ignored and non-map array elements are dropped (same as [fromJson]).
+  static Future<SnapshotDocument> fromPlaintextStream(
+    Stream<List<int>> plaintext,
+  ) async {
+    var schemaVersion = 1;
+    DateTime? createdAt;
+    var deviceId = '';
+    var appVersion = '';
+    var documentKind = SnapshotDocumentKind.snapshot;
+    var legacyDocumentKind = true;
+    var partial = false;
+    final lists = <String, List<Map<String, dynamic>>>{};
+    final covers = <String>[];
 
-    final liveSyncIds = <String>{
-      for (final row in syncIds)
-        if ((row.entity == 'notebook' &&
-                notebooks.any((item) => item.id == row.localId)) ||
-            (row.entity == 'note' &&
-                notes.any((item) => item.id == row.localId)) ||
-            (row.entity == 'tag' && tags.any((item) => item.id == row.localId)))
-          '${row.entity}:${row.syncId}',
-    };
-    final liveTombstones = tombstones
-        .where((row) => !liveSyncIds.contains('${row.entity}:${row.syncId}'))
-        .toList();
+    await for (final event in parseSnapshotJsonStream(plaintext)) {
+      switch (event) {
+        case SnapshotJsonScalar(:final key, :final value):
+          switch (key) {
+            case 'schemaVersion':
+              if (value is int) {
+                schemaVersion = value;
+              }
+            case 'documentKind':
+              legacyDocumentKind = false;
+              documentKind = switch (value) {
+                'delta' => SnapshotDocumentKind.delta,
+                'snapshot' => SnapshotDocumentKind.snapshot,
+                _ => throw FormatException(AppStrings.tr('Backup inválido.')),
+              };
+            case 'createdAt':
+              if (value is String) {
+                createdAt = DateTime.tryParse(value);
+              }
+            case 'deviceId':
+              if (value is String) {
+                deviceId = value;
+              }
+            case 'appVersion':
+              if (value is String) {
+                appVersion = value;
+              }
+            case 'partial':
+              if (value == true) {
+                partial = true;
+              }
+          }
+        case SnapshotJsonElement(:final key, :final value):
+          if (key == 'coversDeltaIds') {
+            if (value is String) {
+              covers.add(value);
+            }
+          } else if (value is Map) {
+            (lists[key] ??= []).add(value.cast<String, dynamic>());
+          }
+        case SnapshotJsonArrayStart():
+        case SnapshotJsonArrayEnd():
+          break;
+      }
+    }
+
+    List<Map<String, dynamic>> list(String key) =>
+        lists[key] ?? const <Map<String, dynamic>>[];
 
     return SnapshotDocument(
-      schemaVersion: currentSchemaVersion,
-      createdAt: DateTime.now().toUtc(),
+      schemaVersion: schemaVersion,
+      createdAt: createdAt ?? DateTime.now(),
       deviceId: deviceId,
-      appVersion: AppConfig.appVersion,
-      notebooks: notebooks
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'name': row.name,
-              'color': row.color,
-              'sortOrder': row.sortOrder,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-              'updatedAt': row.updatedAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      notes: notes
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'notebookId': row.notebookId,
-              'title': row.title,
-              'content': row.content,
-              'plainText': row.plainText,
-              'isPinned': row.isPinned,
-              'isTrashed': row.isTrashed,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-              'updatedAt': row.updatedAt.toUtc().toIso8601String(),
-              'revision': row.revision,
-            },
-          )
-          .toList(),
-      tags: tags
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'name': row.name,
-              'color': row.color,
-            },
-          )
-          .toList(),
-      noteTags: noteTags
-          .map(
-            (row) => <String, dynamic>{
-              'noteId': row.noteId,
-              'tagId': row.tagId,
-            },
-          )
-          .toList(),
-      attachments: attachments
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'noteId': row.noteId,
-              'name': row.name,
-              'mimeType': row.mimeType,
-              'size': row.size,
-              'sha256': row.sha256,
-              'bytes': base64Encode(row.bytes),
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      settings: settings
-          .where(
-            (row) => !const {
-              'deviceId',
-              'lastSyncAt',
-              'lastBackupAt',
-              'appliedDeltaFiles',
-              'autoSyncOnOpen',
-              'backupRetentionCount',
-            }.contains(row.key),
-          )
-          .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
-          .toList(),
-      syncIds: syncIds
-          .map(
-            (row) => <String, dynamic>{
-              'entity': row.entity,
-              'localId': row.localId,
-              'syncId': row.syncId,
-            },
-          )
-          .toList(),
-      tombstones: liveTombstones
-          .map(
-            (row) => <String, dynamic>{
-              'entity': row.entity,
-              'syncId': row.syncId,
-              'deletedAt': row.deletedAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      templates: templates
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'name': row.name,
-              'title': row.title,
-              'content': row.content,
-              'plainText': row.plainText,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      noteVersions: noteVersions
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'noteId': row.noteId,
-              'title': row.title,
-              'content': row.content,
-              'plainText': row.plainText,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
-      reminders: reminders
-          .map(
-            (row) => <String, dynamic>{
-              'id': row.id,
-              'noteId': row.noteId,
-              'remindAt': row.remindAt.toUtc().toIso8601String(),
-              'message': row.message,
-              'done': row.done,
-              'createdAt': row.createdAt.toUtc().toIso8601String(),
-            },
-          )
-          .toList(),
+      appVersion: appVersion,
+      notebooks: list('notebooks'),
+      notes: list('notes'),
+      tags: list('tags'),
+      noteTags: list('noteTags'),
+      attachments: list('attachments'),
+      settings: list('settings'),
+      syncIds: list('syncIds'),
+      tombstones: list('tombstones'),
+      templates: list('templates'),
+      noteVersions: list('noteVersions'),
+      reminders: list('reminders'),
+      media: list('media'),
+      syncIdAliases: list('syncIdAliases'),
+      coversDeltaIds: covers,
+      partial: partial,
+      documentKind: documentKind,
+      legacyDocumentKind: legacyDocumentKind,
     );
+  }
+
+  Map<String, String> mediaDataUris() {
+    final result = <String, String>{};
+    for (final row in media) {
+      final hash = row['sha256'] as String?;
+      final mime = row['mimeType'] as String?;
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (hash == null || mime == null || bytes == null) {
+        continue;
+      }
+      result[hash] = buildImageDataUri(mime, bytes);
+    }
+    return result;
+  }
+
+  /// Expands media references in note content for this snapshot's media map.
+  String hydrateContent(String content) =>
+      hydrateMediaReferences(content, mediaDataUris());
+
+  static Future<SnapshotDocument> capture(AppDatabase database) async {
+    final document = await _capture(database, delta: false);
+    return document!;
+  }
+
+  static Future<SnapshotDocument?> _capture(
+    AppDatabase database, {
+    required bool delta,
+    DateTime? since,
+    Set<int> extraNoteIds = const <int>{},
+  }) {
+    return database.transaction(() async {
+      await database.ensureAllSyncIds();
+      final deviceId = await database.getOrCreateDeviceId();
+      final notebooks = await database.allNotebooks();
+      final allNotes = await database.allNotes();
+      final tags = await database.allTags();
+      final noteTags = await database.allNoteTags();
+      final settings = delta ? const <Setting>[] : await database.allSettings();
+      final syncIds = await database.allSyncIds();
+      final tombstones = await database.allTombstones();
+      final templates = await database.allTemplates();
+      final noteVersions = delta
+          ? const <NoteVersion>[]
+          : await database.allNoteVersions();
+      final reminders = await database.allReminders();
+      final syncIdAliases = await database.allSyncIdAliases();
+      final coversDeltaIds = <String>[
+        if (!delta) ...(await database.appliedDeltaIds()),
+      ]..sort();
+      final templateSyncIdByLocalId = <int, String>{
+        for (final row in syncIds)
+          if (row.entity == 'template') row.localId: row.syncId,
+      };
+
+      final liveSyncIds = <String>{
+        for (final row in syncIds)
+          if ((row.entity == 'notebook' &&
+                  notebooks.any((item) => item.id == row.localId)) ||
+              (row.entity == 'note' &&
+                  allNotes.any(
+                    (item) => item.id == row.localId && !item.isTrashed,
+                  )) ||
+              (row.entity == 'tag' &&
+                  tags.any((item) => item.id == row.localId)))
+            '${row.entity}:${row.syncId}',
+      };
+      final liveTombstones = tombstones
+          .where((row) => !liveSyncIds.contains('${row.entity}:${row.syncId}'))
+          .toList();
+
+      bool isAfterSince(DateTime value) {
+        final cutoff = since;
+        return cutoff == null || value.isAfter(cutoff);
+      }
+
+      var selectedNotes = allNotes;
+      var selectedNoteTags = noteTags;
+      var selectedReminders = reminders;
+      var selectedTombstones = liveTombstones;
+
+      if (delta) {
+        selectedNotes = allNotes.where((note) {
+          return extraNoteIds.contains(note.id) || isAfterSince(note.updatedAt);
+        }).toList();
+        final changedNoteIds = selectedNotes.map((note) => note.id).toSet();
+        final selectedTags = noteTags
+            .where((row) => changedNoteIds.contains(row.noteId))
+            .toList();
+        final changedNotebooks = notebooks.where(
+          (row) => isAfterSince(row.updatedAt),
+        );
+        selectedTombstones = liveTombstones
+            .where((row) => isAfterSince(row.deletedAt))
+            .toList();
+        selectedReminders = reminders.where((row) {
+          return isAfterSince(row.updatedAt ?? row.createdAt);
+        }).toList();
+        // Template/tag-only edits must produce a delta too; without this a
+        // template edit syncs nowhere and silently reverts on other devices.
+        final changedTemplates = templates.where(
+          (row) => isAfterSince(row.updatedAt),
+        );
+        final changedTags = tags.where((row) => isAfterSince(row.updatedAt));
+        final changedTemplateTombstones = selectedTombstones.any(
+          (row) => row.entity == 'template',
+        );
+        final changedTagTombstones = selectedTombstones.any(
+          (row) => row.entity == 'tag',
+        );
+
+        final hasChanges =
+            selectedNotes.isNotEmpty ||
+            selectedTombstones.isNotEmpty ||
+            changedNotebooks.isNotEmpty ||
+            selectedReminders.isNotEmpty ||
+            changedTemplates.isNotEmpty ||
+            changedTags.isNotEmpty ||
+            changedTemplateTombstones ||
+            changedTagTombstones;
+        if (!hasChanges) {
+          return null;
+        }
+        selectedNoteTags = selectedTags;
+      }
+
+      final selectedNoteIds = selectedNotes.map((note) => note.id).toSet();
+      final noteContents = <int, String>{};
+      for (final note in selectedNotes) {
+        noteContents[note.id] = await database.dehydrateContentMedia(
+          note.content,
+        );
+      }
+      final versionContents = <int, String>{};
+      for (final version in noteVersions) {
+        versionContents[version.id] = await database.dehydrateContentMedia(
+          version.content,
+        );
+      }
+      final mediaHashes = <String>{
+        for (final content in noteContents.values)
+          ...mediaReferenceHashesInContent(content),
+        for (final content in versionContents.values)
+          ...mediaReferenceHashesInContent(content),
+      };
+      final attachments = delta
+          ? (selectedNoteIds.isEmpty
+                ? const <Attachment>[]
+                : await database.attachmentsForNotes(selectedNoteIds))
+          : await database.allAttachments();
+      final mediaRows = await database.mediaBlobsForHashes(mediaHashes);
+
+      return SnapshotDocument(
+        schemaVersion: currentSchemaVersion,
+        createdAt: DateTime.now().toUtc(),
+        deviceId: deviceId,
+        appVersion: AppConfig.appVersion,
+        notebooks: notebooks
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'name': row.name,
+                'color': row.color,
+                'sortOrder': row.sortOrder,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        notes: selectedNotes
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'notebookId': row.notebookId,
+                'title': row.title,
+                'content': noteContents[row.id]!,
+                'plainText': row.plainText,
+                'isPinned': row.isPinned,
+                'isTrashed': row.isTrashed,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+                'revision': row.revision,
+              },
+            )
+            .toList(),
+        tags: tags
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'name': row.name,
+                'color': row.color,
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        noteTags: selectedNoteTags
+            .map(
+              (row) => <String, dynamic>{
+                'noteId': row.noteId,
+                'tagId': row.tagId,
+              },
+            )
+            .toList(),
+        attachments: attachments
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'noteId': row.noteId,
+                'name': row.name,
+                'mimeType': row.mimeType,
+                'size': row.size,
+                'sha256': row.sha256,
+                'bytes': row.bytes,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        settings: settings
+            .where((row) => !nonPortableSettings.contains(row.key))
+            .map((row) => <String, dynamic>{'key': row.key, 'value': row.value})
+            .toList(),
+        // Export only mappings whose local row still exists; stale rows
+        // otherwise accumulate in every snapshot forever.
+        syncIds: syncIds
+            .where((row) {
+              final exists = switch (row.entity) {
+                'notebook' => notebooks.any((item) => item.id == row.localId),
+                'note' => allNotes.any((item) => item.id == row.localId),
+                'tag' => tags.any((item) => item.id == row.localId),
+                'reminder' => reminders.any((item) => item.id == row.localId),
+                'template' => templates.any((item) => item.id == row.localId),
+                _ => true,
+              };
+              return exists;
+            })
+            .map(
+              (row) => <String, dynamic>{
+                'entity': row.entity,
+                'localId': row.localId,
+                'syncId': row.syncId,
+              },
+            )
+            .toList(),
+        syncIdAliases: syncIdAliases
+            .map(
+              (row) => <String, dynamic>{
+                'entity': row.entity,
+                'retiredSyncId': row.retiredSyncId,
+                'canonicalSyncId': row.canonicalSyncId,
+              },
+            )
+            .toList(),
+        coversDeltaIds: coversDeltaIds,
+        tombstones: selectedTombstones
+            .map(
+              (row) => <String, dynamic>{
+                'entity': row.entity,
+                'syncId': row.syncId,
+                'deletedAt': row.deletedAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        templates: templates
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'syncId': templateSyncIdByLocalId[row.id],
+                'name': row.name,
+                'title': row.title,
+                'content': row.content,
+                'plainText': row.plainText,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        noteVersions: noteVersions
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'noteId': row.noteId,
+                'title': row.title,
+                'content': versionContents[row.id]!,
+                'plainText': row.plainText,
+                'label': row.label,
+                'isCheckpoint': row.isCheckpoint,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        media: mediaRows
+            .map(
+              (row) => <String, dynamic>{
+                'sha256': row.sha256,
+                'mimeType': row.mimeType,
+                'size': row.size,
+                'bytes': row.bytes,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        reminders: selectedReminders
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'noteId': row.noteId,
+                'remindAt': row.remindAt.toUtc().toIso8601String(),
+                'message': row.message,
+                'done': row.done,
+                'recurrence': row.recurrence,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': (row.updatedAt ?? row.createdAt)
+                    .toUtc()
+                    .toIso8601String(),
+              },
+            )
+            .toList(),
+        documentKind: delta
+            ? SnapshotDocumentKind.delta
+            : SnapshotDocumentKind.snapshot,
+      );
+    });
   }
 
   /// Captures only what changed since [since], for incremental sync.
   ///
   /// The resulting document is a partial snapshot: it can be merged by
-  /// [SnapshotMergeService] without deleting what is not in it.
+  /// [SnapshotMergeService] without deleting what is not in it. Blobs and
+  /// media are loaded only for selected notes, never for the whole vault.
   static Future<SnapshotDocument?> captureDelta(
     AppDatabase database, {
     DateTime? since,
-  }) async {
-    final full = await capture(database);
-    DateTime? dateOf(Object? value) {
-      if (value is! String) {
-        return null;
-      }
-      return DateTime.tryParse(value);
-    }
-
-    final changedNotes = full.notes.where((row) {
-      if (since == null) {
-        return true;
-      }
-      final updatedAt = dateOf(row['updatedAt']);
-      return updatedAt != null && updatedAt.isAfter(since);
-    }).toList();
-    final changedNoteIds = changedNotes.map((row) => row['id'] as int).toSet();
-
-    final changedNotebooks = full.notebooks.where((row) {
-      if (since == null) {
-        return true;
-      }
-      final updatedAt = dateOf(row['updatedAt']);
-      return updatedAt != null && updatedAt.isAfter(since);
-    });
-    final changedTombstones = full.tombstones.where((row) {
-      if (since == null) {
-        return true;
-      }
-      final deletedAt = dateOf(row['deletedAt']);
-      return deletedAt != null && deletedAt.isAfter(since);
-    }).toList();
-
-    final hasChanges =
-        changedNotes.isNotEmpty ||
-        changedTombstones.isNotEmpty ||
-        changedNotebooks.isNotEmpty;
-    if (!hasChanges) {
-      return null;
-    }
-
-    return SnapshotDocument(
-      schemaVersion: full.schemaVersion,
-      createdAt: DateTime.now().toUtc(),
-      deviceId: full.deviceId,
-      appVersion: full.appVersion,
-      notebooks: full.notebooks,
-      notes: changedNotes,
-      tags: full.tags,
-      noteTags: full.noteTags
-          .where((row) => changedNoteIds.contains(row['noteId']))
-          .toList(),
-      attachments: full.attachments
-          .where((row) => changedNoteIds.contains(row['noteId']))
-          .toList(),
-      settings: const [],
-      syncIds: full.syncIds,
-      tombstones: changedTombstones,
-      templates: full.templates,
+    Set<int> extraNoteIds = const <int>{},
+  }) {
+    return _capture(
+      database,
+      delta: true,
+      since: since,
+      extraNoteIds: extraNoteIds,
     );
   }
 
-  Future<void> restoreInto(AppDatabase database) async {
+  /// Error used when a partial (selective-export) document is about to be
+  /// restored as a full backup without explicit user confirmation.
+  static FormatException partialBackupError() => FormatException(
+    AppStrings.tr(
+      'Este arquivo é uma exportação parcial e não contém o cofre inteiro. Restaurá-lo substituirá todos os dados apenas pelas notas exportadas.',
+    ),
+  );
+
+  void validateForRestore() {
+    if (documentKind == SnapshotDocumentKind.delta) {
+      throw FormatException(
+        AppStrings.tr(
+          'Este arquivo é um delta de sincronização e não pode ser restaurado como backup completo.',
+        ),
+      );
+    }
     if (schemaVersion > currentSchemaVersion) {
       throw FormatException(
         AppStrings.tr(
@@ -339,12 +686,127 @@ class SnapshotDocument {
         ),
       );
     }
+  }
+
+  /// Fails loudly on corrupt rows instead of restoring emptied notes or
+  /// silently dropping attachments. Runs before any local mutation; the
+  /// caller transaction is a second safety net.
+  void validateRestorableRows() {
+    FormatException corrupt(String what) => FormatException(
+      AppStrings.tr('O backup está corrompido: {what}.', args: {'what': what}),
+    );
+
+    for (final row in media) {
+      final hash = row['sha256'] as String?;
+      final mime = row['mimeType'] as String?;
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (hash == null || hash.isEmpty || mime == null || bytes == null) {
+        throw corrupt('imagem incorporada inválida');
+      }
+      // Media blob IDs are the hash of the image data URI (see
+      // inlineImageHash), not of the raw bytes.
+      if (inlineImageHash(buildImageDataUri(mime, bytes)) != hash) {
+        throw corrupt('imagem incorporada com hash divergente');
+      }
+      final size = row['size'];
+      if (size is int && size != bytes.length) {
+        throw corrupt('imagem incorporada com tamanho divergente');
+      }
+    }
+
+    final mediaUris = mediaDataUris();
+    for (final row in notes) {
+      final content = hydrateMediaReferences(
+        row['content'] as String? ?? emptyDeltaJson,
+        mediaUris,
+      );
+      if (!isValidDeltaJson(content)) {
+        throw corrupt(
+          AppStrings.tr(
+            'nota {id} com conteúdo inválido',
+            args: {'id': '${row['id']}'},
+          ),
+        );
+      }
+    }
+
+    for (final row in attachments) {
+      final bytes = snapshotBlobBytes(row['bytes']);
+      if (bytes == null) {
+        throw corrupt(
+          AppStrings.tr(
+            'anexo {id} inválido',
+            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+          ),
+        );
+      }
+      final expectedSha = row['sha256'] as String?;
+      if (expectedSha != null &&
+          expectedSha.isNotEmpty &&
+          sha256.convert(bytes).toString() != expectedSha) {
+        throw corrupt(
+          AppStrings.tr(
+            'anexo {id} com hash divergente',
+            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+          ),
+        );
+      }
+      final size = row['size'];
+      if (size is int && size != bytes.length) {
+        throw corrupt(
+          AppStrings.tr(
+            'anexo {id} com tamanho divergente',
+            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+          ),
+        );
+      }
+    }
+
+    for (final row in templates) {
+      final content = row['content'] as String?;
+      if (content == null || !isValidDeltaJson(content)) {
+        throw corrupt(
+          AppStrings.tr(
+            'modelo {name} com conteúdo inválido',
+            args: {'name': '${row['name'] ?? '?'}'},
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> restoreInto(
+    AppDatabase database, {
+    bool clearRecoveryPoints = false,
+    bool allowPartial = false,
+  }) async {
+    validateForRestore();
+    if (partial && !allowPartial) {
+      throw partialBackupError();
+    }
+    validateRestorableRows();
 
     await database.transaction(() async {
+      // Derived search data is rebuilt after the rows are restored. Clear the
+      // FTS tables so stale matches from the previous vault cannot survive.
+      for (final table in const [
+        'note_search',
+        'attachment_search',
+        'image_search',
+      ]) {
+        try {
+          await database.customStatement('DELETE FROM $table');
+        } catch (_) {
+          // The FTS table may not exist if FTS5 was unavailable.
+        }
+      }
       await database.delete(database.syncTombstones).go();
       await database.delete(database.syncIds).go();
+      await database.delete(database.syncIdAliases).go();
+      await database.delete(database.appliedDeltas).go();
       await database.delete(database.noteTemplates).go();
       await database.delete(database.noteVersions).go();
+      await database.delete(database.mediaBlobs).go();
       await database.delete(database.reminders).go();
       await database.delete(database.attachments).go();
       await database.delete(database.noteTags).go();
@@ -352,6 +814,25 @@ class SnapshotDocument {
       await database.delete(database.notes).go();
       await database.delete(database.notebooks).go();
       await database.delete(database.settings).go();
+      if (clearRecoveryPoints) {
+        await database.delete(database.recoveryPoints).go();
+      }
+
+      final mediaUris = mediaDataUris();
+      for (final row in media) {
+        final hash = row['sha256'] as String?;
+        final mime = row['mimeType'] as String?;
+        final bytes = snapshotBlobBytes(row['bytes']);
+        if (hash == null || mime == null || bytes == null) {
+          continue;
+        }
+        await database.storeMediaBlob(
+          sha256: hash,
+          mimeType: mime,
+          bytes: bytes,
+          createdAt: DateTime.tryParse(row['createdAt'] as String? ?? ''),
+        );
+      }
 
       for (final row in notebooks) {
         await database
@@ -376,20 +857,26 @@ class SnapshotDocument {
                 id: Value(row['id'] as int),
                 name: Value(row['name'] as String? ?? ''),
                 color: Value(row['color'] as String?),
+                updatedAt: Value(_date(row['updatedAt'])),
               ),
             );
       }
 
       for (final row in notes) {
-        final content = row['content'] as String? ?? emptyDeltaJson;
-        final safeContent = isValidDeltaJson(content)
-            ? content
-            : emptyDeltaJson;
+        final id = row['id'] as int;
+        final rawContent = row['content'] as String? ?? emptyDeltaJson;
+        final content = hydrateMediaReferences(rawContent, mediaUris);
+        // Restored content is untrusted until sanitized: links with
+        // disallowed schemes are stripped (the row-level validation above
+        // already rejected structurally invalid content).
+        final safeContent = sanitizeDeltaLinks(
+          isValidDeltaJson(content) ? content : emptyDeltaJson,
+        );
         await database
             .into(database.notes)
             .insert(
               NotesCompanion(
-                id: Value(row['id'] as int),
+                id: Value(id),
                 notebookId: Value(row['notebookId'] as int?),
                 title: Value(row['title'] as String? ?? ''),
                 content: Value(safeContent),
@@ -404,6 +891,14 @@ class SnapshotDocument {
                 revision: Value(row['revision'] as int? ?? 1),
               ),
             );
+        for (final hash in inlineImageHashes(safeContent)) {
+          await database
+              .into(database.noteImageTexts)
+              .insert(
+                NoteImageTextsCompanion.insert(noteId: id, imageHash: hash),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
       }
 
       for (final row in noteTags) {
@@ -418,11 +913,10 @@ class SnapshotDocument {
       }
 
       for (final row in attachments) {
-        final encoded = row['bytes'] as String?;
-        if (encoded == null) {
+        final bytes = snapshotBlobBytes(row['bytes']);
+        if (bytes == null) {
           continue;
         }
-        final bytes = base64Decode(encoded);
         await database
             .into(database.attachments)
             .insert(
@@ -441,19 +935,26 @@ class SnapshotDocument {
             );
       }
 
+      // Recreate pending extraction rows for restored attachments. The
+      // search index service fills the text and FTS entries afterwards.
+      for (final attachment in await database.allAttachments()) {
+        await database
+            .into(database.attachmentTexts)
+            .insert(
+              AttachmentTextsCompanion.insert(
+                attachmentId: attachment.id,
+                noteId: attachment.noteId,
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      }
+
       for (final row in settings) {
         final key = row['key'] as String?;
         if (key == null) {
           continue;
         }
-        if (const {
-          'deviceId',
-          'lastSyncAt',
-          'lastBackupAt',
-          'appliedDeltaFiles',
-          'autoSyncOnOpen',
-          'backupRetentionCount',
-        }.contains(key)) {
+        if (nonPortableSettings.contains(key)) {
           continue;
         }
         await database
@@ -523,16 +1024,19 @@ class SnapshotDocument {
         if (noteId == null || content == null) {
           continue;
         }
+        final storedContent = await database.dehydrateContentMedia(content);
         await database
             .into(database.noteVersions)
             .insert(
               NoteVersionsCompanion.insert(
                 noteId: noteId,
                 title: row['title'] as String? ?? '',
-                content: content,
+                content: storedContent,
                 plainText:
                     row['plainText'] as String? ??
-                    plainTextFromDeltaJson(content),
+                    plainTextFromDeltaJson(storedContent),
+                label: Value(row['label'] as String?),
+                isCheckpoint: Value(row['isCheckpoint'] as bool? ?? false),
                 createdAt: Value(_date(row['createdAt'])),
               ),
             );
@@ -544,29 +1048,69 @@ class SnapshotDocument {
         if (noteId == null || remindAt == null) {
           continue;
         }
+        final createdAt = _date(row['createdAt']);
+        final updatedAt = row['updatedAt'] is String
+            ? _date(row['updatedAt'])
+            : createdAt;
         await database
             .into(database.reminders)
             .insert(
               RemindersCompanion.insert(
+                id: row['id'] is int
+                    ? Value(row['id'] as int)
+                    : const Value.absent(),
                 noteId: noteId,
                 remindAt: _date(remindAt),
                 message: Value(row['message'] as String? ?? ''),
                 done: Value(row['done'] as bool? ?? false),
-                createdAt: Value(_date(row['createdAt'])),
+                recurrence: Value(row['recurrence'] as String? ?? 'none'),
+                createdAt: Value(createdAt),
+                updatedAt: Value(updatedAt),
+              ),
+            );
+      }
+
+      // Sync identities for reminders are restored after the reminder rows so
+      // the local ID mapping is validated against the restored ones.
+      final reminderIds = (await database.allReminders())
+          .map((row) => row.id)
+          .toSet();
+      for (final row in syncIds) {
+        if (row['entity'] != 'reminder') {
+          continue;
+        }
+        final localId = row['localId'] as int?;
+        final syncId = row['syncId'] as String?;
+        if (localId == null ||
+            syncId == null ||
+            !reminderIds.contains(localId)) {
+          continue;
+        }
+        await database
+            .into(database.syncIds)
+            .insertOnConflictUpdate(
+              SyncIdsCompanion.insert(
+                entity: 'reminder',
+                localId: localId,
+                syncId: syncId,
               ),
             );
       }
 
       for (final row in templates) {
         final name = row['name'] as String?;
-        final content = row['content'] as String?;
-        if (name == null || content == null) {
+        final rawContent = row['content'] as String?;
+        if (name == null || rawContent == null) {
           continue;
         }
+        final content = sanitizeDeltaLinks(rawContent);
         await database
             .into(database.noteTemplates)
             .insert(
               NoteTemplatesCompanion.insert(
+                id: row['id'] is int
+                    ? Value(row['id'] as int)
+                    : const Value.absent(),
                 name: name,
                 title: Value(row['title'] as String? ?? ''),
                 content: content,
@@ -575,8 +1119,54 @@ class SnapshotDocument {
                       plainTextFromDeltaJson(content),
                 ),
                 createdAt: Value(_date(row['createdAt'])),
+                updatedAt: Value(
+                  row['updatedAt'] is String
+                      ? _date(row['updatedAt'])
+                      : _date(row['createdAt']),
+                ),
               ),
             );
+      }
+
+      // Template sync identities are restored after the template rows (the
+      // rows keep their backup-time local IDs, so mappings line up).
+      final restoredTemplateIds = (await database.allTemplates())
+          .map((row) => row.id)
+          .toSet();
+      for (final row in syncIds) {
+        if (row['entity'] != 'template') {
+          continue;
+        }
+        final localId = row['localId'] as int?;
+        final syncId = row['syncId'] as String?;
+        if (localId == null ||
+            syncId == null ||
+            !restoredTemplateIds.contains(localId)) {
+          continue;
+        }
+        await database
+            .into(database.syncIds)
+            .insertOnConflictUpdate(
+              SyncIdsCompanion.insert(
+                entity: 'template',
+                localId: localId,
+                syncId: syncId,
+              ),
+            );
+      }
+
+      for (final row in syncIdAliases) {
+        final entity = row['entity'] as String?;
+        final retired = row['retiredSyncId'] as String?;
+        final canonical = row['canonicalSyncId'] as String?;
+        if (entity == null || retired == null || canonical == null) {
+          continue;
+        }
+        await database.recordSyncIdAlias(
+          entity: entity,
+          retiredSyncId: retired,
+          canonicalSyncId: canonical,
+        );
       }
       if (schemaVersion < 3) {
         await database.ensureDefaultTemplates();
@@ -597,7 +1187,8 @@ class SnapshotDocument {
 
 /// Snapshot compression before encryption.
 Uint8List encodeSnapshotJson(SnapshotDocument document) {
-  return Uint8List.fromList(utf8.encode(jsonEncode(document.toJson())));
+  // Encode directly to UTF-8 bytes instead of building a full JSON string first.
+  return Uint8List.fromList(JsonUtf8Encoder().convert(document.toJson()));
 }
 
 SnapshotDocument decodeSnapshotJson(List<int> clearBytes) {

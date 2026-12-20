@@ -14,3 +14,24 @@ updates:
     labels:
       - dependencies
       - ci
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+      - android
+  - package-ecosystem: cocoapods
+    directory: /ios
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+      - ios
+  - package-ecosystem: cocoapods
+    directory: /macos
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+      - macos

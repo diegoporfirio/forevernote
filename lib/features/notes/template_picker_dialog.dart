@@ -7,6 +7,7 @@ import '../../data/app_database.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
 import 'notes_providers.dart';
+import 'template_editor_dialog.dart';
 
 Future<NoteTemplate?> showTemplatePickerDialog(
   BuildContext context,
@@ -74,10 +75,20 @@ class _TemplatePickerDialog extends ConsumerWidget {
                           color: palette.inkMuted,
                         ),
                       ),
-                      trailing: IconButton(
-                        tooltip: context.tr('Excluir modelo'),
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        onPressed: () => _delete(context, ref, template),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: context.tr('Editar modelo'),
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => _edit(context, ref, template),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('Excluir modelo'),
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () => _delete(context, ref, template),
+                          ),
+                        ],
                       ),
                       onTap: () => Navigator.of(context).pop(template),
                     );
@@ -92,6 +103,17 @@ class _TemplatePickerDialog extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _edit(
+    BuildContext context,
+    WidgetRef ref,
+    NoteTemplate template,
+  ) async {
+    final saved = await showTemplateEditorDialog(context, template);
+    if (saved == true && context.mounted) {
+      showAppSnack(context, context.tr('Modelo atualizado.'));
+    }
   }
 
   Future<void> _delete(

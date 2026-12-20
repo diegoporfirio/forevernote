@@ -10,20 +10,31 @@ import '../../security/vault_controller.dart';
 /// Locks the vault after a period of inactivity and when the app goes to
 /// the background/minimized.
 class AutoLockScope extends ConsumerStatefulWidget {
-  const AutoLockScope({super.key, required this.child});
+  const AutoLockScope({super.key, required this.child, this.now});
 
   final Widget child;
+
+  /// Clock used to measure inactivity; injectable for tests.
+  final DateTime Function()? now;
 
   @override
   ConsumerState<AutoLockScope> createState() => _AutoLockScopeState();
 }
 
 class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
+  /// Hard cap for the operation-in-progress background bypass: an app left
+  /// in the background during a long operation still locks eventually.
+  static const Duration _maxBackgroundOperationDelay = Duration(minutes: 5);
+
   Timer? _timer;
+  Timer? _backgroundTimer;
   late final AppLifecycleListener _lifecycle;
   int _minutes = AutoLockSettingsController.defaultMinutes;
   bool _lockOnBackground = true;
   bool _unlocked = false;
+  DateTime? _lastActivityAt;
+
+  DateTime get _now => widget.now?.call() ?? DateTime.now();
 
   @override
   void initState() {
@@ -37,9 +48,10 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
       _lockOnBackground = settings.lockOnBackground;
     }
     if (_unlocked) {
+      _lastActivityAt = _now;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _restartTimer();
+          _scheduleTimer();
         }
       });
     }
@@ -49,6 +61,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     _timer?.cancel();
+    _backgroundTimer?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -62,22 +75,34 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
     if (!_unlocked) {
       return;
     }
-    _restartTimer();
+    _lastActivityAt = _now;
+    _scheduleTimer();
   }
 
-  void _restartTimer() {
+  void _scheduleTimer() {
     _timer?.cancel();
     if (!_unlocked || _minutes <= 0) {
       return;
     }
-    _timer = Timer(Duration(minutes: _minutes), _lockNow);
+    final now = _now;
+    final lastActivity = _lastActivityAt ?? now;
+    _lastActivityAt ??= now;
+    final remaining =
+        Duration(minutes: _minutes) - now.difference(lastActivity);
+    if (remaining <= Duration.zero) {
+      _lockNow();
+      return;
+    }
+    _timer = Timer(remaining, _lockNow);
   }
 
   void _lockNow() {
     _timer?.cancel();
+    _backgroundTimer?.cancel();
     if (!_unlocked) {
       return;
     }
+    _unlocked = false;
     ref.read(vaultControllerProvider.notifier).lock();
   }
 
@@ -88,13 +113,22 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
     switch (state) {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        _backgroundTimer?.cancel();
+        if (!_lockOnBackground) {
+          break;
+        }
         final operationRunning = ref.read(operationInProgressProvider);
-        if (_lockOnBackground && !operationRunning) {
+        if (operationRunning) {
+          // Do not interrupt the operation immediately, but never leave the
+          // vault unlocked in the background indefinitely either.
+          _backgroundTimer = Timer(_maxBackgroundOperationDelay, _lockNow);
+        } else {
           _lockNow();
         }
         break;
       case AppLifecycleState.resumed:
-        _restartTimer();
+        _backgroundTimer?.cancel();
+        _scheduleTimer();
         break;
       case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
@@ -109,9 +143,11 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
       (previous, next) {
         _unlocked = next;
         if (next) {
-          _restartTimer();
+          _lastActivityAt = _now;
+          _scheduleTimer();
         } else {
           _timer?.cancel();
+          _backgroundTimer?.cancel();
         }
       },
     );
@@ -125,7 +161,9 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
       }
       _minutes = settings.minutes;
       _lockOnBackground = settings.lockOnBackground;
-      _restartTimer();
+      if (_unlocked) {
+        _scheduleTimer();
+      }
     });
 
     return Listener(

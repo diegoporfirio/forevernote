@@ -1032,8 +1032,20 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, color];
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, color, updatedAt];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1063,6 +1075,12 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
         color.isAcceptableOrUnknown(data['color']!, _colorMeta),
       );
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -1084,6 +1102,10 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
         DriftSqlType.string,
         data['${effectivePrefix}color'],
       ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -1097,7 +1119,13 @@ class Tag extends DataClass implements Insertable<Tag> {
   final int id;
   final String name;
   final String? color;
-  const Tag({required this.id, required this.name, this.color});
+  final DateTime updatedAt;
+  const Tag({
+    required this.id,
+    required this.name,
+    this.color,
+    required this.updatedAt,
+  });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -1106,6 +1134,7 @@ class Tag extends DataClass implements Insertable<Tag> {
     if (!nullToAbsent || color != null) {
       map['color'] = Variable<String>(color);
     }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -1116,6 +1145,7 @@ class Tag extends DataClass implements Insertable<Tag> {
       color: color == null && nullToAbsent
           ? const Value.absent()
           : Value(color),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -1128,6 +1158,7 @@ class Tag extends DataClass implements Insertable<Tag> {
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       color: serializer.fromJson<String?>(json['color']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -1137,6 +1168,7 @@ class Tag extends DataClass implements Insertable<Tag> {
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
       'color': serializer.toJson<String?>(color),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -1144,16 +1176,19 @@ class Tag extends DataClass implements Insertable<Tag> {
     int? id,
     String? name,
     Value<String?> color = const Value.absent(),
+    DateTime? updatedAt,
   }) => Tag(
     id: id ?? this.id,
     name: name ?? this.name,
     color: color.present ? color.value : this.color,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   Tag copyWithCompanion(TagsCompanion data) {
     return Tag(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       color: data.color.present ? data.color.value : this.color,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -1162,45 +1197,52 @@ class Tag extends DataClass implements Insertable<Tag> {
     return (StringBuffer('Tag(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('color: $color')
+          ..write('color: $color, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, color);
+  int get hashCode => Object.hash(id, name, color, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Tag &&
           other.id == this.id &&
           other.name == this.name &&
-          other.color == this.color);
+          other.color == this.color &&
+          other.updatedAt == this.updatedAt);
 }
 
 class TagsCompanion extends UpdateCompanion<Tag> {
   final Value<int> id;
   final Value<String> name;
   final Value<String?> color;
+  final Value<DateTime> updatedAt;
   const TagsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.color = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   });
   TagsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     this.color = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   }) : name = Value(name);
   static Insertable<Tag> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<String>? color,
+    Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (color != null) 'color': color,
+      if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
 
@@ -1208,11 +1250,13 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     Value<int>? id,
     Value<String>? name,
     Value<String?>? color,
+    Value<DateTime>? updatedAt,
   }) {
     return TagsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       color: color ?? this.color,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -1228,6 +1272,9 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     if (color.present) {
       map['color'] = Variable<String>(color.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     return map;
   }
 
@@ -1236,7 +1283,8 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     return (StringBuffer('TagsCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('color: $color')
+          ..write('color: $color, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -2688,6 +2736,552 @@ class SyncTombstonesCompanion extends UpdateCompanion<SyncTombstone> {
   }
 }
 
+class $AppliedDeltasTable extends AppliedDeltas
+    with TableInfo<$AppliedDeltasTable, AppliedDelta> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AppliedDeltasTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _fileIdMeta = const VerificationMeta('fileId');
+  @override
+  late final GeneratedColumn<String> fileId = GeneratedColumn<String>(
+    'file_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _appliedAtMeta = const VerificationMeta(
+    'appliedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> appliedAt = GeneratedColumn<DateTime>(
+    'applied_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [fileId, fileName, appliedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'applied_deltas';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AppliedDelta> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('file_id')) {
+      context.handle(
+        _fileIdMeta,
+        fileId.isAcceptableOrUnknown(data['file_id']!, _fileIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileIdMeta);
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileNameMeta);
+    }
+    if (data.containsKey('applied_at')) {
+      context.handle(
+        _appliedAtMeta,
+        appliedAt.isAcceptableOrUnknown(data['applied_at']!, _appliedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {fileId};
+  @override
+  AppliedDelta map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AppliedDelta(
+      fileId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_id'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      appliedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}applied_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AppliedDeltasTable createAlias(String alias) {
+    return $AppliedDeltasTable(attachedDatabase, alias);
+  }
+}
+
+class AppliedDelta extends DataClass implements Insertable<AppliedDelta> {
+  final String fileId;
+  final String fileName;
+  final DateTime appliedAt;
+  const AppliedDelta({
+    required this.fileId,
+    required this.fileName,
+    required this.appliedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['file_id'] = Variable<String>(fileId);
+    map['file_name'] = Variable<String>(fileName);
+    map['applied_at'] = Variable<DateTime>(appliedAt);
+    return map;
+  }
+
+  AppliedDeltasCompanion toCompanion(bool nullToAbsent) {
+    return AppliedDeltasCompanion(
+      fileId: Value(fileId),
+      fileName: Value(fileName),
+      appliedAt: Value(appliedAt),
+    );
+  }
+
+  factory AppliedDelta.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AppliedDelta(
+      fileId: serializer.fromJson<String>(json['fileId']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      appliedAt: serializer.fromJson<DateTime>(json['appliedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'fileId': serializer.toJson<String>(fileId),
+      'fileName': serializer.toJson<String>(fileName),
+      'appliedAt': serializer.toJson<DateTime>(appliedAt),
+    };
+  }
+
+  AppliedDelta copyWith({
+    String? fileId,
+    String? fileName,
+    DateTime? appliedAt,
+  }) => AppliedDelta(
+    fileId: fileId ?? this.fileId,
+    fileName: fileName ?? this.fileName,
+    appliedAt: appliedAt ?? this.appliedAt,
+  );
+  AppliedDelta copyWithCompanion(AppliedDeltasCompanion data) {
+    return AppliedDelta(
+      fileId: data.fileId.present ? data.fileId.value : this.fileId,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      appliedAt: data.appliedAt.present ? data.appliedAt.value : this.appliedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AppliedDelta(')
+          ..write('fileId: $fileId, ')
+          ..write('fileName: $fileName, ')
+          ..write('appliedAt: $appliedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(fileId, fileName, appliedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AppliedDelta &&
+          other.fileId == this.fileId &&
+          other.fileName == this.fileName &&
+          other.appliedAt == this.appliedAt);
+}
+
+class AppliedDeltasCompanion extends UpdateCompanion<AppliedDelta> {
+  final Value<String> fileId;
+  final Value<String> fileName;
+  final Value<DateTime> appliedAt;
+  final Value<int> rowid;
+  const AppliedDeltasCompanion({
+    this.fileId = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.appliedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AppliedDeltasCompanion.insert({
+    required String fileId,
+    required String fileName,
+    this.appliedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : fileId = Value(fileId),
+       fileName = Value(fileName);
+  static Insertable<AppliedDelta> custom({
+    Expression<String>? fileId,
+    Expression<String>? fileName,
+    Expression<DateTime>? appliedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (fileId != null) 'file_id': fileId,
+      if (fileName != null) 'file_name': fileName,
+      if (appliedAt != null) 'applied_at': appliedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AppliedDeltasCompanion copyWith({
+    Value<String>? fileId,
+    Value<String>? fileName,
+    Value<DateTime>? appliedAt,
+    Value<int>? rowid,
+  }) {
+    return AppliedDeltasCompanion(
+      fileId: fileId ?? this.fileId,
+      fileName: fileName ?? this.fileName,
+      appliedAt: appliedAt ?? this.appliedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (fileId.present) {
+      map['file_id'] = Variable<String>(fileId.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (appliedAt.present) {
+      map['applied_at'] = Variable<DateTime>(appliedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AppliedDeltasCompanion(')
+          ..write('fileId: $fileId, ')
+          ..write('fileName: $fileName, ')
+          ..write('appliedAt: $appliedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncIdAliasesTable extends SyncIdAliases
+    with TableInfo<$SyncIdAliasesTable, SyncIdAliase> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncIdAliasesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _entityMeta = const VerificationMeta('entity');
+  @override
+  late final GeneratedColumn<String> entity = GeneratedColumn<String>(
+    'entity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _retiredSyncIdMeta = const VerificationMeta(
+    'retiredSyncId',
+  );
+  @override
+  late final GeneratedColumn<String> retiredSyncId = GeneratedColumn<String>(
+    'retired_sync_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _canonicalSyncIdMeta = const VerificationMeta(
+    'canonicalSyncId',
+  );
+  @override
+  late final GeneratedColumn<String> canonicalSyncId = GeneratedColumn<String>(
+    'canonical_sync_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    entity,
+    retiredSyncId,
+    canonicalSyncId,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_id_aliases';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncIdAliase> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('entity')) {
+      context.handle(
+        _entityMeta,
+        entity.isAcceptableOrUnknown(data['entity']!, _entityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityMeta);
+    }
+    if (data.containsKey('retired_sync_id')) {
+      context.handle(
+        _retiredSyncIdMeta,
+        retiredSyncId.isAcceptableOrUnknown(
+          data['retired_sync_id']!,
+          _retiredSyncIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_retiredSyncIdMeta);
+    }
+    if (data.containsKey('canonical_sync_id')) {
+      context.handle(
+        _canonicalSyncIdMeta,
+        canonicalSyncId.isAcceptableOrUnknown(
+          data['canonical_sync_id']!,
+          _canonicalSyncIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_canonicalSyncIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {entity, retiredSyncId};
+  @override
+  SyncIdAliase map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncIdAliase(
+      entity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity'],
+      )!,
+      retiredSyncId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}retired_sync_id'],
+      )!,
+      canonicalSyncId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}canonical_sync_id'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncIdAliasesTable createAlias(String alias) {
+    return $SyncIdAliasesTable(attachedDatabase, alias);
+  }
+}
+
+class SyncIdAliase extends DataClass implements Insertable<SyncIdAliase> {
+  final String entity;
+  final String retiredSyncId;
+  final String canonicalSyncId;
+  const SyncIdAliase({
+    required this.entity,
+    required this.retiredSyncId,
+    required this.canonicalSyncId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['entity'] = Variable<String>(entity);
+    map['retired_sync_id'] = Variable<String>(retiredSyncId);
+    map['canonical_sync_id'] = Variable<String>(canonicalSyncId);
+    return map;
+  }
+
+  SyncIdAliasesCompanion toCompanion(bool nullToAbsent) {
+    return SyncIdAliasesCompanion(
+      entity: Value(entity),
+      retiredSyncId: Value(retiredSyncId),
+      canonicalSyncId: Value(canonicalSyncId),
+    );
+  }
+
+  factory SyncIdAliase.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncIdAliase(
+      entity: serializer.fromJson<String>(json['entity']),
+      retiredSyncId: serializer.fromJson<String>(json['retiredSyncId']),
+      canonicalSyncId: serializer.fromJson<String>(json['canonicalSyncId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'entity': serializer.toJson<String>(entity),
+      'retiredSyncId': serializer.toJson<String>(retiredSyncId),
+      'canonicalSyncId': serializer.toJson<String>(canonicalSyncId),
+    };
+  }
+
+  SyncIdAliase copyWith({
+    String? entity,
+    String? retiredSyncId,
+    String? canonicalSyncId,
+  }) => SyncIdAliase(
+    entity: entity ?? this.entity,
+    retiredSyncId: retiredSyncId ?? this.retiredSyncId,
+    canonicalSyncId: canonicalSyncId ?? this.canonicalSyncId,
+  );
+  SyncIdAliase copyWithCompanion(SyncIdAliasesCompanion data) {
+    return SyncIdAliase(
+      entity: data.entity.present ? data.entity.value : this.entity,
+      retiredSyncId: data.retiredSyncId.present
+          ? data.retiredSyncId.value
+          : this.retiredSyncId,
+      canonicalSyncId: data.canonicalSyncId.present
+          ? data.canonicalSyncId.value
+          : this.canonicalSyncId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncIdAliase(')
+          ..write('entity: $entity, ')
+          ..write('retiredSyncId: $retiredSyncId, ')
+          ..write('canonicalSyncId: $canonicalSyncId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(entity, retiredSyncId, canonicalSyncId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncIdAliase &&
+          other.entity == this.entity &&
+          other.retiredSyncId == this.retiredSyncId &&
+          other.canonicalSyncId == this.canonicalSyncId);
+}
+
+class SyncIdAliasesCompanion extends UpdateCompanion<SyncIdAliase> {
+  final Value<String> entity;
+  final Value<String> retiredSyncId;
+  final Value<String> canonicalSyncId;
+  final Value<int> rowid;
+  const SyncIdAliasesCompanion({
+    this.entity = const Value.absent(),
+    this.retiredSyncId = const Value.absent(),
+    this.canonicalSyncId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncIdAliasesCompanion.insert({
+    required String entity,
+    required String retiredSyncId,
+    required String canonicalSyncId,
+    this.rowid = const Value.absent(),
+  }) : entity = Value(entity),
+       retiredSyncId = Value(retiredSyncId),
+       canonicalSyncId = Value(canonicalSyncId);
+  static Insertable<SyncIdAliase> custom({
+    Expression<String>? entity,
+    Expression<String>? retiredSyncId,
+    Expression<String>? canonicalSyncId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (entity != null) 'entity': entity,
+      if (retiredSyncId != null) 'retired_sync_id': retiredSyncId,
+      if (canonicalSyncId != null) 'canonical_sync_id': canonicalSyncId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncIdAliasesCompanion copyWith({
+    Value<String>? entity,
+    Value<String>? retiredSyncId,
+    Value<String>? canonicalSyncId,
+    Value<int>? rowid,
+  }) {
+    return SyncIdAliasesCompanion(
+      entity: entity ?? this.entity,
+      retiredSyncId: retiredSyncId ?? this.retiredSyncId,
+      canonicalSyncId: canonicalSyncId ?? this.canonicalSyncId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (entity.present) {
+      map['entity'] = Variable<String>(entity.value);
+    }
+    if (retiredSyncId.present) {
+      map['retired_sync_id'] = Variable<String>(retiredSyncId.value);
+    }
+    if (canonicalSyncId.present) {
+      map['canonical_sync_id'] = Variable<String>(canonicalSyncId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncIdAliasesCompanion(')
+          ..write('entity: $entity, ')
+          ..write('retiredSyncId: $retiredSyncId, ')
+          ..write('canonicalSyncId: $canonicalSyncId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $NoteTemplatesTable extends NoteTemplates
     with TableInfo<$NoteTemplatesTable, NoteTemplate> {
   @override
@@ -2765,6 +3359,18 @@ class $NoteTemplatesTable extends NoteTemplates
     requiredDuringInsert: false,
     defaultValue: currentDateAndTime,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2773,6 +3379,7 @@ class $NoteTemplatesTable extends NoteTemplates
     content,
     plainText,
     createdAt,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2823,6 +3430,12 @@ class $NoteTemplatesTable extends NoteTemplates
         createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
       );
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -2856,6 +3469,10 @@ class $NoteTemplatesTable extends NoteTemplates
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
     );
   }
 
@@ -2872,6 +3489,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
   final String content;
   final String plainText;
   final DateTime createdAt;
+  final DateTime updatedAt;
   const NoteTemplate({
     required this.id,
     required this.name,
@@ -2879,6 +3497,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     required this.content,
     required this.plainText,
     required this.createdAt,
+    required this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2889,6 +3508,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     map['content'] = Variable<String>(content);
     map['plain_text'] = Variable<String>(plainText);
     map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
 
@@ -2900,6 +3520,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       content: Value(content),
       plainText: Value(plainText),
       createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
     );
   }
 
@@ -2915,6 +3536,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       content: serializer.fromJson<String>(json['content']),
       plainText: serializer.fromJson<String>(json['plainText']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
   @override
@@ -2927,6 +3549,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       'content': serializer.toJson<String>(content),
       'plainText': serializer.toJson<String>(plainText),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
 
@@ -2937,6 +3560,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     String? content,
     String? plainText,
     DateTime? createdAt,
+    DateTime? updatedAt,
   }) => NoteTemplate(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -2944,6 +3568,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
     content: content ?? this.content,
     plainText: plainText ?? this.plainText,
     createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
   NoteTemplate copyWithCompanion(NoteTemplatesCompanion data) {
     return NoteTemplate(
@@ -2953,6 +3578,7 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
       content: data.content.present ? data.content.value : this.content,
       plainText: data.plainText.present ? data.plainText.value : this.plainText,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -2964,14 +3590,15 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, name, title, content, plainText, createdAt);
+      Object.hash(id, name, title, content, plainText, createdAt, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2981,7 +3608,8 @@ class NoteTemplate extends DataClass implements Insertable<NoteTemplate> {
           other.title == this.title &&
           other.content == this.content &&
           other.plainText == this.plainText &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
@@ -2991,6 +3619,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
   final Value<String> content;
   final Value<String> plainText;
   final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
   const NoteTemplatesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -2998,6 +3627,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     this.content = const Value.absent(),
     this.plainText = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   });
   NoteTemplatesCompanion.insert({
     this.id = const Value.absent(),
@@ -3006,6 +3636,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     required String content,
     this.plainText = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   }) : name = Value(name),
        content = Value(content);
   static Insertable<NoteTemplate> custom({
@@ -3015,6 +3646,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     Expression<String>? content,
     Expression<String>? plainText,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3023,6 +3655,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
       if (content != null) 'content': content,
       if (plainText != null) 'plain_text': plainText,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
 
@@ -3033,6 +3666,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     Value<String>? content,
     Value<String>? plainText,
     Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
   }) {
     return NoteTemplatesCompanion(
       id: id ?? this.id,
@@ -3041,6 +3675,7 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
       content: content ?? this.content,
       plainText: plainText ?? this.plainText,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -3065,6 +3700,9 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
     return map;
   }
 
@@ -3076,7 +3714,8 @@ class NoteTemplatesCompanion extends UpdateCompanion<NoteTemplate> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -3144,6 +3783,30 @@ class $NoteVersionsTable extends NoteVersions
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isCheckpointMeta = const VerificationMeta(
+    'isCheckpoint',
+  );
+  @override
+  late final GeneratedColumn<bool> isCheckpoint = GeneratedColumn<bool>(
+    'is_checkpoint',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_checkpoint" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3163,6 +3826,8 @@ class $NoteVersionsTable extends NoteVersions
     title,
     content,
     plainText,
+    label,
+    isCheckpoint,
     createdAt,
   ];
   @override
@@ -3212,6 +3877,21 @@ class $NoteVersionsTable extends NoteVersions
     } else if (isInserting) {
       context.missing(_plainTextMeta);
     }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    }
+    if (data.containsKey('is_checkpoint')) {
+      context.handle(
+        _isCheckpointMeta,
+        isCheckpoint.isAcceptableOrUnknown(
+          data['is_checkpoint']!,
+          _isCheckpointMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3247,6 +3927,14 @@ class $NoteVersionsTable extends NoteVersions
         DriftSqlType.string,
         data['${effectivePrefix}plain_text'],
       )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      ),
+      isCheckpoint: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_checkpoint'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -3266,6 +3954,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
   final String title;
   final String content;
   final String plainText;
+  final String? label;
+  final bool isCheckpoint;
   final DateTime createdAt;
   const NoteVersion({
     required this.id,
@@ -3273,6 +3963,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     required this.title,
     required this.content,
     required this.plainText,
+    this.label,
+    required this.isCheckpoint,
     required this.createdAt,
   });
   @override
@@ -3283,6 +3975,10 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     map['title'] = Variable<String>(title);
     map['content'] = Variable<String>(content);
     map['plain_text'] = Variable<String>(plainText);
+    if (!nullToAbsent || label != null) {
+      map['label'] = Variable<String>(label);
+    }
+    map['is_checkpoint'] = Variable<bool>(isCheckpoint);
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -3294,6 +3990,10 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: Value(title),
       content: Value(content),
       plainText: Value(plainText),
+      label: label == null && nullToAbsent
+          ? const Value.absent()
+          : Value(label),
+      isCheckpoint: Value(isCheckpoint),
       createdAt: Value(createdAt),
     );
   }
@@ -3309,6 +4009,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: serializer.fromJson<String>(json['title']),
       content: serializer.fromJson<String>(json['content']),
       plainText: serializer.fromJson<String>(json['plainText']),
+      label: serializer.fromJson<String?>(json['label']),
+      isCheckpoint: serializer.fromJson<bool>(json['isCheckpoint']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -3321,6 +4023,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       'title': serializer.toJson<String>(title),
       'content': serializer.toJson<String>(content),
       'plainText': serializer.toJson<String>(plainText),
+      'label': serializer.toJson<String?>(label),
+      'isCheckpoint': serializer.toJson<bool>(isCheckpoint),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -3331,6 +4035,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     String? title,
     String? content,
     String? plainText,
+    Value<String?> label = const Value.absent(),
+    bool? isCheckpoint,
     DateTime? createdAt,
   }) => NoteVersion(
     id: id ?? this.id,
@@ -3338,6 +4044,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     title: title ?? this.title,
     content: content ?? this.content,
     plainText: plainText ?? this.plainText,
+    label: label.present ? label.value : this.label,
+    isCheckpoint: isCheckpoint ?? this.isCheckpoint,
     createdAt: createdAt ?? this.createdAt,
   );
   NoteVersion copyWithCompanion(NoteVersionsCompanion data) {
@@ -3347,6 +4055,10 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: data.title.present ? data.title.value : this.title,
       content: data.content.present ? data.content.value : this.content,
       plainText: data.plainText.present ? data.plainText.value : this.plainText,
+      label: data.label.present ? data.label.value : this.label,
+      isCheckpoint: data.isCheckpoint.present
+          ? data.isCheckpoint.value
+          : this.isCheckpoint,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -3359,14 +4071,24 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
+          ..write('label: $label, ')
+          ..write('isCheckpoint: $isCheckpoint, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, noteId, title, content, plainText, createdAt);
+  int get hashCode => Object.hash(
+    id,
+    noteId,
+    title,
+    content,
+    plainText,
+    label,
+    isCheckpoint,
+    createdAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3376,6 +4098,8 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
           other.title == this.title &&
           other.content == this.content &&
           other.plainText == this.plainText &&
+          other.label == this.label &&
+          other.isCheckpoint == this.isCheckpoint &&
           other.createdAt == this.createdAt);
 }
 
@@ -3385,6 +4109,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
   final Value<String> title;
   final Value<String> content;
   final Value<String> plainText;
+  final Value<String?> label;
+  final Value<bool> isCheckpoint;
   final Value<DateTime> createdAt;
   const NoteVersionsCompanion({
     this.id = const Value.absent(),
@@ -3392,6 +4118,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     this.title = const Value.absent(),
     this.content = const Value.absent(),
     this.plainText = const Value.absent(),
+    this.label = const Value.absent(),
+    this.isCheckpoint = const Value.absent(),
     this.createdAt = const Value.absent(),
   });
   NoteVersionsCompanion.insert({
@@ -3400,6 +4128,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     required String title,
     required String content,
     required String plainText,
+    this.label = const Value.absent(),
+    this.isCheckpoint = const Value.absent(),
     this.createdAt = const Value.absent(),
   }) : noteId = Value(noteId),
        title = Value(title),
@@ -3411,6 +4141,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     Expression<String>? title,
     Expression<String>? content,
     Expression<String>? plainText,
+    Expression<String>? label,
+    Expression<bool>? isCheckpoint,
     Expression<DateTime>? createdAt,
   }) {
     return RawValuesInsertable({
@@ -3419,6 +4151,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
       if (title != null) 'title': title,
       if (content != null) 'content': content,
       if (plainText != null) 'plain_text': plainText,
+      if (label != null) 'label': label,
+      if (isCheckpoint != null) 'is_checkpoint': isCheckpoint,
       if (createdAt != null) 'created_at': createdAt,
     });
   }
@@ -3429,6 +4163,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     Value<String>? title,
     Value<String>? content,
     Value<String>? plainText,
+    Value<String?>? label,
+    Value<bool>? isCheckpoint,
     Value<DateTime>? createdAt,
   }) {
     return NoteVersionsCompanion(
@@ -3437,6 +4173,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
       title: title ?? this.title,
       content: content ?? this.content,
       plainText: plainText ?? this.plainText,
+      label: label ?? this.label,
+      isCheckpoint: isCheckpoint ?? this.isCheckpoint,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -3459,6 +4197,12 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     if (plainText.present) {
       map['plain_text'] = Variable<String>(plainText.value);
     }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (isCheckpoint.present) {
+      map['is_checkpoint'] = Variable<bool>(isCheckpoint.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3473,6 +4217,8 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
+          ..write('label: $label, ')
+          ..write('isCheckpoint: $isCheckpoint, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -3947,6 +4693,18 @@ class $RemindersTable extends Reminders
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _recurrenceMeta = const VerificationMeta(
+    'recurrence',
+  );
+  @override
+  late final GeneratedColumn<String> recurrence = GeneratedColumn<String>(
+    'recurrence',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('none'),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3959,6 +4717,17 @@ class $RemindersTable extends Reminders
     requiredDuringInsert: false,
     defaultValue: currentDateAndTime,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3966,7 +4735,9 @@ class $RemindersTable extends Reminders
     remindAt,
     message,
     done,
+    recurrence,
     createdAt,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4011,10 +4782,22 @@ class $RemindersTable extends Reminders
         done.isAcceptableOrUnknown(data['done']!, _doneMeta),
       );
     }
+    if (data.containsKey('recurrence')) {
+      context.handle(
+        _recurrenceMeta,
+        recurrence.isAcceptableOrUnknown(data['recurrence']!, _recurrenceMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
         createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
       );
     }
     return context;
@@ -4046,10 +4829,18 @@ class $RemindersTable extends Reminders
         DriftSqlType.bool,
         data['${effectivePrefix}done'],
       )!,
+      recurrence: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recurrence'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
     );
   }
 
@@ -4065,14 +4856,18 @@ class Reminder extends DataClass implements Insertable<Reminder> {
   final DateTime remindAt;
   final String message;
   final bool done;
+  final String recurrence;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   const Reminder({
     required this.id,
     required this.noteId,
     required this.remindAt,
     required this.message,
     required this.done,
+    required this.recurrence,
     required this.createdAt,
+    this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4082,7 +4877,11 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     map['remind_at'] = Variable<DateTime>(remindAt);
     map['message'] = Variable<String>(message);
     map['done'] = Variable<bool>(done);
+    map['recurrence'] = Variable<String>(recurrence);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
     return map;
   }
 
@@ -4093,7 +4892,11 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       remindAt: Value(remindAt),
       message: Value(message),
       done: Value(done),
+      recurrence: Value(recurrence),
       createdAt: Value(createdAt),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
     );
   }
 
@@ -4108,7 +4911,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       remindAt: serializer.fromJson<DateTime>(json['remindAt']),
       message: serializer.fromJson<String>(json['message']),
       done: serializer.fromJson<bool>(json['done']),
+      recurrence: serializer.fromJson<String>(json['recurrence']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
     );
   }
   @override
@@ -4120,7 +4925,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       'remindAt': serializer.toJson<DateTime>(remindAt),
       'message': serializer.toJson<String>(message),
       'done': serializer.toJson<bool>(done),
+      'recurrence': serializer.toJson<String>(recurrence),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
     };
   }
 
@@ -4130,14 +4937,18 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     DateTime? remindAt,
     String? message,
     bool? done,
+    String? recurrence,
     DateTime? createdAt,
+    Value<DateTime?> updatedAt = const Value.absent(),
   }) => Reminder(
     id: id ?? this.id,
     noteId: noteId ?? this.noteId,
     remindAt: remindAt ?? this.remindAt,
     message: message ?? this.message,
     done: done ?? this.done,
+    recurrence: recurrence ?? this.recurrence,
     createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
   );
   Reminder copyWithCompanion(RemindersCompanion data) {
     return Reminder(
@@ -4146,7 +4957,11 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       remindAt: data.remindAt.present ? data.remindAt.value : this.remindAt,
       message: data.message.present ? data.message.value : this.message,
       done: data.done.present ? data.done.value : this.done,
+      recurrence: data.recurrence.present
+          ? data.recurrence.value
+          : this.recurrence,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -4158,14 +4973,24 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           ..write('remindAt: $remindAt, ')
           ..write('message: $message, ')
           ..write('done: $done, ')
-          ..write('createdAt: $createdAt')
+          ..write('recurrence: $recurrence, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, noteId, remindAt, message, done, createdAt);
+  int get hashCode => Object.hash(
+    id,
+    noteId,
+    remindAt,
+    message,
+    done,
+    recurrence,
+    createdAt,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4175,7 +5000,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           other.remindAt == this.remindAt &&
           other.message == this.message &&
           other.done == this.done &&
-          other.createdAt == this.createdAt);
+          other.recurrence == this.recurrence &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class RemindersCompanion extends UpdateCompanion<Reminder> {
@@ -4184,14 +5011,18 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
   final Value<DateTime> remindAt;
   final Value<String> message;
   final Value<bool> done;
+  final Value<String> recurrence;
   final Value<DateTime> createdAt;
+  final Value<DateTime?> updatedAt;
   const RemindersCompanion({
     this.id = const Value.absent(),
     this.noteId = const Value.absent(),
     this.remindAt = const Value.absent(),
     this.message = const Value.absent(),
     this.done = const Value.absent(),
+    this.recurrence = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   });
   RemindersCompanion.insert({
     this.id = const Value.absent(),
@@ -4199,7 +5030,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     required DateTime remindAt,
     this.message = const Value.absent(),
     this.done = const Value.absent(),
+    this.recurrence = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
   }) : noteId = Value(noteId),
        remindAt = Value(remindAt);
   static Insertable<Reminder> custom({
@@ -4208,7 +5041,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Expression<DateTime>? remindAt,
     Expression<String>? message,
     Expression<bool>? done,
+    Expression<String>? recurrence,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4216,7 +5051,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       if (remindAt != null) 'remind_at': remindAt,
       if (message != null) 'message': message,
       if (done != null) 'done': done,
+      if (recurrence != null) 'recurrence': recurrence,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
 
@@ -4226,7 +5063,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Value<DateTime>? remindAt,
     Value<String>? message,
     Value<bool>? done,
+    Value<String>? recurrence,
     Value<DateTime>? createdAt,
+    Value<DateTime?>? updatedAt,
   }) {
     return RemindersCompanion(
       id: id ?? this.id,
@@ -4234,7 +5073,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       remindAt: remindAt ?? this.remindAt,
       message: message ?? this.message,
       done: done ?? this.done,
+      recurrence: recurrence ?? this.recurrence,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -4256,8 +5097,14 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     if (done.present) {
       map['done'] = Variable<bool>(done.value);
     }
+    if (recurrence.present) {
+      map['recurrence'] = Variable<String>(recurrence.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
     return map;
   }
@@ -4270,7 +5117,374 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
           ..write('remindAt: $remindAt, ')
           ..write('message: $message, ')
           ..write('done: $done, ')
+          ..write('recurrence: $recurrence, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $MediaBlobsTable extends MediaBlobs
+    with TableInfo<$MediaBlobsTable, MediaBlob> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MediaBlobsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sha256Meta = const VerificationMeta('sha256');
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mimeTypeMeta = const VerificationMeta(
+    'mimeType',
+  );
+  @override
+  late final GeneratedColumn<String> mimeType = GeneratedColumn<String>(
+    'mime_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sizeMeta = const VerificationMeta('size');
+  @override
+  late final GeneratedColumn<int> size = GeneratedColumn<int>(
+    'size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bytesMeta = const VerificationMeta('bytes');
+  @override
+  late final GeneratedColumn<Uint8List> bytes = GeneratedColumn<Uint8List>(
+    'bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    sha256,
+    mimeType,
+    size,
+    bytes,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'media_blobs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MediaBlob> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('sha256')) {
+      context.handle(
+        _sha256Meta,
+        sha256.isAcceptableOrUnknown(data['sha256']!, _sha256Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_sha256Meta);
+    }
+    if (data.containsKey('mime_type')) {
+      context.handle(
+        _mimeTypeMeta,
+        mimeType.isAcceptableOrUnknown(data['mime_type']!, _mimeTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_mimeTypeMeta);
+    }
+    if (data.containsKey('size')) {
+      context.handle(
+        _sizeMeta,
+        size.isAcceptableOrUnknown(data['size']!, _sizeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sizeMeta);
+    }
+    if (data.containsKey('bytes')) {
+      context.handle(
+        _bytesMeta,
+        bytes.isAcceptableOrUnknown(data['bytes']!, _bytesMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bytesMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sha256};
+  @override
+  MediaBlob map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MediaBlob(
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      )!,
+      mimeType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mime_type'],
+      )!,
+      size: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size'],
+      )!,
+      bytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}bytes'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $MediaBlobsTable createAlias(String alias) {
+    return $MediaBlobsTable(attachedDatabase, alias);
+  }
+}
+
+class MediaBlob extends DataClass implements Insertable<MediaBlob> {
+  final String sha256;
+  final String mimeType;
+  final int size;
+  final Uint8List bytes;
+  final DateTime createdAt;
+  const MediaBlob({
+    required this.sha256,
+    required this.mimeType,
+    required this.size,
+    required this.bytes,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['sha256'] = Variable<String>(sha256);
+    map['mime_type'] = Variable<String>(mimeType);
+    map['size'] = Variable<int>(size);
+    map['bytes'] = Variable<Uint8List>(bytes);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  MediaBlobsCompanion toCompanion(bool nullToAbsent) {
+    return MediaBlobsCompanion(
+      sha256: Value(sha256),
+      mimeType: Value(mimeType),
+      size: Value(size),
+      bytes: Value(bytes),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory MediaBlob.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MediaBlob(
+      sha256: serializer.fromJson<String>(json['sha256']),
+      mimeType: serializer.fromJson<String>(json['mimeType']),
+      size: serializer.fromJson<int>(json['size']),
+      bytes: serializer.fromJson<Uint8List>(json['bytes']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'sha256': serializer.toJson<String>(sha256),
+      'mimeType': serializer.toJson<String>(mimeType),
+      'size': serializer.toJson<int>(size),
+      'bytes': serializer.toJson<Uint8List>(bytes),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  MediaBlob copyWith({
+    String? sha256,
+    String? mimeType,
+    int? size,
+    Uint8List? bytes,
+    DateTime? createdAt,
+  }) => MediaBlob(
+    sha256: sha256 ?? this.sha256,
+    mimeType: mimeType ?? this.mimeType,
+    size: size ?? this.size,
+    bytes: bytes ?? this.bytes,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  MediaBlob copyWithCompanion(MediaBlobsCompanion data) {
+    return MediaBlob(
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
+      size: data.size.present ? data.size.value : this.size,
+      bytes: data.bytes.present ? data.bytes.value : this.bytes,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MediaBlob(')
+          ..write('sha256: $sha256, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('size: $size, ')
+          ..write('bytes: $bytes, ')
           ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    sha256,
+    mimeType,
+    size,
+    $driftBlobEquality.hash(bytes),
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MediaBlob &&
+          other.sha256 == this.sha256 &&
+          other.mimeType == this.mimeType &&
+          other.size == this.size &&
+          $driftBlobEquality.equals(other.bytes, this.bytes) &&
+          other.createdAt == this.createdAt);
+}
+
+class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
+  final Value<String> sha256;
+  final Value<String> mimeType;
+  final Value<int> size;
+  final Value<Uint8List> bytes;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const MediaBlobsCompanion({
+    this.sha256 = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.size = const Value.absent(),
+    this.bytes = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MediaBlobsCompanion.insert({
+    required String sha256,
+    required String mimeType,
+    required int size,
+    required Uint8List bytes,
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : sha256 = Value(sha256),
+       mimeType = Value(mimeType),
+       size = Value(size),
+       bytes = Value(bytes);
+  static Insertable<MediaBlob> custom({
+    Expression<String>? sha256,
+    Expression<String>? mimeType,
+    Expression<int>? size,
+    Expression<Uint8List>? bytes,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sha256 != null) 'sha256': sha256,
+      if (mimeType != null) 'mime_type': mimeType,
+      if (size != null) 'size': size,
+      if (bytes != null) 'bytes': bytes,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MediaBlobsCompanion copyWith({
+    Value<String>? sha256,
+    Value<String>? mimeType,
+    Value<int>? size,
+    Value<Uint8List>? bytes,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return MediaBlobsCompanion(
+      sha256: sha256 ?? this.sha256,
+      mimeType: mimeType ?? this.mimeType,
+      size: size ?? this.size,
+      bytes: bytes ?? this.bytes,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (mimeType.present) {
+      map['mime_type'] = Variable<String>(mimeType.value);
+    }
+    if (size.present) {
+      map['size'] = Variable<int>(size.value);
+    }
+    if (bytes.present) {
+      map['bytes'] = Variable<Uint8List>(bytes.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MediaBlobsCompanion(')
+          ..write('sha256: $sha256, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('size: $size, ')
+          ..write('bytes: $bytes, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -5692,10 +6906,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettingsTable settings = $SettingsTable(this);
   late final $SyncIdsTable syncIds = $SyncIdsTable(this);
   late final $SyncTombstonesTable syncTombstones = $SyncTombstonesTable(this);
+  late final $AppliedDeltasTable appliedDeltas = $AppliedDeltasTable(this);
+  late final $SyncIdAliasesTable syncIdAliases = $SyncIdAliasesTable(this);
   late final $NoteTemplatesTable noteTemplates = $NoteTemplatesTable(this);
   late final $NoteVersionsTable noteVersions = $NoteVersionsTable(this);
   late final $RecoveryPointsTable recoveryPoints = $RecoveryPointsTable(this);
   late final $RemindersTable reminders = $RemindersTable(this);
+  late final $MediaBlobsTable mediaBlobs = $MediaBlobsTable(this);
   late final $AttachmentTextsTable attachmentTexts = $AttachmentTextsTable(
     this,
   );
@@ -5714,10 +6931,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     settings,
     syncIds,
     syncTombstones,
+    appliedDeltas,
+    syncIdAliases,
     noteTemplates,
     noteVersions,
     recoveryPoints,
     reminders,
+    mediaBlobs,
     attachmentTexts,
     noteImageTexts,
     noteConflicts,
@@ -7083,11 +8303,13 @@ typedef $$TagsTableCreateCompanionBuilder = TagsCompanion Function({
   Value<int> id,
   required String name,
   Value<String?> color,
+  Value<DateTime> updatedAt,
 });
 typedef $$TagsTableUpdateCompanionBuilder = TagsCompanion Function({
   Value<int> id,
   Value<String> name,
   Value<String?> color,
+  Value<DateTime> updatedAt,
 });
 
 final class $$TagsTableReferences
@@ -7134,6 +8356,11 @@ class $$TagsTableFilterComposer extends Composer<_$AppDatabase, $TagsTable> {
 
   ColumnFilters<String> get color => $composableBuilder(
     column: $table.color,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7185,6 +8412,11 @@ class $$TagsTableOrderingComposer extends Composer<_$AppDatabase, $TagsTable> {
     column: $table.color,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TagsTableAnnotationComposer
@@ -7204,6 +8436,9 @@ class $$TagsTableAnnotationComposer
 
   GeneratedColumn<String> get color =>
       $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   Expression<T> noteTagsRefs<T extends Object>(
     Expression<T> Function($$NoteTagsTableAnnotationComposer a) f,
@@ -7257,16 +8492,30 @@ class $$TagsTableTableManager
               $$TagsTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$TagsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> name = const Value.absent(),
-            Value<String?> color = const Value.absent(),
-          }) => TagsCompanion(id: id, name: name, color: color),
-          createCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            required String name,
-            Value<String?> color = const Value.absent(),
-          }) => TagsCompanion.insert(id: id, name: name, color: color),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> color = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => TagsCompanion(
+                id: id,
+                name: name,
+                color: color,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String name,
+                Value<String?> color = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => TagsCompanion.insert(
+                id: id,
+                name: name,
+                color: color,
+                updatedAt: updatedAt,
+              ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
@@ -8594,6 +9843,352 @@ typedef $$SyncTombstonesTableProcessedTableManager =
       SyncTombstone,
       PrefetchHooks Function()
     >;
+typedef $$AppliedDeltasTableCreateCompanionBuilder =
+    AppliedDeltasCompanion Function({
+      required String fileId,
+      required String fileName,
+      Value<DateTime> appliedAt,
+      Value<int> rowid,
+    });
+typedef $$AppliedDeltasTableUpdateCompanionBuilder =
+    AppliedDeltasCompanion Function({
+      Value<String> fileId,
+      Value<String> fileName,
+      Value<DateTime> appliedAt,
+      Value<int> rowid,
+    });
+
+class $$AppliedDeltasTableFilterComposer
+    extends Composer<_$AppDatabase, $AppliedDeltasTable> {
+  $$AppliedDeltasTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get fileId => $composableBuilder(
+    column: $table.fileId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get appliedAt => $composableBuilder(
+    column: $table.appliedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AppliedDeltasTableOrderingComposer
+    extends Composer<_$AppDatabase, $AppliedDeltasTable> {
+  $$AppliedDeltasTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get fileId => $composableBuilder(
+    column: $table.fileId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get appliedAt => $composableBuilder(
+    column: $table.appliedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AppliedDeltasTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AppliedDeltasTable> {
+  $$AppliedDeltasTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get fileId =>
+      $composableBuilder(column: $table.fileId, builder: (column) => column);
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get appliedAt =>
+      $composableBuilder(column: $table.appliedAt, builder: (column) => column);
+}
+
+class $$AppliedDeltasTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AppliedDeltasTable,
+          AppliedDelta,
+          $$AppliedDeltasTableFilterComposer,
+          $$AppliedDeltasTableOrderingComposer,
+          $$AppliedDeltasTableAnnotationComposer,
+          $$AppliedDeltasTableCreateCompanionBuilder,
+          $$AppliedDeltasTableUpdateCompanionBuilder,
+          (
+            AppliedDelta,
+            BaseReferences<_$AppDatabase, $AppliedDeltasTable, AppliedDelta>,
+          ),
+          AppliedDelta,
+          PrefetchHooks Function()
+        > {
+  $$AppliedDeltasTableTableManager(_$AppDatabase db, $AppliedDeltasTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AppliedDeltasTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AppliedDeltasTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AppliedDeltasTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> fileId = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<DateTime> appliedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AppliedDeltasCompanion(
+                fileId: fileId,
+                fileName: fileName,
+                appliedAt: appliedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String fileId,
+                required String fileName,
+                Value<DateTime> appliedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AppliedDeltasCompanion.insert(
+                fileId: fileId,
+                fileName: fileName,
+                appliedAt: appliedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AppliedDeltasTable, AppliedDelta>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $AppliedDeltasTable,
+                    AppliedDelta
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AppliedDeltasTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AppliedDeltasTable,
+      AppliedDelta,
+      $$AppliedDeltasTableFilterComposer,
+      $$AppliedDeltasTableOrderingComposer,
+      $$AppliedDeltasTableAnnotationComposer,
+      $$AppliedDeltasTableCreateCompanionBuilder,
+      $$AppliedDeltasTableUpdateCompanionBuilder,
+      (
+        AppliedDelta,
+        BaseReferences<_$AppDatabase, $AppliedDeltasTable, AppliedDelta>,
+      ),
+      AppliedDelta,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncIdAliasesTableCreateCompanionBuilder =
+    SyncIdAliasesCompanion Function({
+      required String entity,
+      required String retiredSyncId,
+      required String canonicalSyncId,
+      Value<int> rowid,
+    });
+typedef $$SyncIdAliasesTableUpdateCompanionBuilder =
+    SyncIdAliasesCompanion Function({
+      Value<String> entity,
+      Value<String> retiredSyncId,
+      Value<String> canonicalSyncId,
+      Value<int> rowid,
+    });
+
+class $$SyncIdAliasesTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncIdAliasesTable> {
+  $$SyncIdAliasesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get retiredSyncId => $composableBuilder(
+    column: $table.retiredSyncId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get canonicalSyncId => $composableBuilder(
+    column: $table.canonicalSyncId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncIdAliasesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncIdAliasesTable> {
+  $$SyncIdAliasesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get retiredSyncId => $composableBuilder(
+    column: $table.retiredSyncId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get canonicalSyncId => $composableBuilder(
+    column: $table.canonicalSyncId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncIdAliasesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncIdAliasesTable> {
+  $$SyncIdAliasesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get entity =>
+      $composableBuilder(column: $table.entity, builder: (column) => column);
+
+  GeneratedColumn<String> get retiredSyncId => $composableBuilder(
+    column: $table.retiredSyncId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get canonicalSyncId => $composableBuilder(
+    column: $table.canonicalSyncId,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncIdAliasesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncIdAliasesTable,
+          SyncIdAliase,
+          $$SyncIdAliasesTableFilterComposer,
+          $$SyncIdAliasesTableOrderingComposer,
+          $$SyncIdAliasesTableAnnotationComposer,
+          $$SyncIdAliasesTableCreateCompanionBuilder,
+          $$SyncIdAliasesTableUpdateCompanionBuilder,
+          (
+            SyncIdAliase,
+            BaseReferences<_$AppDatabase, $SyncIdAliasesTable, SyncIdAliase>,
+          ),
+          SyncIdAliase,
+          PrefetchHooks Function()
+        > {
+  $$SyncIdAliasesTableTableManager(_$AppDatabase db, $SyncIdAliasesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncIdAliasesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncIdAliasesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncIdAliasesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> entity = const Value.absent(),
+                Value<String> retiredSyncId = const Value.absent(),
+                Value<String> canonicalSyncId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncIdAliasesCompanion(
+                entity: entity,
+                retiredSyncId: retiredSyncId,
+                canonicalSyncId: canonicalSyncId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String entity,
+                required String retiredSyncId,
+                required String canonicalSyncId,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncIdAliasesCompanion.insert(
+                entity: entity,
+                retiredSyncId: retiredSyncId,
+                canonicalSyncId: canonicalSyncId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncIdAliasesTable, SyncIdAliase>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncIdAliasesTable,
+                    SyncIdAliase
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncIdAliasesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncIdAliasesTable,
+      SyncIdAliase,
+      $$SyncIdAliasesTableFilterComposer,
+      $$SyncIdAliasesTableOrderingComposer,
+      $$SyncIdAliasesTableAnnotationComposer,
+      $$SyncIdAliasesTableCreateCompanionBuilder,
+      $$SyncIdAliasesTableUpdateCompanionBuilder,
+      (
+        SyncIdAliase,
+        BaseReferences<_$AppDatabase, $SyncIdAliasesTable, SyncIdAliase>,
+      ),
+      SyncIdAliase,
+      PrefetchHooks Function()
+    >;
 typedef $$NoteTemplatesTableCreateCompanionBuilder =
     NoteTemplatesCompanion Function({
       Value<int> id,
@@ -8602,6 +10197,7 @@ typedef $$NoteTemplatesTableCreateCompanionBuilder =
       required String content,
       Value<String> plainText,
       Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
     });
 typedef $$NoteTemplatesTableUpdateCompanionBuilder =
     NoteTemplatesCompanion Function({
@@ -8611,6 +10207,7 @@ typedef $$NoteTemplatesTableUpdateCompanionBuilder =
       Value<String> content,
       Value<String> plainText,
       Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
     });
 
 class $$NoteTemplatesTableFilterComposer
@@ -8649,6 +10246,11 @@ class $$NoteTemplatesTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8691,6 +10293,11 @@ class $$NoteTemplatesTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$NoteTemplatesTableAnnotationComposer
@@ -8719,6 +10326,9 @@ class $$NoteTemplatesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
 
 class $$NoteTemplatesTableTableManager
@@ -8758,6 +10368,7 @@ class $$NoteTemplatesTableTableManager
                 Value<String> content = const Value.absent(),
                 Value<String> plainText = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
               }) => NoteTemplatesCompanion(
                 id: id,
                 name: name,
@@ -8765,6 +10376,7 @@ class $$NoteTemplatesTableTableManager
                 content: content,
                 plainText: plainText,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           createCompanionCallback:
               ({
@@ -8774,6 +10386,7 @@ class $$NoteTemplatesTableTableManager
                 required String content,
                 Value<String> plainText = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
               }) => NoteTemplatesCompanion.insert(
                 id: id,
                 name: name,
@@ -8781,6 +10394,7 @@ class $$NoteTemplatesTableTableManager
                 content: content,
                 plainText: plainText,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -8823,6 +10437,8 @@ typedef $$NoteVersionsTableCreateCompanionBuilder =
       required String title,
       required String content,
       required String plainText,
+      Value<String?> label,
+      Value<bool> isCheckpoint,
       Value<DateTime> createdAt,
     });
 typedef $$NoteVersionsTableUpdateCompanionBuilder =
@@ -8832,6 +10448,8 @@ typedef $$NoteVersionsTableUpdateCompanionBuilder =
       Value<String> title,
       Value<String> content,
       Value<String> plainText,
+      Value<String?> label,
+      Value<bool> isCheckpoint,
       Value<DateTime> createdAt,
     });
 
@@ -8883,6 +10501,16 @@ class $$NoteVersionsTableFilterComposer
 
   ColumnFilters<String> get plainText => $composableBuilder(
     column: $table.plainText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isCheckpoint => $composableBuilder(
+    column: $table.isCheckpoint,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8944,6 +10572,16 @@ class $$NoteVersionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isCheckpoint => $composableBuilder(
+    column: $table.isCheckpoint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -8993,6 +10631,14 @@ class $$NoteVersionsTableAnnotationComposer
 
   GeneratedColumn<String> get plainText =>
       $composableBuilder(column: $table.plainText, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<bool> get isCheckpoint => $composableBuilder(
+    column: $table.isCheckpoint,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -9054,6 +10700,8 @@ class $$NoteVersionsTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String> content = const Value.absent(),
                 Value<String> plainText = const Value.absent(),
+                Value<String?> label = const Value.absent(),
+                Value<bool> isCheckpoint = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
               }) => NoteVersionsCompanion(
                 id: id,
@@ -9061,6 +10709,8 @@ class $$NoteVersionsTableTableManager
                 title: title,
                 content: content,
                 plainText: plainText,
+                label: label,
+                isCheckpoint: isCheckpoint,
                 createdAt: createdAt,
               ),
           createCompanionCallback:
@@ -9070,6 +10720,8 @@ class $$NoteVersionsTableTableManager
                 required String title,
                 required String content,
                 required String plainText,
+                Value<String?> label = const Value.absent(),
+                Value<bool> isCheckpoint = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
               }) => NoteVersionsCompanion.insert(
                 id: id,
@@ -9077,6 +10729,8 @@ class $$NoteVersionsTableTableManager
                 title: title,
                 content: content,
                 plainText: plainText,
+                label: label,
+                isCheckpoint: isCheckpoint,
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0
@@ -9376,7 +11030,9 @@ typedef $$RemindersTableCreateCompanionBuilder = RemindersCompanion Function({
   required DateTime remindAt,
   Value<String> message,
   Value<bool> done,
+  Value<String> recurrence,
   Value<DateTime> createdAt,
+  Value<DateTime?> updatedAt,
 });
 typedef $$RemindersTableUpdateCompanionBuilder = RemindersCompanion Function({
   Value<int> id,
@@ -9384,7 +11040,9 @@ typedef $$RemindersTableUpdateCompanionBuilder = RemindersCompanion Function({
   Value<DateTime> remindAt,
   Value<String> message,
   Value<bool> done,
+  Value<String> recurrence,
   Value<DateTime> createdAt,
+  Value<DateTime?> updatedAt,
 });
 
 final class $$RemindersTableReferences
@@ -9438,8 +11096,18 @@ class $$RemindersTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9496,8 +11164,18 @@ class $$RemindersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -9546,8 +11224,16 @@ class $$RemindersTableAnnotationComposer
   GeneratedColumn<bool> get done =>
       $composableBuilder(column: $table.done, builder: (column) => column);
 
+  GeneratedColumn<String> get recurrence => $composableBuilder(
+    column: $table.recurrence,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
   $$NotesTableAnnotationComposer get noteId {
     final $$NotesTableAnnotationComposer composer = $composerBuilder(
@@ -9606,14 +11292,18 @@ class $$RemindersTableTableManager
                 Value<DateTime> remindAt = const Value.absent(),
                 Value<String> message = const Value.absent(),
                 Value<bool> done = const Value.absent(),
+                Value<String> recurrence = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
               }) => RemindersCompanion(
                 id: id,
                 noteId: noteId,
                 remindAt: remindAt,
                 message: message,
                 done: done,
+                recurrence: recurrence,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           createCompanionCallback:
               ({
@@ -9622,14 +11312,18 @@ class $$RemindersTableTableManager
                 required DateTime remindAt,
                 Value<String> message = const Value.absent(),
                 Value<bool> done = const Value.absent(),
+                Value<String> recurrence = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
               }) => RemindersCompanion.insert(
                 id: id,
                 noteId: noteId,
                 remindAt: remindAt,
                 message: message,
                 done: done,
+                recurrence: recurrence,
                 createdAt: createdAt,
+                updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -9695,6 +11389,210 @@ typedef $$RemindersTableProcessedTableManager =
       (Reminder, $$RemindersTableReferences),
       Reminder,
       PrefetchHooks Function({bool noteId})
+    >;
+typedef $$MediaBlobsTableCreateCompanionBuilder = MediaBlobsCompanion Function({
+  required String sha256,
+  required String mimeType,
+  required int size,
+  required Uint8List bytes,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+typedef $$MediaBlobsTableUpdateCompanionBuilder = MediaBlobsCompanion Function({
+  Value<String> sha256,
+  Value<String> mimeType,
+  Value<int> size,
+  Value<Uint8List> bytes,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+
+class $$MediaBlobsTableFilterComposer
+    extends Composer<_$AppDatabase, $MediaBlobsTable> {
+  $$MediaBlobsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get bytes => $composableBuilder(
+    column: $table.bytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MediaBlobsTableOrderingComposer
+    extends Composer<_$AppDatabase, $MediaBlobsTable> {
+  $$MediaBlobsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get bytes => $composableBuilder(
+    column: $table.bytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MediaBlobsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MediaBlobsTable> {
+  $$MediaBlobsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => column);
+
+  GeneratedColumn<int> get size =>
+      $composableBuilder(column: $table.size, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get bytes =>
+      $composableBuilder(column: $table.bytes, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$MediaBlobsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MediaBlobsTable,
+          MediaBlob,
+          $$MediaBlobsTableFilterComposer,
+          $$MediaBlobsTableOrderingComposer,
+          $$MediaBlobsTableAnnotationComposer,
+          $$MediaBlobsTableCreateCompanionBuilder,
+          $$MediaBlobsTableUpdateCompanionBuilder,
+          (
+            MediaBlob,
+            BaseReferences<_$AppDatabase, $MediaBlobsTable, MediaBlob>,
+          ),
+          MediaBlob,
+          PrefetchHooks Function()
+        > {
+  $$MediaBlobsTableTableManager(_$AppDatabase db, $MediaBlobsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MediaBlobsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MediaBlobsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MediaBlobsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> sha256 = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<Uint8List> bytes = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MediaBlobsCompanion(
+                sha256: sha256,
+                mimeType: mimeType,
+                size: size,
+                bytes: bytes,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String sha256,
+                required String mimeType,
+                required int size,
+                required Uint8List bytes,
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MediaBlobsCompanion.insert(
+                sha256: sha256,
+                mimeType: mimeType,
+                size: size,
+                bytes: bytes,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MediaBlobsTable, MediaBlob>(table),
+                  BaseReferences<_$AppDatabase, $MediaBlobsTable, MediaBlob>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MediaBlobsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MediaBlobsTable,
+      MediaBlob,
+      $$MediaBlobsTableFilterComposer,
+      $$MediaBlobsTableOrderingComposer,
+      $$MediaBlobsTableAnnotationComposer,
+      $$MediaBlobsTableCreateCompanionBuilder,
+      $$MediaBlobsTableUpdateCompanionBuilder,
+      (MediaBlob, BaseReferences<_$AppDatabase, $MediaBlobsTable, MediaBlob>),
+      MediaBlob,
+      PrefetchHooks Function()
     >;
 typedef $$AttachmentTextsTableCreateCompanionBuilder =
     AttachmentTextsCompanion Function({
@@ -10966,6 +12864,10 @@ class $AppDatabaseManager {
       $$SyncIdsTableTableManager(_db, _db.syncIds);
   $$SyncTombstonesTableTableManager get syncTombstones =>
       $$SyncTombstonesTableTableManager(_db, _db.syncTombstones);
+  $$AppliedDeltasTableTableManager get appliedDeltas =>
+      $$AppliedDeltasTableTableManager(_db, _db.appliedDeltas);
+  $$SyncIdAliasesTableTableManager get syncIdAliases =>
+      $$SyncIdAliasesTableTableManager(_db, _db.syncIdAliases);
   $$NoteTemplatesTableTableManager get noteTemplates =>
       $$NoteTemplatesTableTableManager(_db, _db.noteTemplates);
   $$NoteVersionsTableTableManager get noteVersions =>
@@ -10974,6 +12876,8 @@ class $AppDatabaseManager {
       $$RecoveryPointsTableTableManager(_db, _db.recoveryPoints);
   $$RemindersTableTableManager get reminders =>
       $$RemindersTableTableManager(_db, _db.reminders);
+  $$MediaBlobsTableTableManager get mediaBlobs =>
+      $$MediaBlobsTableTableManager(_db, _db.mediaBlobs);
   $$AttachmentTextsTableTableManager get attachmentTexts =>
       $$AttachmentTextsTableTableManager(_db, _db.attachmentTexts);
   $$NoteImageTextsTableTableManager get noteImageTexts =>

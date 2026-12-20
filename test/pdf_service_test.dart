@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/services/pdf_service.dart';
 
 void main() {
@@ -35,5 +36,24 @@ void main() {
       service.exportDelta('não é json'),
       throwsA(isA<FormatException>()),
     );
+  });
+
+  test('generates a valid PDF including table content', () async {
+    final table = NoteTable.empty(rows: 2, columns: 2)
+        .withCell(0, 0, 'Nome')
+        .withCell(0, 1, 'Valor')
+        .withCell(1, 0, 'A')
+        .withCell(1, 1, 'B');
+    final bytes = await service.exportDelta(
+      jsonEncode([
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+      ]),
+      title: 'Tabela',
+    );
+    expect(bytes.length, greaterThan(100));
+    expect(String.fromCharCodes(bytes.take(4)), '%PDF');
   });
 }

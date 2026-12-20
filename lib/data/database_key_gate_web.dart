@@ -26,8 +26,9 @@ class DatabaseKeyGate {
 
   static final DatabaseKeyGate instance = DatabaseKeyGate._();
 
-  final Completer<WebDatabaseKeys> _completer = Completer<WebDatabaseKeys>();
+  Completer<WebDatabaseKeys> _completer = Completer<WebDatabaseKeys>();
   Future<void>? _unlocking;
+  int _generation = 0;
 
   Future<WebDatabaseKeys> get keys => _completer.future;
 
@@ -37,17 +38,24 @@ class DatabaseKeyGate {
     if (_completer.isCompleted) {
       return Future<void>.value();
     }
-    return _unlocking ??= _deriveAndComplete(masterKey);
+    return _unlocking ??= _deriveAndComplete(masterKey, _generation);
   }
 
-  Future<void> _deriveAndComplete(Uint8List masterKey) async {
+  /// Clears the in-memory database key after locking the vault.
+  void lock() {
+    _generation++;
+    _completer = Completer<WebDatabaseKeys>();
+    _unlocking = null;
+  }
+
+  Future<void> _deriveAndComplete(Uint8List masterKey, int generation) async {
     final derived = await deriveWebDatabaseKey(masterKey);
     // Old installations stored a random key in the browser. It is
     // used once to open the existing database and re-encrypt it with the
     // key derived from the vault; afterwards it is deleted.
     final legacy = await const DatabaseKeyStore().readStoredEncoded();
     final legacyHex = legacyWebKeyHex(legacy);
-    if (_completer.isCompleted) {
+    if (generation != _generation || _completer.isCompleted) {
       return;
     }
     if (legacyHex != null && legacyHex != derived) {

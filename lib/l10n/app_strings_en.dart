@@ -5,10 +5,41 @@ const Map<String, String> englishStrings = <String, String>{
   // App
   'Suas notas, para sempre.': 'Your notes, forever.',
   'Todas as notas': 'All notes',
+  'Importadas': 'Imported',
+  'Escolher pasta': 'Choose folder',
   'Nova nota': 'New note',
   'Novo a partir de modelo': 'New from template',
   'Buscar nas notas...': 'Search notes...',
   'Minhas notas': 'My notes',
+  'Bem-vindo ao ForeverNote': 'Welcome to ForeverNote',
+  'Este é o seu espaço para guardar ideias, planos e memórias. Tudo fica no seu aparelho e os backups no Google Drive são criptografados antes de sair daqui.': 'This is your space to keep ideas, plans, and memories. Everything stays on your device, and Google Drive backups are encrypted before leaving it.',
+  'Comece por aqui': 'Start here',
+  '• Crie uma nota nova no botão acima\n• Organize em cadernos e tags\n• Use a busca para encontrar qualquer coisa\n• Faça um backup criptografado em Configurações → Backup': '• Create a new note with the button above\n• Organize with notebooks and tags\n• Use search to find anything\n• Make an encrypted backup in Settings → Backup',
+  'Reunião': 'Meeting',
+  'Diário': 'Journal',
+  'Diário de hoje': "Today's journal",
+  'Ideia': 'Idea',
+  'Nova ideia': 'New idea',
+  'Checklist': 'Checklist',
+  'Data: ': 'Date: ',
+  'Participantes: ': 'Participants: ',
+  'Pauta': 'Agenda',
+  'Decisões': 'Decisions',
+  'Próximos passos': 'Next steps',
+  'Como foi o dia?': 'How was your day?',
+  'O que deu certo': 'What went well',
+  'O que pode melhorar': 'What can improve',
+  'Gratidão': 'Gratitude',
+  'Qual é a ideia?': 'What is the idea?',
+  'Por que importa': 'Why it matters',
+  'Próximo passo': 'Next step',
+  'Para fazer': 'To do',
+  'Primeiro item': 'First item',
+  'Segundo item': 'Second item',
+  'Antes de sincronizar': 'Before syncing',
+  'Antes de restaurar backup': 'Before restoring backup',
+  'Antes de restaurar um ponto de recuperação':
+      'Before restoring a recovery point',
   'Sem caderno': 'No notebook',
   'Sem título': 'Untitled',
   'Nota': 'Note',
@@ -22,11 +53,15 @@ const Map<String, String> englishStrings = <String, String>{
   'Importar': 'Import',
   'Importar notas': 'Import notes',
   'Mais ações': 'More actions',
+  'Adicionar': 'Add',
+  'Excluir tag': 'Delete tag',
+  'Remover tag': 'Remove tag',
   'Ações da nota': 'Note actions',
   'Fixar': 'Pin',
-  'Desfixar': 'Unpin',
+  'Desafixar': 'Unpin',
   'Mover para caderno': 'Move to notebook',
   'Mover para lixeira': 'Move to trash',
+  'Nota movida para a lixeira.': 'Note moved to trash.',
   'Restaurar da lixeira': 'Restore from trash',
   'Excluir para sempre': 'Delete forever',
   'Salvar como modelo': 'Save as template',
@@ -36,7 +71,52 @@ const Map<String, String> englishStrings = <String, String>{
   'Refazer': 'Redo',
   'Estilo de cabeçalho': 'Heading style',
   'Normal': 'Normal',
+  'Título 1': 'Heading 1',
+  'Título 2': 'Heading 2',
+  'Título 3': 'Heading 3',
+  'Título {level}': 'Heading {level}',
+  'Negrito': 'Bold',
+  'Itálico': 'Italic',
+  'Sublinhado': 'Underline',
+  'Tachado': 'Strikethrough',
+  'Código inline': 'Inline code',
+  'Numeração': 'Numbered list',
+  'Marcadores': 'Bulleted list',
+  'Lista de verificação': 'Checklist',
+  'Aplicar': 'Apply',
+  'Inserir tabela': 'Insert table',
+  'Adicionar linha': 'Add row',
+  'Adicionar coluna': 'Add column',
+  'Remover linha': 'Remove row',
+  'Remover coluna': 'Remove column',
+  'Remover tabela': 'Remove table',
+  'Tabela inválida': 'Invalid table',
+  '[tabela inválida]': '[invalid table]',
+  'Tabela reduzida para {rows} linhas e {columns} colunas (original: {originalRows} x {originalColumns}).': 'Table reduced to {rows} rows and {columns} columns (original: {originalRows} x {originalColumns}).',
+  'Linhas': 'Rows',
+  'Colunas': 'Columns',
+  'Linha de cabeçalho': 'Header row',
+  'Cabeçalho': 'Header',
+  'Ativar linha de cabeçalho': 'Enable header row',
+  'Desativar linha de cabeçalho': 'Disable header row',
+  'Diminuir': 'Decrease',
+  'Aumentar': 'Increase',
+  'A tabela será inserida na posição do cursor e pode ser editada diretamente.': 'The table will be inserted at the cursor position and can be edited directly.',
+  'Bloco de código': 'Code block',
+  'Citação': 'Quote',
   'Inserir URL': 'Insert URL',
+  'Pesquisar na nota': 'Search in note',
+  'Pesquisar nesta nota': 'Search in this note',
+  'Limpar pesquisa': 'Clear search',
+  'Resultado anterior': 'Previous match',
+  'Próximo resultado': 'Next match',
+  'Fechar pesquisa': 'Close search',
+  'Nenhum resultado': 'No results',
+  '{current} de {total}': '{current} of {total}',
+  'Texto do link': 'Link text',
+  'Endereço do link': 'Link URL',
+  'Informe um link válido (ex.: https://...).':
+      'Enter a valid link (e.g. https://...).',
   'Inserir imagem': 'Insert image',
   'Anexar arquivo': 'Attach file',
   'Lixeira': 'Trash',
@@ -135,6 +215,8 @@ const Map<String, String> englishStrings = <String, String>{
   'Chave de recuperação': 'Recovery key',
   'Guarde sua chave de recuperação': 'Save your recovery key',
   'Guardei a chave em um lugar seguro.': 'I stored the key in a safe place.',
+  'Entendo que preciso guardar a chave de recuperação.':
+      'I understand I must save the recovery key.',
   'Continuar': 'Continue',
   'Copiar': 'Copy',
   'Salvar .txt': 'Save .txt',
@@ -142,6 +224,10 @@ const Map<String, String> englishStrings = <String, String>{
   'Nenhum cofre encontrado neste aparelho.': 'No vault found on this device.',
   'Use uma senha com pelo menos 8 caracteres.':
       'Use a password with at least 8 characters.',
+  'Use uma senha com pelo menos 12 caracteres.':
+      'Use a password with at least 12 characters.',
+  'Use uma senha com pelo menos 12 caracteres para criptografar.':
+      'Use a password with at least 12 characters to encrypt.',
   'Não foi possível confirmar sua identidade.':
       'Could not confirm your identity.',
   'Desbloqueio rápido': 'Quick unlock',
@@ -161,6 +247,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Sem a senha e sem a chave de recuperação, nem nós conseguimos abrir seus backups. É o preço — e a garantia — da criptografia de ponta a ponta.': 'Without the password and the recovery key, even we cannot open your backups. That is the price — and the guarantee — of end-to-end encryption.',
 
   'Use pelo menos 8 caracteres.': 'Use at least 8 characters.',
+  'Use pelo menos 12 caracteres.': 'Use at least 12 characters.',
 
   'Criando cofre…': 'Creating vault…',
 
@@ -173,6 +260,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Forte': 'Strong',
 
   'Mínimo de 8 caracteres': 'At least 8 characters',
+  'Mínimo de 12 caracteres': 'At least 12 characters',
 
   'Não foi possível desbloquear: {error}': 'Could not unlock: {error}',
 
@@ -219,6 +307,8 @@ const Map<String, String> englishStrings = <String, String>{
   'Google Drive': 'Google Drive',
   'Backup em arquivo': 'File backup',
   'Sincronizar agora': 'Sync now',
+  'Conecte o Google Drive em Configurações → Backup para sincronizar.':
+      'Connect Google Drive in Settings → Backup to sync.',
   'Sincronizar ao abrir': 'Sync on open',
   'Manter backups': 'Keep backups',
   'Pontos de recuperação': 'Recovery points',
@@ -407,6 +497,10 @@ const Map<String, String> englishStrings = <String, String>{
   '{count} dias': '{count} days',
 
   'Buscar em notas, PDFs e imagens…': 'Search notes, PDFs, and images…',
+  'Na nota': 'In note',
+  'No PDF': 'In PDF',
+  'Na imagem': 'In image',
+  'No anexo': 'In attachment',
 
   // Notes
   'Escreva algo...': 'Write something...',
@@ -424,6 +518,8 @@ const Map<String, String> englishStrings = <String, String>{
   'Confirmar': 'Confirm',
   'Salvar': 'Save',
   'Nota importada': 'Imported note',
+  'Informe o nome do caderno de destino.':
+      'Enter the destination notebook name.',
   'Modelos': 'Templates',
   'Novo modelo': 'New template',
   'Usar modelo': 'Use template',
@@ -435,19 +531,43 @@ const Map<String, String> englishStrings = <String, String>{
   'Restaurar esta versão?': 'Restore this version?',
   'A versão atual será guardada no histórico antes de ser substituída.':
       'The current version will be saved to history before being replaced.',
-
   'Selecione uma nota': 'Select a note',
 
   'Escolha uma nota ao lado ou crie uma nova para começar a escrever.':
       'Choose a note on the side or create a new one to start writing.',
 
+  'Confirme que guardou a nova chave para concluir a alteração.':
+      'Confirm that you stored the new key to complete the change.',
   'Não foi possível salvar.': 'Could not save.',
+  'Não foi possível salvar. Tentar novamente': 'Could not save. Try again',
+  'Não foi possível salvar. Resolva o erro antes de continuar.':
+      'Could not save. Resolve the error before continuing.',
 
   'Imagens': 'Images',
 
   'Anexos': 'Attachments',
 
   'Anexo adicionado.': 'Attachment added.',
+  'Anexo removido.': 'Attachment removed.',
+
+  '[PDF anexado]': '[attached PDF]',
+  '[anexo]': '[attachment]',
+  'Inserir no corpo da nota': 'Insert into note body',
+  'Este PDF já está no corpo da nota.': 'This PDF is already in the note body.',
+  'Este anexo já está no corpo da nota.':
+      'This attachment is already in the note body.',
+  'Carregando PDF…': 'Loading PDF…',
+  'Carregando anexo…': 'Loading attachment…',
+  'Não foi possível carregar o PDF anexado.':
+      'Could not load the attached PDF.',
+  'Não foi possível carregar o anexo.': 'Could not load the attached file.',
+  'PDF anexado não encontrado.': 'Attached PDF not found.',
+  'Anexo não encontrado.': 'Attachment not found.',
+  'PDF anexado inválido.': 'Invalid attached PDF.',
+  'Anexo inválido.': 'Invalid attachment.',
+  'O PDF anexado está vazio.': 'The attached PDF is empty.',
+  'O anexo está vazio.': 'The attachment is empty.',
+  'Abrir em tela cheia': 'Open full screen',
 
   'Não foi possível compartilhar o PDF: {error}':
       'Could not share the PDF: {error}',
@@ -511,6 +631,11 @@ const Map<String, String> englishStrings = <String, String>{
       'No templates available. Save a note as a template from the note menu.',
 
   'Excluir modelo': 'Delete template',
+  'Editar modelo': 'Edit template',
+  'Modelo atualizado.': 'Template updated.',
+  'Conteúdo do modelo…': 'Template content…',
+  'Não foi possível salvar o modelo: {error}':
+      'Could not save the template: {error}',
 
   'Excluir modelo?': 'Delete template?',
 
@@ -551,6 +676,10 @@ const Map<String, String> englishStrings = <String, String>{
       'Biometrics are unavailable on this device.',
 
   'Bloquear automaticamente': 'Auto-lock',
+  'Bloquear capturas de tela': 'Block screenshots',
+  'Impede prints e miniaturas no seletor de apps no Android.':
+      'Blocks screenshots and app-switcher thumbnails on Android.',
+  'Conteúdo protegido': 'Protected content',
 
   'Desativado. O cofre só tranca manualmente.':
       'Disabled. The vault only locks manually.',
@@ -561,7 +690,8 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Bloquear ao sair do app': 'Lock when leaving the app',
 
-  'Ao minimizar ou trocar de aba.': 'When minimizing or switching tabs.',
+  'Na hora, ao minimizar ou trocar de aba.':
+      'Immediately when minimizing or switching apps.',
 
   'Alterar senha do cofre': 'Change vault password',
 
@@ -605,6 +735,8 @@ const Map<String, String> englishStrings = <String, String>{
 
   'A nova senha precisa de pelo menos 8 caracteres.':
       'The new password must be at least 8 characters long.',
+  'A nova senha precisa de pelo menos 12 caracteres.':
+      'The new password must be at least 12 characters long.',
 
   'As senhas novas não coincidem.': 'The new passwords do not match.',
 
@@ -837,6 +969,48 @@ const Map<String, String> englishStrings = <String, String>{
   'Cabeçalho de backup truncado.': 'Truncated backup header.',
 
   'Metadados do cofre não encontrados.': 'Vault metadata not found.',
+  'Tipo de arquivo de backup inválido.': 'Invalid backup file type.',
+  'Este arquivo é um delta de sincronização e não pode ser restaurado como backup completo.':
+      'This file is a sync delta and cannot be restored as a full backup.',
+  'Um delta de sincronização não pode ser restaurado como backup completo.':
+      'A sync delta cannot be restored as a full backup.',
+  'Um backup completo não pode ser aplicado como delta de sincronização.':
+      'A full backup cannot be applied as a sync delta.',
+  'O tipo declarado no arquivo de backup não confere.':
+      'The declared backup file type does not match.',
+  'Um arquivo remoto não está listado no manifesto de sincronização. Nada foi aplicado.':
+      'A remote file is not listed in the sync manifest. Nothing was applied.',
+  'Outro aparelho atualizou o manifesto de sincronização ao mesmo tempo. Tente sincronizar novamente.': 'Another device updated the sync manifest at the same time. Try syncing again.',
+  'O conteúdo de um arquivo remoto não corresponde ao manifesto de sincronização. Nada foi aplicado.':
+      'A remote file does not match the sync manifest. Nothing was applied.',
+  'O vault.json remoto está corrompido.': 'The remote vault.json is corrupted.',
+  'O vault.json remoto está corrompido: {error}':
+      'The remote vault.json is corrupted: {error}',
+  'O backup excede o limite de tamanho permitido ({size} bytes).':
+      'The backup exceeds the allowed size limit ({size} bytes).',
+  'O ponto de recuperação excede o limite de tamanho permitido ({size} bytes).':
+      'The recovery point exceeds the allowed size limit ({size} bytes).',
+  'Arquivo .enex muito grande (limite de {size} bytes).':
+      'ENEX file is too large (limit {size} bytes).',
+  'Use no máximo 60 caracteres.': 'Use at most 60 characters.',
+  'Use no máximo 80 caracteres.': 'Use at most 80 characters.',
+  '[imagem bloqueada]': '[blocked image]',
+  'Imagem externa bloqueada': 'External image blocked',
+  'Imagem local bloqueada': 'Local image blocked',
+  'Imagem incorporada inválida': 'Invalid embedded image',
+  'Baixar imagem': 'Download image',
+  'Somente imagens http ou https podem ser baixadas.':
+      'Only http or https images can be downloaded.',
+  'Não foi possível baixar a imagem.': 'Could not download the image.',
+  'A imagem respondeu com o status {status}.':
+      'The image responded with status {status}.',
+  'A imagem está vazia.': 'The image is empty.',
+  'A imagem é muito grande (limite de {size} bytes).':
+      'The image is too large (limit {size} bytes).',
+  'O arquivo baixado não é uma imagem.': 'The downloaded file is not an image.',
+  'No navegador, os lembretes aparecem apenas enquanto o app estiver aberto. Notificações com o app fechado não são suportadas.': 'In the browser, reminders only appear while the app is open. Notifications with the app closed are not supported.',
+  'No navegador, o recorte de páginas externas não é suportado. Use o app nativo ou uma extensão de navegador.': 'In the browser, clipping external pages is not supported. Use the native app or a browser extension.',
+  'No navegador, o recorte de páginas externas não é suportado por CORS/CSP. Use o app nativo ou uma extensão de navegador.': 'In the browser, clipping external pages is not supported due to CORS/CSP. Use the native app or a browser extension.',
 
   'Arquivo .enex inválido: {error}': 'Invalid .enex file: {error}',
 
@@ -865,6 +1039,20 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Não foi possível ativar o desbloqueio rápido.':
       'Could not enable quick unlock.',
+
+  'Não foi possível desativar o desbloqueio rápido.':
+      'Could not disable quick unlock.',
+
+  'Nenhuma biometria cadastrada neste aparelho. Cadastre uma digital nas configurações do sistema.': 'No biometrics enrolled on this device. Register a fingerprint in the system settings.',
+
+  'Leitor biométrico indisponível no momento. Tente novamente.':
+      'Biometric reader unavailable right now. Try again.',
+
+  'Muitas tentativas biométricas. Tente novamente em instantes.':
+      'Too many biometric attempts. Try again shortly.',
+
+  'Biometria bloqueada. Desbloqueie o aparelho com a senha e tente novamente.':
+      'Biometrics locked. Unlock the device with the password and try again.',
 
   'O armazenamento seguro deste aparelho não está disponível. Assine o app ou use a senha.': 'Secure storage is not available on this device. Sign the app or use the password.',
 
@@ -942,6 +1130,15 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Não foi possível apagar tudo: {error}':
       'Could not delete everything: {error}',
+  'A pasta do ForeverNote ainda existe no Google Drive após a exclusão.':
+      'The ForeverNote folder still exists on Google Drive after deletion.',
+  'Não foi possível confirmar que todos os dados locais foram apagados.':
+      'Could not confirm that all local data was deleted.',
+  'A exclusão de dados está em andamento. Aguarde a conclusão.':
+      'Data deletion is in progress. Wait for it to finish.',
+  'Outra operação de backup está em andamento. Aguarde a conclusão.':
+      'Another backup operation is in progress. Wait for it to finish.',
+  'Operação cancelada.': 'Operation cancelled.',
 
   'Apagar todos os dados?': 'Delete all data?',
 
@@ -1063,10 +1260,20 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Selecione um texto para criptografar.': 'Select text to encrypt.',
 
+  'O trecho é grande demais para ser criptografado (limite de 1 MB).':
+      'The selection is too large to encrypt (1 MB limit).',
+
+  'A dica é longa demais (limite de 120 caracteres).':
+      'The hint is too long (120 character limit).',
+
   'Selecione apenas texto, sem imagens ou anexos.':
       'Select text only, without images or attachments.',
 
   'Texto criptografado.': 'Text encrypted.',
+  'Texto criptografado. Backups antigos ainda podem conter o texto.':
+      'Text encrypted. Old backups may still contain the text.',
+  'Backups antigos (arquivos .fnec ou Google Drive) podem ainda conter este texto sem criptografia. Apague-os se precisar removê-lo.': 'Old backups (.fnec files or Google Drive) may still contain this text without encryption. Delete them if you need to remove it.',
+  'Gerenciar backups': 'Manage backups',
 
   'Criptografar trecho': 'Encrypt selection',
 
@@ -1174,15 +1381,262 @@ const Map<String, String> englishStrings = <String, String>{
       'Once a day while the app is open.',
   'Backup salvo em {path}': 'Backup saved at {path}',
 
+  'Salvar checkpoint': 'Save checkpoint',
+  'Nome do checkpoint': 'Checkpoint name',
+  'Checkpoint salvo.': 'Checkpoint saved.',
+  'Checkpoint excluído.': 'Checkpoint deleted.',
+  'Checkpoint: {label}': 'Checkpoint: {label}',
+  'Excluir checkpoint': 'Delete checkpoint',
+  'Versão selecionada': 'Selected version',
+  'Sem diferenças no conteúdo.': 'No content differences.',
+  'Saúde do backup': 'Backup health',
+  'Última tentativa, último sucesso, espaço usado e teste de restauração seguro.':
+      'Last attempt, last success, used space, and safe restore test.',
+  'Última tentativa': 'Last attempt',
+  'Último sucesso': 'Last success',
+  'Espaço usado no Drive': 'Drive space used',
+  'em backups': 'in backups',
+  'em deltas': 'in deltas',
+  'Atualizar espaço usado': 'Refresh used space',
+  'Testar restauração': 'Test restore',
+  'Testando restauração…': 'Testing restore…',
+  'Restauração': 'Restore',
+  'Exclusão total': 'Delete all',
+  'Nenhuma operação ainda': 'No operation yet',
+  'Nenhum backup completo encontrado no Drive.':
+      'No full backup found on Drive.',
+  'Restauração de teste concluída: {notes} nota(s), {attachments} anexo(s) em {duration}.': 'Test restore completed: {notes} note(s), {attachments} attachment(s) in {duration}.',
+  'Restauração de teste falhou: {error}': 'Test restore failed: {error}',
+  'Central de lembretes': 'Reminder center',
+  'Próximos, vencidos, adiar, editar e recorrência.':
+      'Upcoming, overdue, snooze, edit and recurrence.',
+  'Lembretes': 'Reminders',
+  'Repetição': 'Repeat',
+  'Diariamente': 'Daily',
+  'Semanalmente': 'Weekly',
+  'Mensalmente': 'Monthly',
+  'Não repetir': 'Do not repeat',
+  'Ao concluir um lembrete recorrente, o próximo é agendado automaticamente.':
+      'Completing a recurring reminder automatically schedules the next one.',
+  'Lembrete atualizado.': 'Reminder updated.',
+  'Lembrete concluído.': 'Reminder completed.',
+  'Próximo lembrete recorrente agendado.': 'Next recurring reminder scheduled.',
+  'Lembrete excluído.': 'Reminder deleted.',
+  'Lembrete adiado.': 'Reminder snoozed.',
+  'Não foi possível concluir o lembrete: {error}':
+      'Could not complete the reminder: {error}',
+  'Não foi possível adiar o lembrete: {error}':
+      'Could not snooze the reminder: {error}',
+  'Excluir lembrete?': 'Delete reminder?',
+  'O lembrete será removido desta nota.':
+      'The reminder will be removed from this note.',
+  'Este aparelho agenda notificações do sistema; os lembretes aparecem mesmo com o app fechado quando a permissão está ativa.': 'This device schedules system notifications; reminders appear even with the app closed when permission is granted.',
+  'Neste navegador os lembretes aparecem apenas com o app aberto. Notificações com o app fechado não são suportadas.': 'In this browser reminders only appear while the app is open. Notifications with the app closed are not supported.',
+  'Nenhum lembrete pendente': 'No pending reminders',
+  'Crie um lembrete no editor de uma nota para vê-lo aqui.':
+      'Create a reminder in a note editor to see it here.',
+  'Vencidos': 'Overdue',
+  'Próximos': 'Upcoming',
+  'Ações do lembrete': 'Reminder actions',
+  'Abrir nota': 'Open note',
+  'Editar lembrete': 'Edit reminder',
+  'Adiar 10 minutos': 'Snooze 10 minutes',
+  'Adiar 1 hora': 'Snooze 1 hour',
+  'Adiar para amanhã': 'Snooze until tomorrow',
+  'O backup mais recente no Drive pertence a outro cofre.':
+      'The newest backup on Drive belongs to another vault.',
+  'Filtros e buscas salvas': 'Filters and saved searches',
+  'Filtros estruturais': 'Structural filters',
+  'Sem tag': 'No tag',
+  'Com anexos': 'Has attachments',
+  'Lembrete vencido': 'Overdue reminder',
+  'Atualizadas em 7 dias': 'Updated in 7 days',
+  'Atualizadas em 30 dias': 'Updated in 30 days',
+  'Ordenação': 'Sort',
+  'Mais recentes': 'Newest first',
+  'Mais antigas': 'Oldest first',
+  'Data de criação': 'Creation date',
+  'Título (A-Z)': 'Title (A-Z)',
+  'Buscas salvas': 'Saved searches',
+  'Nenhuma busca salva ainda.': 'No saved searches yet.',
+  'Salvar busca atual': 'Save current search',
+  'Nome da busca': 'Search name',
+  'Busca salva.': 'Search saved.',
+  'Busca removida.': 'Search removed.',
+  'Filtros salvos': 'Saved filters',
+  'Excluir busca': 'Delete search',
+  'Limpar filtros': 'Clear filters',
+  'Exportar notas': 'Export notes',
+  'Exportar por caderno ou seleção': 'Export by notebook or selection',
+  'Backup .fnec seletivo ou ZIP com Markdown/HTML e anexos.':
+      'Selective .fnec backup or ZIP with Markdown/HTML and attachments.',
+  'Exporte apenas as notas escolhidas sem incluir o cofre inteiro.':
+      'Export only the chosen notes without including the whole vault.',
+  'Notas a exportar': 'Notes to export',
+  'Notas selecionadas ({count})': 'Selected notes ({count})',
+  'Todas as notas ativas': 'All active notes',
+  'Backup seletivo (.fnec)': 'Selective backup (.fnec)',
+  'Criptografado, contém só as notas escolhidas.':
+      'Encrypted, contains only the chosen notes.',
+  'ZIP portátil': 'Portable ZIP',
+  'Markdown/HTML e anexos, sem criptografia.':
+      'Markdown/HTML and attachments, unencrypted.',
+  'Nenhuma nota para exportar.': 'No notes to export.',
+  'Exportar': 'Export',
+  'Exportação .fnec concluída.': '.fnec export completed.',
+  'Exportação ZIP concluída.': 'ZIP export completed.',
+  'Não foi possível exportar: {error}': 'Could not export: {error}',
+  'Fechar seleção': 'Close selection',
+  'Selecionar': 'Select',
+  '{count} selecionada(s)': '{count} selected',
+  'Selecionar todas': 'Select all',
+  'Limpar seleção': 'Clear selection',
+  'Ações em lote': 'Bulk actions',
+  'Fixar selecionadas': 'Pin selected',
+  'Desafixar selecionadas': 'Unpin selected',
+  'Mover selecionadas': 'Move selected',
+  'Adicionar tags': 'Add tags',
+  'Adicionar tags às notas': 'Add tags to notes',
+  'Exportar selecionadas': 'Export selected',
+  'Restaurar selecionadas': 'Restore selected',
+  'Notas fixadas.': 'Notes pinned.',
+  'Notas desafixadas.': 'Notes unpinned.',
+  'Notas movidas.': 'Notes moved.',
+  'Tags adicionadas.': 'Tags added.',
+  'Notas movidas para a lixeira.': 'Notes moved to trash.',
+  'Notas restauradas.': 'Notes restored.',
+  'Não foi possível concluir a ação: {error}':
+      'Could not complete the action: {error}',
+  'Ir para a nota': 'Go to note',
+  'Buscar por título ou conteúdo…': 'Search by title or content…',
+  'Nenhuma nota encontrada.': 'No note found.',
+  'Mencionada em:': 'Mentioned in:',
+  'Gerenciador de armazenamento': 'Storage manager',
+  'Maiores notas/anexos, duplicados, mídia órfã e limpeza da lixeira.':
+      'Largest notes/attachments, duplicates, orphan media and trash cleanup.',
+  'Limpar mídia órfã?': 'Clean orphan media?',
+  'Serão removidos {count} blobs de mídia sem referência ({size}).':
+      'Will remove {count} unreferenced media blobs ({size}).',
+  'Limpar': 'Clean',
+  '{count} blobs de mídia órfã removidos.':
+      '{count} orphan media blobs removed.',
+  'Não foi possível limpar a mídia órfã: {error}':
+      'Could not clean orphan media: {error}',
+  'Limpar lixeira antiga?': 'Clean old trash?',
+  'Notas na lixeira há mais de {days} dias serão excluídas permanentemente.': 'Notes in the trash for more than {days} days will be permanently deleted.',
+  '{count} notas removidas da lixeira.': '{count} notes removed from trash.',
+  'Não foi possível limpar a lixeira: {error}':
+      'Could not clean trash: {error}',
+  'Não foi possível analisar o armazenamento: {error}':
+      'Could not analyze storage: {error}',
+  'Notas': 'Notes',
+  'Mídia': 'Media',
+  'Total': 'Total',
+  'Maiores notas': 'Largest notes',
+  'Nenhuma nota.': 'No notes.',
+  'Maiores anexos': 'Largest attachments',
+  'Nenhum anexo.': 'No attachments.',
+  'Anexos duplicados (SHA-256)': 'Duplicate attachments (SHA-256)',
+  'Espaço repetido: {size}': 'Repeated space: {size}',
+  'Nenhum anexo duplicado.': 'No duplicate attachments.',
+  'Mídia órfã': 'Orphan media',
+  '{count} blob(s), {size} sem referência em notas ou histórico.':
+      '{count} blob(s), {size} unreferenced by notes or history.',
+  'Limpar mídia órfã': 'Clean orphan media',
+  'Limpeza da lixeira': 'Trash cleanup',
+  '{count} nota(s) na lixeira.': '{count} note(s) in trash.',
+  'Limpar +30 dias ({count})': 'Clean older than 30 days ({count})',
+  'Limpar +90 dias ({count})': 'Clean older than 90 days ({count})',
+  'Captura rápida': 'Quick capture',
+  'Captura rápida criada.': 'Quick capture created.',
+  'Cole texto ou um link. Links do navegador podem vir da extensão ou de compartilhamento.': 'Paste text or a link. Browser links can come from the extension or sharing.',
+  'Título (opcional)': 'Title (optional)',
+  'Texto ou URL': 'Text or URL',
+  'Digite ou cole um texto.': 'Type or paste some text.',
+  'Capturar': 'Capture',
+  'Não foi possível capturar: {error}': 'Could not capture: {error}',
   // Errors
   'Não foi possível concluir a operação.': 'Could not complete the operation.',
   'Não foi possível restaurar o backup.': 'Could not restore the backup.',
   'Não foi possível criar o backup.': 'Could not create the backup.',
+  'Falha no backup automático na pasta: {error}':
+      'Automatic folder backup failed: {error}',
+  'Não foi possível salvar o backup na pasta: {error}':
+      'Could not save the backup to the folder: {error}',
+  'Último backup na pasta: {date}': 'Last folder backup: {date}',
   'Não foi possível sincronizar.': 'Could not sync.',
   'Arquivo inválido.': 'Invalid file.',
+  'Não foi possível acessar o armazenamento seguro do cofre: {error}':
+      'Could not access the vault secure storage: {error}',
+  'Os metadados do cofre estão corrompidos: {error}':
+      'Vault metadata is corrupted: {error}',
+  'Não foi possível ler os dados do cofre: {error}':
+      'Could not read vault data: {error}',
+  'Não foi possível ler os dados do cofre': 'Could not read vault data',
+  'Não foi possível ler os dados do cofre.': 'Could not read vault data.',
+  'Não foi possível agendar a notificação: {error}':
+      'Could not schedule the notification: {error}',
+  'Nenhum dado foi apagado. Verifique o armazenamento seguro ou restaure um backup.':
+      'No data was erased. Check secure storage or restore a backup.',
+  'Tentar novamente': 'Try again',
   'Senha incorreta.': 'Incorrect password.',
   'A senha não pode ficar vazia.': 'The password cannot be empty.',
   'As senhas não coincidem.': 'The passwords do not match.',
   'Você precisa guardar a chave de recuperação.':
       'You must save the recovery key.',
+  'O backup está corrompido: {what}.': 'The backup is corrupted: {what}.',
+  'O backup remoto está corrompido: anexo {id} com hash divergente.':
+      'The remote backup is corrupted: attachment {id} hash mismatch.',
+  'O backup remoto está corrompido: anexo {id} com tamanho divergente.':
+      'The remote backup is corrupted: attachment {id} size mismatch.',
+  'O backup remoto está corrompido: anexo {id} inválido.':
+      'The remote backup is corrupted: invalid attachment {id}.',
+  'O backup remoto está corrompido: imagem com hash divergente.':
+      'The remote backup is corrupted: image hash mismatch.',
+  'O backup remoto está corrompido: imagem inválida.':
+      'The remote backup is corrupted: invalid image.',
+  'anexo {id} com hash divergente': 'attachment {id} hash mismatch',
+  'anexo {id} com tamanho divergente': 'attachment {id} size mismatch',
+  'anexo {id} inválido': 'invalid attachment {id}',
+  'limpeza da nuvem falhou em {count} arquivo(s)':
+      'cloud cleanup failed for {count} file(s)',
+  'modelo {name} com conteúdo inválido': 'template {name} has invalid content',
+  'nota {id} com conteúdo inválido': 'note {id} has invalid content',
+  'pastas duplicadas detectadas no Drive; usando a mais antiga':
+      'duplicate folders detected on Drive; using the oldest one',
+  'Mostrar texto dos lembretes': 'Show reminder text',
+  'Exibe o título da nota e o texto do lembrete nas notificações. Desativado, apenas um aviso genérico é mostrado.': 'Shows the note title and reminder text in notifications. When off, only a generic notice is shown.',
+  'Você tem um lembrete no ForeverNote.': 'You have a reminder in ForeverNote.',
+  'Comece a escrever…': 'Start writing…',
+  'Não foi possível criar a captura.': 'Could not create the capture.',
+  'Não foi possível criar a nota.': 'Could not create the note.',
+  'Não foi possível mover a nota.': 'Could not move the note.',
+  'Não foi possível restaurar a nota.': 'Could not restore the note.',
+  'Não foi possível excluir a nota.': 'Could not delete the note.',
+  'Não foi possível esvaziar a lixeira.': 'Could not empty the trash.',
+  'Não foi possível renomear o caderno.': 'Could not rename the notebook.',
+  'Não foi possível criar a tag.': 'Could not create the tag.',
+  'Não foi possível salvar as tags.': 'Could not save the tags.',
+  'Não foi possível recarregar a nota.': 'Could not reload the note.',
+  'Não foi possível salvar o modelo.': 'Could not save the template.',
+  'Não foi possível remover a tag.': 'Could not remove the tag.',
+  'Falha ao ler o arquivo: {error}': 'Failed to read the file: {error}',
+  'Não foi possível carregar as notas.': 'Could not load the notes.',
+  'Não foi possível carregar os cadernos.': 'Could not load the notebooks.',
+  'Imagem': 'Image',
+  'Imagem da nota': 'Note image',
+  'Arquivo muito grande (limite de {size} bytes).':
+      'File too large (limit of {size} bytes).',
+  'Arquivo .enex inválido: entidades XML não são suportadas.':
+      'Invalid .enex file: XML entities are not supported.',
+  '{errors} nota(s) não importada(s); {dups} duplicada(s) ignorada(s); {skipped} recurso(s) inválido(s); {truncated} nome(s) truncado(s).': '{errors} note(s) not imported; {dups} duplicate(s) skipped; {skipped} invalid resource(s); {truncated} name(s) truncated.',
+  'resultado vazio': 'empty result',
+  'Este arquivo é uma exportação parcial e não contém o cofre inteiro. Restaurá-lo substituirá todos os dados apenas pelas notas exportadas.': 'This file is a partial export and does not contain the whole vault. Restoring it will replace all data with only the exported notes.',
+  'Exportação parcial': 'Partial export',
+  'Este arquivo contém apenas algumas notas exportadas. Restaurá-lo substituirá TODOS os dados atuais por essas notas.': 'This file contains only a few exported notes. Restoring it will replace ALL current data with those notes.',
+  'Restaurar mesmo assim': 'Restore anyway',
+  'imagem incorporada inválida': 'invalid embedded image',
+  'imagem incorporada com hash divergente': 'embedded image hash mismatch',
+  'imagem incorporada com tamanho divergente': 'embedded image size mismatch',
+  'Não foi possível reindexar: {error}': 'Could not reindex: {error}',
 };

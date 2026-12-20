@@ -1,5 +1,9 @@
 import 'package:intl/intl.dart';
 
+import '../l10n/app_strings.dart';
+
+String _dateLocale() => AppStrings.isPortuguese ? 'pt_BR' : 'en_US';
+
 String formatNoteTimestamp(DateTime date, {DateTime? now}) {
   final reference = now ?? DateTime.now();
   final local = date.toLocal();
@@ -7,21 +11,25 @@ String formatNoteTimestamp(DateTime date, {DateTime? now}) {
       local.year == reference.year &&
       local.month == reference.month &&
       local.day == reference.day;
+  final locale = _dateLocale();
 
   if (sameDay) {
-    return DateFormat.Hm('pt_BR').format(local);
+    return DateFormat.Hm(locale).format(local);
   }
   if (local.year == reference.year) {
-    return DateFormat('d MMM', 'pt_BR').format(local);
+    final pattern = AppStrings.isPortuguese ? 'd MMM' : 'MMM d';
+    return DateFormat(pattern, locale).format(local);
   }
-  return DateFormat('dd/MM/yyyy', 'pt_BR').format(local);
+  final pattern = AppStrings.isPortuguese ? 'dd/MM/yyyy' : 'MM/dd/yyyy';
+  return DateFormat(pattern, locale).format(local);
 }
 
 String formatFullDate(DateTime date) {
-  return DateFormat(
-    "d 'de' MMMM 'de' y, HH:mm",
-    'pt_BR',
-  ).format(date.toLocal());
+  final locale = _dateLocale();
+  final pattern = AppStrings.isPortuguese
+      ? "d 'de' MMMM 'de' y, HH:mm"
+      : 'MMM d, y, h:mm a';
+  return DateFormat(pattern, locale).format(date.toLocal());
 }
 
 String formatBytes(int bytes) {

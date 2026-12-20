@@ -6,9 +6,37 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
+import '../../services/maintenance/vault_operation_coordinator.dart';
 import 'sync_status.dart';
 
 enum AutoSyncTrigger { open, resume, periodic, change }
+
+/// Tracks local database changes across a sync cycle.
+///
+/// Local writes that happen while a sync is running are not lost: the next
+/// [endSync] reports them so the scope can immediately schedule a follow-up.
+class AutoSyncChangeTracker {
+  int _generation = 0;
+  int _syncStartGeneration = 0;
+  bool _syncing = false;
+
+  int get generation => _generation;
+  bool get syncing => _syncing;
+
+  void recordLocalChange() {
+    _generation++;
+  }
+
+  void beginSync() {
+    _syncing = true;
+    _syncStartGeneration = _generation;
+  }
+
+  bool endSync() {
+    _syncing = false;
+    return _generation != _syncStartGeneration;
+  }
+}
 
 /// Runs background sync when the vault is unlocked and Drive is connected.
 ///
@@ -44,17 +72,19 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   static const Duration _changeDebounce = Duration(seconds: 20);
 
   late final AppLifecycleListener _lifecycle;
+  VaultOperationCoordinator? _coordinator;
   Timer? _periodic;
   Timer? _debounce;
   StreamSubscription<Set<TableUpdate>>? _updates;
-  bool _syncing = false;
   bool _scheduled = false;
-  DateTime? _suppressChangesUntil;
+  final AutoSyncChangeTracker _changes = AutoSyncChangeTracker();
 
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChanged);
+    _coordinator = ref.read(vaultOperationCoordinatorProvider);
+    _coordinator!.deletionState.addListener(_onDeletionStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _schedule(AutoSyncTrigger.open);
@@ -66,11 +96,26 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
 
   @override
   void dispose() {
+    _coordinator?.deletionState.removeListener(_onDeletionStateChanged);
     _periodic?.cancel();
     _debounce?.cancel();
     _updates?.cancel();
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  void _onDeletionStateChanged() {
+    if (!mounted) {
+      return;
+    }
+    if (ref.read(vaultOperationCoordinatorProvider).isDeleting) {
+      _periodic?.cancel();
+      _debounce?.cancel();
+      return;
+    }
+    if (ref.read(vaultControllerProvider).isUnlocked) {
+      _reschedulePeriodic();
+    }
   }
 
   void _onLifecycleChanged(AppLifecycleState state) {
@@ -125,7 +170,8 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
       return false;
     }
     final lastSyncAt = backup.lastSyncAt;
-    if (lastSyncAt != null &&
+    if (trigger != AutoSyncTrigger.change &&
+        lastSyncAt != null &&
         (now ?? DateTime.now()).difference(lastSyncAt) < _minimumInterval) {
       return false;
     }
@@ -133,7 +179,8 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   }
 
   Future<void> _maybeSync(AutoSyncTrigger trigger) async {
-    if (_syncing) {
+    if (_changes.syncing ||
+        ref.read(vaultOperationCoordinatorProvider).isDeleting) {
       return;
     }
     if (ref.read(connectivityProvider).value == false) {
@@ -155,17 +202,36 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
       return;
     }
 
-    _syncing = true;
+    _changes.beginSync();
     try {
       await ref.read(backupControllerProvider.notifier).syncNow(session);
     } finally {
-      _syncing = false;
-      // Remote merges write to local tables; ignore those events so the UI
-      // does not report the just-synced data as pending again.
-      _suppressChangesUntil = DateTime.now().add(const Duration(seconds: 3));
-      _debounce?.cancel();
+      final changedDuringSync = _changes.endSync();
+      if (changedDuringSync) {
+        ref.read(backupControllerProvider.notifier).markPendingChanges();
+        _scheduleFollowUpChangeSync();
+      } else {
+        _debounce?.cancel();
+      }
       _reschedulePeriodic();
     }
+  }
+
+  void _scheduleFollowUpChangeSync() {
+    if (!mounted) {
+      return;
+    }
+    final settings = ref.read(syncSettingsProvider).value;
+    if (settings == null ||
+        !settings.autoSyncOnChange ||
+        !ref.read(vaultControllerProvider).isUnlocked ||
+        !ref.read(backupControllerProvider).connected) {
+      return;
+    }
+    _debounce?.cancel();
+    _debounce = Timer(_changeDebounce, () {
+      _maybeSync(AutoSyncTrigger.change);
+    });
   }
 
   void _reschedulePeriodic() {
@@ -197,7 +263,7 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   void _startDatabaseListener() {
     _updates ??= ref
         .read(databaseProvider)
-        .tableUpdates()
+        .localTableUpdates()
         .listen((_) => _onLocalChange());
   }
 
@@ -207,21 +273,22 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
   }
 
   void _onLocalChange() {
-    if (_syncing || ref.read(backupControllerProvider).busy) {
+    if (ref.read(vaultOperationCoordinatorProvider).isDeleting ||
+        !ref.read(vaultControllerProvider).isUnlocked) {
       return;
     }
-    final suppressUntil = _suppressChangesUntil;
-    if (suppressUntil != null && DateTime.now().isBefore(suppressUntil)) {
+    _changes.recordLocalChange();
+    if (_changes.syncing) {
+      // Writes during an active sync are picked up by the follow-up in
+      // _maybeSync's finally block.
       return;
     }
-    if (ref.read(vaultControllerProvider).isUnlocked) {
-      ref.read(backupControllerProvider.notifier).markPendingChanges();
+    if (ref.read(backupControllerProvider).busy) {
+      return;
     }
+    ref.read(backupControllerProvider.notifier).markPendingChanges();
     final settings = ref.read(syncSettingsProvider).value;
     if (settings == null || !settings.autoSyncOnChange) {
-      return;
-    }
-    if (!ref.read(vaultControllerProvider).isUnlocked) {
       return;
     }
     if (!ref.read(backupControllerProvider).connected) {

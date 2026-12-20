@@ -29,6 +29,10 @@ lib/
 - Riverpod providers are the view models. They expose immutable state and
   methods; widgets do not call the database or network directly unless the
   action is a one-off (for example opening a file picker).
+- Global data/operation providers live in `core/app_providers.dart`, settings
+  providers in `features/settings/settings_providers.dart`, and the backup/sync
+  controller in `features/backup/backup_controller.dart`. `lib/providers.dart`
+  is a barrel that re-exports them for existing imports.
 - Navigation uses `go_router`. The `VaultGate` decides between onboarding,
   unlock, and the app content.
 
@@ -41,7 +45,8 @@ lib/
   - `database_bootstrap_web.dart` uses SQLite3MultipleCiphers and a key derived
     from the vault master key.
 - Services encapsulate integrations and algorithms:
-  - `services/backup` — `.fnec` sealing, Google Drive, snapshots.
+  - `services/backup` — `.fnec` sealing, Google Drive, snapshots (inline images
+    are content-addressed in `media_blobs` and referenced by hash).
   - `services/sync` — merge algorithm, sync manifest, rollback policy.
   - `services/reminders` — reminder scheduling behind an interface.
   - `services/search` — FTS index, PDF text extraction, OCR, attachment text.
@@ -63,7 +68,10 @@ lib/
   Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows,
   and Tesseract.js on the web.
 - Extracted text is derived data: it stays inside the encrypted database and is
-  recreated after restore. It is not part of the sync snapshot.
+  recreated after restore. It is not part of the sync snapshot. Restoring a
+  snapshot clears the FTS tables and recreates pending extraction rows;
+  `SearchIndexService.rebuildAfterRestore()` repopulates the index and re-runs
+  PDF/OCR extraction for restored attachments and inline images.
 
 ### Sync status and conflicts
 
@@ -75,6 +83,27 @@ lib/
   note and records both versions in `note_conflicts`. The editor shows a banner
   and a colored side-by-side comparison; restoring a version records a note
   version first and marks the conflict resolved.
+
+### Streaming backup decode and restore
+
+- `.fnec` v2 payloads are decoded without materializing the plaintext:
+  `SnapshotFile.decryptToPlaintextStream` pipes chunked AES-GCM decryption
+  into streaming gzip decompression, and `snapshot_json_stream.dart` parses
+  the top-level object element by element.
+- `SnapshotDocument.fromPlaintextStream` rebuilds a document from those
+  events (used by the v2 `decryptPayload` path for sync, merge input, and
+  recovery points), while `restoreSnapshotFromPlaintextStream` inserts rows
+  section by section inside one transaction and hydrates note media in a
+  post-pass. The Drive `restoreRemote` path uses the streaming restore for
+  same-vault and native adopted-vault restores; legacy v1 files, the web
+  adopted-vault installer, and file-picker restores keep the in-memory path.
+- Sync preparation also parses streamed plaintext directly into typed
+  merge data (`ParsedSnapshotData.fromPlaintextStream`), skipping the
+  document tree; legacy v1 payloads keep the in-memory decode fallback.
+- Capture still materializes the document lists before streaming them to
+  the encrypting writer, because a consistent snapshot needs the read
+  transaction and the single Drift connection cannot hold it open during
+  upload without blocking the UI.
 
 ### Media
 
@@ -108,7 +137,10 @@ feature grows business rules that are independent of storage and UI, add a
 - `VaultCrypto` derives the key-encryption key with Argon2id, wraps the master
   key with AES-256-GCM, and opens sealed payloads.
 - `VaultController` owns the in-memory session. It never persists the master key
-  in plaintext.
+  in plaintext. `VaultStorage` stores the optional cached key in
+  OS-biometric-bound secure storage (Android Keystore / Apple Keychain
+  `biometryCurrentSet`), while `local_auth` is used only for capability
+  detection.
 - `DatabaseKeyGate` delivers the database key after unlock. On the web the key
   is derived from the master key and never stored.
 

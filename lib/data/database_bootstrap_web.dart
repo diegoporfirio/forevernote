@@ -2,21 +2,17 @@ import 'package:drift/drift.dart';
 import 'package:drift/wasm.dart';
 import 'package:sqlite3/wasm.dart';
 
+import '../security/vault_storage.dart';
 import '../services/backup/snapshot_document.dart';
 import 'app_database.dart';
 import 'database_key_gate_web.dart';
 import 'database_key_store.dart';
+import 'web_database_bootstrap_policy.dart';
+import 'web_database_name.dart';
+import 'web_encrypted_database.dart';
 
-const String _legacyDatabaseName = 'forevernote';
-
-/// Database created by migrating an old plaintext database.
-///
-/// It has a separate name so the original database is only deleted after
-/// the encrypted copy has been restored and verified.
-const String _migratedDatabaseName = 'forevernote.encrypted';
-
-// Drift uses /database inside the virtual file system.
-const String _databasePath = '/database';
+const String _legacyDatabaseName = legacyWebDatabaseName;
+const String _migratedDatabaseName = migratedWebDatabaseName;
 
 /// Opens the local database on the web with SQLite3MultipleCiphers.
 ///
@@ -30,44 +26,76 @@ Future<AppDatabase> openAppDatabase() async {
       final sqlite3 = await WasmSqlite3.loadFromUrl(
         Uri.parse('sqlite3mc.wasm'),
       );
-      final databases =
-          await IndexedDbFileSystem.databases() ?? const <String>{};
+      final databases = (await IndexedDbFileSystem.databases() ?? const [])
+          .toSet();
+      final metadata = await VaultStorage().readMetadata();
+      final scopedName = metadata == null
+          ? null
+          : scopedWebDatabaseName(metadata.vaultId);
 
-      if (databases.contains(_migratedDatabaseName)) {
-        final executor = await _openEncrypted(
-          sqlite3,
-          _migratedDatabaseName,
-          keys,
-        );
-        // Cleanup of a previous migration that failed to delete the plaintext
-        // database. Only happens after the encrypted copy has opened.
-        if (databases.contains(_legacyDatabaseName)) {
+      switch (planWebBootstrap(scopedName: scopedName, databases: databases)) {
+        case WebBootstrapPlan.openScoped:
+          return _openEncrypted(sqlite3, scopedName!, keys);
+
+        case WebBootstrapPlan.openMigrated:
           try {
-            await IndexedDbFileSystem.deleteDatabase(_legacyDatabaseName);
-          } catch (_) {
-            // Best effort; the encrypted database is already in use.
+            final executor = await _openEncrypted(
+              sqlite3,
+              _migratedDatabaseName,
+              keys,
+            );
+            // Cleanup of a previous migration that failed to delete the
+            // plaintext database. Only happens after the encrypted copy opened
+            // and only when the legacy database really is plaintext: another
+            // vault may have its own encrypted legacy database under this name.
+            await _deleteLegacyPlaintextIfSafe(databases);
+            return executor;
+          } on StateError {
+            if (migratedOpenFailureAction(scopedName: scopedName) ==
+                MigratedOpenFailureAction.rethrowError) {
+              rethrow;
+            }
+            // The migrated database belongs to another vault (or cannot be
+            // opened with this vault's key). Never delete, overwrite, or run a
+            // plaintext migration over it; open this vault's own database.
+            return _openEncrypted(sqlite3, scopedName!, keys);
           }
-        }
-        return executor;
-      }
 
-      if (databases.contains(_legacyDatabaseName)) {
-        final fileSystem = await IndexedDbFileSystem.open(
-          dbName: _legacyDatabaseName,
-        );
-        sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
-        if (await _isPlaintext(fileSystem)) {
-          return _migratePlaintext(sqlite3, fileSystem, keys);
-        }
-        return _openEncrypted(
-          sqlite3,
-          _legacyDatabaseName,
-          keys,
-          fileSystem: fileSystem,
-        );
-      }
+        case WebBootstrapPlan.openLegacy:
+          final fileSystem = await IndexedDbFileSystem.open(
+            dbName: _legacyDatabaseName,
+          );
+          sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
+          if (await _isPlaintext(fileSystem)) {
+            return _migratePlaintext(
+              sqlite3,
+              fileSystem,
+              keys,
+              scopedName: scopedName,
+            );
+          }
+          try {
+            return await _openEncrypted(
+              sqlite3,
+              _legacyDatabaseName,
+              keys,
+              fileSystem: fileSystem,
+            );
+          } on StateError {
+            if (scopedName == null) {
+              rethrow;
+            }
+            await fileSystem.close();
+            return _openEncrypted(sqlite3, scopedName, keys);
+          }
 
-      return _openEncrypted(sqlite3, _legacyDatabaseName, keys);
+        case WebBootstrapPlan.openFresh:
+          return _openEncrypted(
+            sqlite3,
+            scopedName ?? _legacyDatabaseName,
+            keys,
+          );
+      }
     }),
   );
 }
@@ -89,11 +117,11 @@ Future<QueryExecutor> _openEncrypted(
   ];
   Object? lastError;
   for (final key in candidates) {
-    final raw = _openRaw(sqlite3, fs, key);
+    final raw = openEncryptedWebDatabase(sqlite3, fs, key);
     try {
-      await _verify(raw);
+      await verifyEncryptedWebDatabase(raw);
       if (keys.rekeyTo != null && key == keys.openKey) {
-        await _rekey(raw, keys.rekeyTo!);
+        await rekeyEncryptedWebDatabase(raw, keys.rekeyTo!);
       }
       if (keys.rekeyTo != null) {
         // Rekey complete (or the database was already using the derived key):
@@ -117,43 +145,28 @@ Future<QueryExecutor> _openEncrypted(
   );
 }
 
-CommonDatabase _openRaw(
-  WasmSqlite3 sqlite3,
-  IndexedDbFileSystem fileSystem,
-  String key,
-) {
-  final raw = sqlite3.open(
-    _databasePath,
-    vfs: 'multipleciphers-${fileSystem.name}',
-  );
-  raw.execute("PRAGMA key = '$key';");
-  return raw;
-}
-
-Future<void> _verify(CommonDatabase raw) async {
-  final cipher = raw.select('PRAGMA cipher');
-  if (cipher.isEmpty) {
-    throw StateError('SQLite3MultipleCiphers não está disponível no web.');
-  }
-  raw.select('SELECT count(*) FROM sqlite_master');
-}
-
-Future<void> _rekey(CommonDatabase raw, String newKey) async {
-  raw.execute("PRAGMA rekey = '$newKey';");
-  raw.select('SELECT count(*) FROM sqlite_master');
-}
-
 /// Migrates an old plaintext database to a separate encrypted database.
 ///
 /// The original database is only deleted after the encrypted copy has been
 /// created, restored, and verified. If anything fails, the plaintext stays
-/// intact.
+/// intact and only a database created by this migration is removed.
 Future<QueryExecutor> _migratePlaintext(
   WasmSqlite3 sqlite3,
   IndexedDbFileSystem plaintextFileSystem,
-  WebDatabaseKeys keys,
-) async {
-  final rawPlain = sqlite3.open(_databasePath, vfs: plaintextFileSystem.name);
+  WebDatabaseKeys keys, {
+  required String? scopedName,
+}) async {
+  final existing = (await IndexedDbFileSystem.databases() ?? const []).toSet();
+  final migratedExisted = existing.contains(_migratedDatabaseName);
+  if (migratedExisted) {
+    // The migrated name is already taken, likely by another vault. Never
+    // open, overwrite, or delete it from a plaintext migration; open the
+    // current vault's own database instead.
+    await plaintextFileSystem.close();
+    return _openEncrypted(sqlite3, scopedName ?? _legacyDatabaseName, keys);
+  }
+
+  final rawPlain = sqlite3.open(webDatabasePath, vfs: plaintextFileSystem.name);
   final plaintext = AppDatabase(WasmDatabase.opened(rawPlain));
   final snapshot = await SnapshotDocument.capture(plaintext);
   await plaintext.close();
@@ -164,19 +177,21 @@ Future<QueryExecutor> _migratePlaintext(
   );
   sqlite3.registerVirtualFileSystem(encrypted, makeDefault: true);
   final newKey = keys.rekeyTo ?? keys.openKey;
-  final raw = _openRaw(sqlite3, encrypted, newKey);
+  final raw = openEncryptedWebDatabase(sqlite3, encrypted, newKey);
   try {
-    await _verify(raw);
+    await verifyEncryptedWebDatabase(raw);
     final database = AppDatabase(WasmDatabase.opened(raw));
     await snapshot.restoreInto(database);
-    await _verify(raw);
+    await verifyEncryptedWebDatabase(raw);
     if (keys.rekeyTo != null) {
       await const DatabaseKeyStore().deleteStoredKey();
     }
   } catch (error) {
     raw.close();
     await encrypted.close();
-    await IndexedDbFileSystem.deleteDatabase(_migratedDatabaseName);
+    if (canDeleteMigratedDatabaseOnFailure(existedBefore: migratedExisted)) {
+      await IndexedDbFileSystem.deleteDatabase(_migratedDatabaseName);
+    }
     throw StateError(
       'Falha ao migrar o banco do navegador para o formato cifrado. '
       'O banco original em texto claro foi preservado. Detalhe: $error',
@@ -188,12 +203,30 @@ Future<QueryExecutor> _migratePlaintext(
   return WasmDatabase.opened(raw);
 }
 
+Future<void> _deleteLegacyPlaintextIfSafe(Set<String> databases) async {
+  if (!databases.contains(_legacyDatabaseName)) {
+    return;
+  }
+  try {
+    final fileSystem = await IndexedDbFileSystem.open(
+      dbName: _legacyDatabaseName,
+    );
+    final plaintext = await _isPlaintext(fileSystem);
+    await fileSystem.close();
+    if (plaintext) {
+      await IndexedDbFileSystem.deleteDatabase(_legacyDatabaseName);
+    }
+  } catch (_) {
+    // Best effort; the encrypted database is already in use.
+  }
+}
+
 Future<bool> _isPlaintext(IndexedDbFileSystem fileSystem) async {
-  if (fileSystem.xAccess(_databasePath, 0) == 0) {
+  if (fileSystem.xAccess(webDatabasePath, 0) == 0) {
     return false;
   }
   final opened = fileSystem.xOpen(
-    Sqlite3Filename(_databasePath),
+    Sqlite3Filename(webDatabasePath),
     SqlFlag.SQLITE_OPEN_READONLY,
   );
   final file = opened.file;

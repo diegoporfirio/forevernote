@@ -53,8 +53,22 @@ class _RestoreOnboardingScreenState
     if (file == null || !mounted) {
       return;
     }
-    final bytes = await file.readAsBytes();
-    _acceptBytes(bytes, file.name);
+    try {
+      final bytes = await file.readAsBytes();
+      if (!mounted) {
+        return;
+      }
+      _acceptBytes(bytes, file.name);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = AppStrings.tr(
+            'Falha ao ler o arquivo: {error}',
+            args: {'error': error},
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _downloadFromDrive(DriveBackupFile file) async {
@@ -84,6 +98,9 @@ class _RestoreOnboardingScreenState
   }
 
   void _acceptBytes(Uint8List bytes, String name) {
+    if (!mounted) {
+      return;
+    }
     try {
       final parsed = SnapshotFile.parse(bytes);
       setState(() {
@@ -125,6 +142,10 @@ class _RestoreOnboardingScreenState
             bytes: bytes,
             password: _useRecovery ? null : _secret.text,
             recoveryKey: _useRecovery ? _secret.text : null,
+            // First-vault onboarding (no existing user data to lose beyond
+            // the seeded welcome content), so a selective export is an
+            // acceptable restore source here.
+            allowPartial: true,
           );
       if (mounted) {
         showAppSnack(
@@ -370,9 +391,9 @@ class _RestoreOnboardingScreenState
                     ),
                   ),
                 ],
-                if (_error != null) ...[
+                if (_error != null || backup.error != null) ...[
                   const SizedBox(height: 14),
-                  VaultErrorBanner(message: _error!),
+                  VaultErrorBanner(message: _error ?? backup.error!),
                 ],
                 if (_bytes != null) ...[
                   const SizedBox(height: 20),

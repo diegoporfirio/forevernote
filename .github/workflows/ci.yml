@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, dev]
   pull_request:
@@ -8,66 +9,151 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze-test:
     name: Analyze & test
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
       - name: Check formatting
         run: dart format --set-exit-if-changed lib test integration_test
       - name: Analyze
         run: flutter analyze --no-pub
       - name: Test
-        run: flutter test --no-pub
+        run: flutter test --no-pub --coverage
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
       - name: Build macOS
         run: flutter build macos --debug
+      - name: Integration tests (macOS)
+        run: |
+          flutter test integration_test/app_test.dart -d macos --no-pub
+          flutter test integration_test/ocr_test.dart -d macos --no-pub
+          flutter test integration_test/native_services_test.dart -d macos --no-pub
 
   build-web:
-    name: Build web
-    runs-on: ubuntu-latest
+    name: Build web smoke (no OAuth)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
-      - run: flutter pub get
-      - run: flutter build web --release
+      - run: flutter pub get --enforce-lockfile
+      - name: Web crypto test (Chrome)
+        run: flutter test --no-pub --platform chrome test/snippet_crypto_test.dart
+      - name: Build web smoke bundle (no OAuth)
+        run: flutter build web --release
+      - name: Verify Trusted Types in Chromium
+        run: node tool/check_web_trusted_types.mjs build/web
+      - name: Upload web smoke build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-web-smoke-no-oauth
+          path: build/web
+          if-no-files-found: error
+          retention-days: 7
 
-  build-android:
-    name: Build Android
-    runs-on: ubuntu-latest
+  build-ios:
+    name: Build iOS smoke (no codesign)
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Build iOS simulator smoke
+        run: flutter build ios --simulator --debug
+
+  integration-android:
+    name: Integration tests (Android emulator)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
-      - run: flutter pub get
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: flutter pub get --enforce-lockfile
+      - name: Run Android integration tests
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: flutter test integration_test/native_services_test.dart -d emulator-5554 --no-pub
+
+  build-android:
+    name: Build Android smoke (debug)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
       - run: flutter build apk --debug
+      - name: Run vendored OCR plugin Java tests
+        run: cd android && ./gradlew :tesseract_ocr:testDebugUnitTest --console=plain
+      - name: Upload Android smoke APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-android-smoke-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
 
   build-windows:
-    name: Build Windows
-    runs-on: windows-latest
+    name: Build Windows smoke (debug, unsigned)
+    runs-on: windows-2025
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install unzip for the Flutter setup script
         run: choco install unzip -y --no-progress
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
           channel: stable
@@ -78,5 +164,7 @@ jobs:
           New-Item -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Force | Out-Null
           Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Name AllowDevelopmentWithoutDevLicense -Value 1 -Type DWord
       - run: flutter config --enable-windows-desktop
-      - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build windows --debug
+      - name: Run Windows integration tests
+        run: flutter test integration_test/native_services_test.dart -d windows --no-pub

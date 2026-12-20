@@ -39,6 +39,14 @@ class AttachmentService {
     required int noteId,
     required XFile file,
   }) async {
+    final length = await file.length();
+    if (length > maxAttachmentBytes) {
+      throw AttachmentException(
+        AppStrings.tr(
+          'Este arquivo é muito grande. O limite por anexo é 80 MB.',
+        ),
+      );
+    }
     final bytes = await file.readAsBytes();
     if (bytes.length > maxAttachmentBytes) {
       throw AttachmentException(
@@ -125,13 +133,23 @@ class AttachmentService {
   /// Large photos are resized to keep the database and backups
   /// reasonable. GIFs and formats without re-encoding support are kept.
   Future<String> imageDataUri(XFile file) async {
+    final length = await file.length();
+    if (length > maxInlineImageBytes) {
+      throw AttachmentException(
+        AppStrings.tr('Imagem muito grande. Use até 12 MB por imagem.'),
+      );
+    }
     final bytes = await file.readAsBytes();
     if (bytes.length > maxInlineImageBytes) {
       throw AttachmentException(
         AppStrings.tr('Imagem muito grande. Use até 12 MB por imagem.'),
       );
     }
-    final originalMime = file.mimeType ?? _mimeFromName(file.name);
+    final suppliedMime = file.mimeType?.trim().toLowerCase();
+    final originalMime =
+        suppliedMime != null && suppliedMime.startsWith('image/')
+        ? suppliedMime
+        : _mimeFromName(file.name);
     if (!originalMime.startsWith('image/')) {
       throw AttachmentException(
         AppStrings.tr('O arquivo selecionado não é uma imagem.'),
@@ -186,6 +204,9 @@ class AttachmentService {
     }
     if (lower.endsWith('.heic')) {
       return 'image/heic';
+    }
+    if (lower.endsWith('.heif')) {
+      return 'image/heif';
     }
     if (lower.endsWith('.pdf')) {
       return 'application/pdf';

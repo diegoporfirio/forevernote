@@ -10,12 +10,20 @@ import 'package:forevernote/security/vault_models.dart';
 import 'package:local_auth/local_auth.dart';
 
 class _FakeVaultController extends VaultController {
-  _FakeVaultController(this.initial);
+  _FakeVaultController(this.initial, {this.biometricResult = false});
 
   final VaultState initial;
+  final bool biometricResult;
+  int biometricCalls = 0;
 
   @override
   VaultState build() => initial;
+
+  @override
+  Future<bool> unlockWithBiometrics() async {
+    biometricCalls++;
+    return biometricResult;
+  }
 }
 
 VaultMetadata _metadata() {
@@ -51,12 +59,18 @@ VaultState _state(BiometricType type) {
   );
 }
 
-Future<void> _pumpUnlock(WidgetTester tester, VaultState state) async {
+Future<_FakeVaultController> _pumpUnlock(
+  WidgetTester tester,
+  VaultState state, {
+  bool biometricResult = false,
+}) async {
+  final controller = _FakeVaultController(
+    state,
+    biometricResult: biometricResult,
+  );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [
-        vaultControllerProvider.overrideWith(() => _FakeVaultController(state)),
-      ],
+      overrides: [vaultControllerProvider.overrideWith(() => controller)],
       child: MaterialApp(
         theme: AppTheme.light(),
         locale: const Locale('pt', 'BR'),
@@ -71,6 +85,7 @@ Future<void> _pumpUnlock(WidgetTester tester, VaultState state) async {
     ),
   );
   await tester.pumpAndSettle();
+  return controller;
 }
 
 void main() {
@@ -103,9 +118,52 @@ void main() {
   testWidgets('hides biometrics when quick unlock is unavailable', (
     tester,
   ) async {
-    await _pumpUnlock(tester, const VaultState(status: VaultStatus.locked));
+    final controller = await _pumpUnlock(
+      tester,
+      const VaultState(status: VaultStatus.locked),
+    );
 
+    expect(controller.biometricCalls, 0);
     expect(find.text('Desbloquear com digital'), findsNothing);
     expect(find.text('Desbloquear'), findsOneWidget);
+  });
+
+  testWidgets('requests biometrics once as soon as the unlock screen opens', (
+    tester,
+  ) async {
+    final controller = await _pumpUnlock(
+      tester,
+      _state(BiometricType.fingerprint),
+      biometricResult: true,
+    );
+
+    expect(controller.biometricCalls, 1);
+    expect(find.text('Desbloquear com digital'), findsOneWidget);
+  });
+
+  testWidgets('manual biometric button still works after a cancelled prompt', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final controller = await _pumpUnlock(
+        tester,
+        _state(BiometricType.fingerprint),
+      );
+      expect(controller.biometricCalls, 1);
+      expect(
+        find.text('Não foi possível confirmar sua identidade.'),
+        findsNothing,
+      );
+
+      final password = tester.widget<TextField>(find.byType(TextField));
+      expect(password.focusNode?.hasFocus, isTrue);
+
+      await tester.tap(find.text('Desbloquear com digital'));
+      await tester.pumpAndSettle();
+      expect(controller.biometricCalls, 2);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

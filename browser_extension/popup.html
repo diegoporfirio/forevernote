@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ForeverNote Quick Capture</title>
+    <style>
+      body { font-family: system-ui, sans-serif; width: 320px; margin: 0; padding: 14px; background: #f7f3eb; color: #211f1b; }
+      h1 { font-size: 15px; margin: 0 0 10px; }
+      label { display: block; font-size: 12px; margin-top: 10px; color: #716b60; }
+      input { width: 100%; box-sizing: border-box; padding: 8px; margin-top: 4px; border: 1px solid #e5ded2; border-radius: 8px; background: #fffdf8; }
+      button { margin-top: 10px; width: 100%; padding: 9px; border: 0; border-radius: 10px; background: #9a4d26; color: #fff; font-weight: 600; cursor: pointer; }
+      button.secondary { background: #fffdf8; color: #211f1b; border: 1px solid #e5ded2; }
+      #status { margin-top: 10px; font-size: 12px; color: #716b60; min-height: 32px; }
+    </style>
+  </head>
+  <body>
+    <h1>ForeverNote Quick Capture</h1>
+    <label for="appUrl">URL do ForeverNote web</label>
+    <input id="appUrl" type="url" placeholder="http://localhost:8080/" />
+    <button id="capturePage">Capturar página</button>
+    <button id="captureSelection" class="secondary">Capturar seleção</button>
+    <div id="status" role="status"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

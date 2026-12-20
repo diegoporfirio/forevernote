@@ -10,6 +10,7 @@ import '../../widgets/app_logo.dart';
 import '../../security/vault_controller.dart';
 import '../../widgets/dialogs.dart';
 import '../reminders/reminder_scope.dart';
+import '../notes/quick_capture_scope.dart';
 import 'create_vault_screen.dart';
 import 'unlock_screen.dart';
 
@@ -27,18 +28,83 @@ class VaultGate extends ConsumerWidget {
     final content = switch (vault.status) {
       VaultStatus.loading => const _VaultSplash(),
       VaultStatus.absent => const CreateVaultScreen(),
+      VaultStatus.error => _VaultStorageFailure(
+        message:
+            vault.errorMessage ??
+            context.tr('Não foi possível ler os dados do cofre.'),
+        onRetry: () => ref.read(vaultControllerProvider.notifier).reload(),
+      ),
       VaultStatus.locked => const UnlockScreen(),
       VaultStatus.unlocked => switch (database) {
         AsyncLoading() => const _VaultSplash(),
         AsyncError(:final error) => _DatabaseFailure(error: error),
-        _ => ReminderScope(child: child),
+        _ => QuickCaptureScope(child: ReminderScope(child: child)),
       },
     };
+    final keyed = KeyedSubtree(key: ValueKey(vault.status), child: content);
+    // Never cross-fade out of the unlocked content: when the vault locks, the
+    // notes must disappear on the first frame instead of lingering during a
+    // fade transition over the unlock screen.
+    if (vault.status != VaultStatus.unlocked) {
+      return keyed;
+    }
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 260),
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
-      child: KeyedSubtree(key: ValueKey(vault.status), child: content),
+      child: keyed,
+    );
+  }
+}
+
+class _VaultStorageFailure extends StatelessWidget {
+  const _VaultStorageFailure({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 40),
+                const SizedBox(height: 16),
+                Text(
+                  context.tr('Não foi possível ler os dados do cofre'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 10),
+                SelectableText(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  context.tr(
+                    'Nenhum dado foi apagado. Verifique o armazenamento seguro ou restaure um backup.',
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(context.tr('Tentar novamente')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

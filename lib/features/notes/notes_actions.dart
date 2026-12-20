@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import '../../widgets/dialogs.dart';
 import 'notes_providers.dart';
 
 Future<int?> createNewNote(WidgetRef ref, BuildContext context) async {
@@ -20,7 +21,19 @@ Future<int?> createNewNote(WidgetRef ref, BuildContext context) async {
   if (filter.view != NotesView.all || filter.tagId != null) {
     ref.read(notesFilterProvider.notifier).showAll();
   }
-  final id = await database.createNote(notebookId: notebookId);
+  final int id;
+  try {
+    id = await database.createNote(notebookId: notebookId);
+  } catch (_) {
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        context.tr('Não foi possível criar a nota.'),
+        error: true,
+      );
+    }
+    return null;
+  }
   ref.read(selectedNoteIdProvider.notifier).select(id);
   if (context.mounted && MediaQuery.sizeOf(context).width < 760) {
     context.push('/note/$id');
@@ -45,11 +58,23 @@ Future<int?> createNoteFromTemplate(
   if (filter.view != NotesView.all || filter.tagId != null) {
     ref.read(notesFilterProvider.notifier).showAll();
   }
-  final id = await database.createNote(
-    notebookId: notebookId,
-    title: template.title.isEmpty ? template.name : template.title,
-    content: template.content,
-  );
+  final int id;
+  try {
+    id = await database.createNote(
+      notebookId: notebookId,
+      title: template.title.isEmpty ? template.name : template.title,
+      content: template.content,
+    );
+  } catch (_) {
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        context.tr('Não foi possível criar a nota.'),
+        error: true,
+      );
+    }
+    return null;
+  }
   ref.read(selectedNoteIdProvider.notifier).select(id);
   if (context.mounted && MediaQuery.sizeOf(context).width < 760) {
     context.push('/note/$id');
@@ -77,24 +102,32 @@ Future<void> moveNoteToNotebook(
             title: Text(context.tr('Mover para caderno')),
             content: SizedBox(
               width: 360,
-              child: RadioGroup<int>(
-                groupValue: value,
-                onChanged: (next) => setState(() => value = next ?? -1),
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    RadioListTile<int>(
-                      value: -1,
-                      title: Text(context.tr('Sem caderno')),
-                      dense: true,
+              // AlertDialog content does not scroll by itself; cap the
+              // height and scroll the list so many notebooks cannot
+              // overflow small screens.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: SingleChildScrollView(
+                  child: RadioGroup<int>(
+                    groupValue: value,
+                    onChanged: (next) => setState(() => value = next ?? -1),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        RadioListTile<int>(
+                          value: -1,
+                          title: Text(context.tr('Sem caderno')),
+                          dense: true,
+                        ),
+                        for (final notebook in notebooks)
+                          RadioListTile<int>(
+                            value: notebook.id,
+                            title: Text(notebook.name),
+                            dense: true,
+                          ),
+                      ],
                     ),
-                    for (final notebook in notebooks)
-                      RadioListTile<int>(
-                        value: notebook.id,
-                        title: Text(notebook.name),
-                        dense: true,
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -114,7 +147,17 @@ Future<void> moveNoteToNotebook(
     },
   );
   if (selected != null) {
-    await database.setNoteNotebook(note.id, selected == -1 ? null : selected);
+    try {
+      await database.setNoteNotebook(note.id, selected == -1 ? null : selected);
+    } catch (_) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível mover a nota.'),
+          error: true,
+        );
+      }
+    }
   }
 }
 
@@ -124,16 +167,52 @@ Future<void> toggleNoteTrash(
   Note note,
 ) async {
   final database = ref.read(databaseProvider);
-  await database.setTrashed(note.id, !note.isTrashed);
-  if (!note.isTrashed) {
-    final selected = ref.read(selectedNoteIdProvider);
-    if (selected == note.id) {
-      ref.read(selectedNoteIdProvider.notifier).clear();
+  final trashing = !note.isTrashed;
+  try {
+    await database.setTrashed(note.id, trashing);
+  } catch (_) {
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        context.tr('Não foi possível mover a nota.'),
+        error: true,
+      );
     }
+    return;
   }
+  if (!trashing) {
+    return;
+  }
+  final selection = ref.read(selectedNoteIdProvider.notifier);
+  if (ref.read(selectedNoteIdProvider) == note.id) {
+    selection.clear();
+  }
+  if (!context.mounted) {
+    return;
+  }
+  showAppSnack(
+    context,
+    context.tr('Nota movida para a lixeira.'),
+    actionLabel: context.tr('Desfazer'),
+    onAction: () async {
+      try {
+        await database.setTrashed(note.id, false);
+      } catch (_) {
+        if (context.mounted) {
+          showAppSnack(
+            context,
+            context.tr('Não foi possível restaurar a nota.'),
+            error: true,
+          );
+        }
+        return;
+      }
+      selection.select(note.id);
+    },
+  );
 }
 
-Future<void> deleteNotePermanently(
+Future<bool> deleteNotePermanently(
   WidgetRef ref,
   BuildContext context,
   Note note,
@@ -164,10 +243,22 @@ Future<void> deleteNotePermanently(
     ),
   );
   if (confirmed != true) {
-    return;
+    return false;
   }
-  await ref.read(databaseProvider).deleteNotePermanently(note.id);
+  try {
+    await ref.read(databaseProvider).deleteNotePermanently(note.id);
+  } catch (_) {
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        context.tr('Não foi possível excluir a nota.'),
+        error: true,
+      );
+    }
+    return false;
+  }
   if (ref.read(selectedNoteIdProvider) == note.id) {
     ref.read(selectedNoteIdProvider.notifier).clear();
   }
+  return true;
 }

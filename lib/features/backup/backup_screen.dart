@@ -13,6 +13,7 @@ import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
+import '../../services/backup/folder_bookmark_service.dart';
 import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/snapshot_file.dart';
 import '../../widgets/dialogs.dart';
@@ -30,6 +31,8 @@ class BackupScreen extends ConsumerStatefulWidget {
 class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _restoring = false;
   bool _exporting = false;
+  bool _testingRestore = false;
+  BackupRestoreTestResult? _restoreTestResult;
 
   VaultSession? _session() {
     final session = ref.read(vaultControllerProvider).session;
@@ -100,11 +103,44 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     }
   }
 
+  Future<void> _testRestore() async {
+    final session = _session();
+    if (session == null || _testingRestore) {
+      return;
+    }
+    setState(() {
+      _testingRestore = true;
+      _restoreTestResult = null;
+    });
+    try {
+      final result = await ref
+          .read(backupControllerProvider.notifier)
+          .testLatestRestore(session);
+      if (mounted) {
+        setState(() => _restoreTestResult = result);
+        showAppSnack(context, result.message, error: !result.success);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _testingRestore = false);
+      }
+    }
+  }
+
+  Future<void> _refreshBackupHealth() async {
+    await ref.read(backupControllerProvider.notifier).refresh();
+  }
+
   Future<void> _chooseBackupFolder() async {
     final service = ref.read(fileBackupServiceProvider);
     final folder = await service.chooseFolder();
     if (folder != null && mounted) {
-      await ref.read(fileBackupSettingsProvider.notifier).setFolder(folder);
+      final bookmark = await const FolderBookmarkService().createBookmark(
+        folder,
+      );
+      await ref
+          .read(fileBackupSettingsProvider.notifier)
+          .setFolder(folder, bookmark: bookmark);
     }
   }
 
@@ -124,18 +160,25 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (folder == null) {
         return;
       }
-      await settingsController.setFolder(folder);
+      final bookmark = await const FolderBookmarkService().createBookmark(
+        folder,
+      );
+      await settingsController.setFolder(folder, bookmark: bookmark);
+      settings = settings.copyWith(folder: folder, bookmark: bookmark);
+    }
+    if (!mounted) {
+      return;
     }
     setState(() => _exporting = true);
     try {
-      final bytes = await ref
-          .read(backupControllerProvider.notifier)
-          .buildBackupBytes(session);
+      final controller = ref.read(backupControllerProvider.notifier);
+      final bytes = controller.buildBackupStream(session);
       final now = DateTime.now();
-      final path = await service.save(
+      final path = await service.saveStream(
         folder: folder,
         fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
         bytes: bytes,
+        bookmark: settings.bookmark,
       );
       await settingsController.markBackup(now);
       if (mounted) {
@@ -145,6 +188,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         );
       }
     } catch (error) {
+      await settingsController.markError(
+        AppStrings.tr(
+          'Não foi possível salvar o backup na pasta: {error}',
+          args: {'error': error},
+        ),
+      );
       if (mounted) {
         showAppSnack(
           context,
@@ -172,8 +221,30 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (file == null || !mounted) {
       return;
     }
-    final bytes = await file.readAsBytes();
-    await _restoreBytes(bytes, source: file.name);
+    try {
+      final length = await file.length();
+      if (length > SnapshotFile.defaultMaxDecodedBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'O backup excede o limite de tamanho permitido ({size} bytes).',
+            args: {'size': SnapshotFile.defaultMaxDecodedBytes},
+          ),
+        );
+      }
+      final bytes = await file.readAsBytes();
+      await _restoreBytes(bytes, source: file.name);
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível restaurar: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+    }
   }
 
   Future<void> _restoreRemote(DriveBackupFile file) async {
@@ -229,7 +300,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
-    if (askConfirmation) {
+    var partialConfirmed = false;
+    if (parsed.partial) {
+      // A selective export contains only part of a vault; restoring it as a
+      // full backup would silently wipe everything else. Say so plainly.
+      final confirmed = await showConfirmDialog(
+        context,
+        title: context.tr('Exportação parcial'),
+        message: context.tr(
+          'Este arquivo contém apenas algumas notas exportadas. Restaurá-lo substituirá TODOS os dados atuais por essas notas.',
+        ),
+        confirmLabel: context.tr('Restaurar mesmo assim'),
+        destructive: true,
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
+      partialConfirmed = true;
+    } else if (askConfirmation) {
       final confirmed = await showConfirmDialog(
         context,
         title: context.tr('Restaurar backup?'),
@@ -252,6 +340,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         bytes,
         parsed.metadata,
         session: currentSession,
+        allowPartial: partialConfirmed,
       );
       if (outcome == null && mounted) {
         final credentials = await showDialog<_RestoreCredentials>(
@@ -267,6 +356,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           session: currentSession,
           password: credentials.password,
           recoveryKey: credentials.recoveryKey,
+          allowPartial: partialConfirmed,
         );
       }
       if (outcome != null && mounted) {
@@ -275,8 +365,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           context.tr(
             'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
             args: {
-              'notes': outcome.document.noteCount,
-              'attachments': outcome.document.attachmentCount,
+              'notes': outcome.noteCount,
+              'attachments': outcome.attachmentCount,
             },
           ),
         );
@@ -317,6 +407,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     VaultSession? session,
     String? password,
     String? recoveryKey,
+    bool allowPartial = false,
   }) async {
     final sameVault =
         session != null && session.metadata.vaultId == metadata.vaultId;
@@ -330,6 +421,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           session: sameVault ? session : null,
           password: password,
           recoveryKey: recoveryKey,
+          allowPartial: allowPartial,
         );
   }
 
@@ -365,7 +457,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/');
+            }
+          },
           tooltip: context.tr('Voltar'),
         ),
         title: Text(
@@ -397,6 +495,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   lastBackupAt: state.lastBackupAt,
                   lastSyncAt: state.lastSyncAt,
                 ),
+                if (state.configured) ...[
+                  const SizedBox(height: 16),
+                  _BackupHealthCard(
+                    state: state,
+                    testing: _testingRestore,
+                    testResult: _restoreTestResult,
+                    onTestRestore: state.connected && session != null
+                        ? _testRestore
+                        : null,
+                    onRefresh: state.busy ? null : _refreshBackupHealth,
+                  ),
+                ],
                 if (state.busy || _restoring || _exporting) ...[
                   const SizedBox(height: 14),
                   const LinearProgressIndicator(minHeight: 2),
@@ -690,21 +800,77 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                 ? null
                                 : _exportToFolder,
                           ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: fileSettings.auto,
-                            onChanged: (value) => ref
-                                .read(fileBackupSettingsProvider.notifier)
-                                .setAuto(value),
-                            title: Text(
-                              context.tr('Backup automático na pasta'),
-                            ),
-                            subtitle: Text(
-                              context.tr(
-                                'Uma vez por dia enquanto o app estiver aberto.',
+                          Material(
+                            color: Colors.transparent,
+                            child: SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: fileSettings.auto,
+                              onChanged: (value) => ref
+                                  .read(fileBackupSettingsProvider.notifier)
+                                  .setAuto(value),
+                              title: Text(
+                                context.tr('Backup automático na pasta'),
+                              ),
+                              subtitle: Text(
+                                context.tr(
+                                  'Uma vez por dia enquanto o app estiver aberto.',
+                                ),
                               ),
                             ),
                           ),
+                          if (fileSettings.lastError != null)
+                            Container(
+                              key: const ValueKey('file-backup-error'),
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .errorContainer
+                                    .withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.error_outline,
+                                    size: 17,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onErrorContainer,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      fileSettings.lastError!,
+                                      style: context.texts.bodySmall?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onErrorContainer,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (fileSettings.lastBackupAt != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Text(
+                                context.tr(
+                                  'Último backup na pasta: {date}',
+                                  args: {
+                                    'date': formatFullDate(
+                                      fileSettings.lastBackupAt!,
+                                    ),
+                                  },
+                                ),
+                                style: context.texts.bodySmall?.copyWith(
+                                  color: palette.inkMuted,
+                                ),
+                              ),
+                            ),
                         ],
                       ],
                       Divider(height: 1, color: palette.divider),
@@ -754,6 +920,191 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _BackupHealthCard extends StatelessWidget {
+  const _BackupHealthCard({
+    required this.state,
+    required this.testing,
+    required this.testResult,
+    required this.onTestRestore,
+    required this.onRefresh,
+  });
+
+  final BackupState state;
+  final bool testing;
+  final BackupRestoreTestResult? testResult;
+  final VoidCallback? onTestRestore;
+  final VoidCallback? onRefresh;
+
+  String _operationLabel(BuildContext context, String? operation) {
+    return switch (operation) {
+      'sync' => context.tr('Sincronização'),
+      'backup' => context.tr('Backup'),
+      'restore' => context.tr('Restauração'),
+      'deleteAll' => context.tr('Exclusão total'),
+      _ => context.tr('Nenhuma operação ainda'),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasError = state.lastHealthError != null;
+    final totalBytes = state.spaceSnapshotBytes + state.spaceDeltaBytes;
+    return _SectionCard(
+      title: context.tr('Saúde do backup'),
+      subtitle: context.tr(
+        'Última tentativa, último sucesso, espaço usado e teste de restauração seguro.',
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              _HealthFact(
+                icon: Icons.schedule_outlined,
+                label: context.tr('Última tentativa'),
+                value: state.lastAttemptAt == null
+                    ? context.tr('Nenhuma operação ainda')
+                    : '${_operationLabel(context, state.lastHealthOperation)} • '
+                          '${formatFullDate(state.lastAttemptAt!)}',
+              ),
+              _HealthFact(
+                icon: Icons.check_circle_outline,
+                label: context.tr('Último sucesso'),
+                value: state.lastSuccessAt == null
+                    ? context.tr('Nenhuma operação ainda')
+                    : formatFullDate(state.lastSuccessAt!),
+              ),
+              _HealthFact(
+                icon: Icons.cloud_outlined,
+                label: context.tr('Espaço usado no Drive'),
+                value:
+                    '${formatBytes(totalBytes)} '
+                    '(${formatBytes(state.spaceSnapshotBytes)} ${context.tr('em backups')}, '
+                    '${formatBytes(state.spaceDeltaBytes)} ${context.tr('em deltas')})',
+              ),
+            ],
+          ),
+          if (hasError) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: const ValueKey('backup-health-error'),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.errorContainer
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: 17,
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.lastHealthError!,
+                      style: context.texts.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (testResult != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              testResult!.message,
+              key: const ValueKey('backup-restore-test-result'),
+              style: context.texts.bodySmall?.copyWith(
+                color: testResult!.success
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh, size: 17),
+                label: Text(context.tr('Atualizar espaço usado')),
+              ),
+              FilledButton.icon(
+                key: const ValueKey('backup-test-restore'),
+                onPressed: testing ? null : onTestRestore,
+                icon: testing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.verified_outlined, size: 18),
+                label: Text(
+                  testing
+                      ? context.tr('Testando restauração…')
+                      : context.tr('Testar restauração'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HealthFact extends StatelessWidget {
+  const _HealthFact({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 360),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: palette.inkMuted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: context.texts.labelSmall?.copyWith(
+                    color: palette.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(value, style: context.texts.bodySmall),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

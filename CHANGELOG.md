@@ -4,11 +4,422 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.22.9] - 2026-12-19
+
+### Fixed
+
+- Sync no longer gets stuck when a remote delta or snapshot is missing from the
+  authenticated sync manifest. The manifest is re-read before writing,
+  verified after upload with retries that merge concurrent updates from another
+  device, and local uploads stay recorded until the manifest commits so a
+  failed sync does not leave orphan artifacts.
+- Unlisted remote artifacts are never applied, but they no longer block the
+  sync with "remote file is not listed in the sync manifest": they are skipped
+  until the device that uploaded them republishes its own applied delta or
+  matching snapshot into a new manifest.
+
+### Changed
+
+- Version bumped to `0.22.9+35`.
+
+## [0.22.8] - 2026-12-19
+
+### Added
+
+- Inline attachment embeds for all file types in notes: images render inline,
+  text files show a content preview, PDFs keep their rendered preview, and
+  other formats show a file card that opens in the attachment viewer.
+- Attaching any file now inserts its embed automatically at the cursor, and
+  existing attachments of any type can be inserted from the attachment menu.
+  Legacy `pdf_attachment` embeds remain compatible.
+- Text, HTML, Markdown and PDF exports use an `[anexo]` placeholder for generic
+  attachment embeds.
+
+### Fixed
+
+- Attachments no longer appear only as bottom-bar chips; image, PDF, text and
+  other attached files are visible in the note body.
+
+### Changed
+
+- Version bumped to `0.22.8+34`.
+
+## [0.22.7] - 2026-12-19
+
+### Added
+
+- Inline PDF attachments in notes: attaching a PDF inserts a rendered preview
+  at the cursor, existing PDF attachments can be inserted from the attachment
+  menu, and full-screen viewing remains available.
+- PDF embeds render in template editing, and text/HTML/Markdown/PDF exports use
+  a readable `[PDF anexado]` placeholder.
+
+### Fixed
+
+- Embedded inline images in HEIC/HEIF, BMP, AVIF, TIFF and ICO formats, plus
+  image data URIs with MIME parameters, render again instead of being blocked.
+- Image attachments infer `.heif` MIME types correctly and normalize supplied
+  image MIME types.
+- The note attachments bar stays in a single compact horizontally scrollable
+  row instead of stacking vertically on narrow screens.
+
+### Changed
+
+- Version bumped to `0.22.7+33`.
+
+## [0.22.6] - 2026-12-19
+
+### Added
+
+- Backup health center with persisted last attempt/success/error, Drive space
+  usage, and a safe restore test in a disposable database.
+- Reminder center with overdue/upcoming sections, snooze, editing, recurrence
+  (daily/weekly/monthly with month-end clamping), notification taps that open
+  the note, and local notification rescheduling.
+- Saved searches, structural filters (no notebook/tag, attachments, overdue
+  reminders, updated within 7/30 days) and configurable note sorting.
+- Selective encrypted `.fnec` export by notebook/selection and portable ZIP
+  export with Markdown, HTML, attachments and manifest.
+- Multi-select notes with bulk pin/move/tag/trash/restore/export actions and a
+  single aggregated undo.
+- `Ctrl/Cmd+K` quick switcher, clickable `[[Note]]` internal links and locally
+  computed backlinks.
+- Storage manager with largest notes/attachments, SHA-256 duplicate groups,
+  orphan media cleanup and optional 30/90-day trash purge.
+- Quick capture shortcut/dialog, Android share target, iOS
+  `forevernote://capture` URL scheme and a Manifest V3 browser extension.
+- Named history checkpoints with a text diff preview before restoring; pruning
+  preserves checkpoints outside the regular 50-version retention.
+- Streaming `.fnec` v2 backups with chunked AES-256-GCM frames, bounded
+  Base64/JSON generation, streaming gzip/decompression, incremental folder
+  writes, resumable Google Drive upload streams with incremental SHA-256,
+  header-first streaming decryption and browser Compression/Decompression
+  Streams on web. Version 1 backups remain readable.
+- Content-addressed media blobs for history, snapshots, deltas and recovery
+  points, with `fnmedia:` references and migration of older inline versions.
+- Fuzz/property resilience tests, scale smoke benchmarks, and reproducible OSV
+  and license audit scripts/reports.
+
+### Fixed
+
+- Delete-all now serializes with sync/restore/backup through an operation
+  coordinator, cancels pending notifications and prevents a paused sync from
+  recreating deleted data.
+- Inline snippet encryption no longer leaves plaintext in history versions or
+  recovery points/backups, and history/backup management surfaces the warning.
+- Restoring another vault now validates the document in a staging database,
+  protects unrelated cloud manifests and installs the restored vault into its
+  own scoped web database before atomic adoption.
+- Snapshot and delta purposes are bound to the authenticated header and AAD;
+  manifests carry artifact IDs/names/kinds/hashes/sequences and sync rejects
+  replaced, unlisted or tampered remote files before local mutation.
+- Database key storage fails closed on secure-storage read failures and removes
+  legacy weak fallback copies after secure migration.
+- Autosave stops after a failed write with explicit retry, conflict resolution
+  flushes pending edits first, and sync/restore writes no longer trigger
+  spurious follow-up change syncs.
+- Recovery key regeneration is confirmed before metadata is written and blocks
+  accidental dismissal while pending.
+- Sync baselines cover notebook/pin/trash/tag/attachment changes and per-note
+  revisions; exact revisions are rejected, unknown tombstones are recorded,
+  permanent deletion/empty-trash are transactional, and a seeded welcome
+  notebook yields to an older remote rename.
+- ENEX import is transactional with rollback, preserves timestamps, keeps
+  orphan inline images and enforces file-size limits before parsing; search
+  queries quote tokens safely and long applied-delta lists are no longer
+  truncated.
+- Oversized attachment/clip/image handling streams and enforces limits before
+  buffering; HTML export/import and the web clipper sanitize remote/file media,
+  scripts and unsafe links; only embedded `data:image` content renders by
+  default with explicit bounded remote download.
+- Table truncation is surfaced to the user and add-row/add-column controls are
+  disabled at limits; search input is debounced and editor toolbar/accessibility
+  issues (text scale up to 200%, contrast, focus and 44px targets) were fixed.
+- Web YouTube embeds are CSP-safe without thumbnails before tap; web reminders
+  and clipping clearly expose unsupported background/CORS capabilities; macOS
+  folder access persists security-scoped bookmarks and automatic folder backup
+  errors surface in Settings.
+- Release hardening: Android release builds fail without
+  `android/key.properties`, official OAuth/signing workflows validate
+  artifacts, macOS Release uses Developer ID with hardened runtime, GitHub
+  Actions are SHA-pinned and Gradle wrapper checksum verified, self-hosted
+  Tesseract OCR runs under CSP + Trusted Types with SRI, and hosting headers
+  deny framing.
+- Removed duplicate JSON/base64 memory copies and fixed note editor navigation
+  when permanent deletion is cancelled or when there is no back route.
+
+### Changed
+
+- Version bumped to `0.22.6+32`.
+
+## [0.22.5] - 2026-12-19
+
+### Added
+
+- Privacy shield that always covers the app content when it leaves the
+  foreground, protecting notes from the OS app switcher and background
+  snapshots.
+- Android option to block screenshots and app-switcher thumbnails
+  (`FLAG_SECURE`), enabled by default and persisted in Settings.
+
+### Fixed
+
+- Legacy database upgrades from v1 now succeed: sync identities are backfilled
+  only after every table exists, and `ALTER TABLE` steps no longer try to add
+  columns already created by the current table schema.
+- Restoring another vault on the web while unlocked now installs the restored
+  document into that vault's own scoped encrypted database and reloads the app
+  instead of writing it into the previously unlocked vault's database.
+- The web bootstrap no longer deletes or overwrites another vault's
+  `forevernote.encrypted` database during a pending plaintext migration, and
+  only removes the legacy database when it is really plaintext.
+- Android scheduled reminders now fire and survive reboots: the notification
+  and boot receivers required by `flutter_local_notifications` are declared in
+  the manifest.
+- Locking the vault removes unlocked content on the first frame instead of
+  fading it out over the unlock screen, and the vault controller no longer
+  updates state after disposal.
+
+### Changed
+
+- YouTube embeds show a local placeholder until tapped; no thumbnail is
+  requested from Google when opening a note.
+- Version bumped to `0.22.5+31`.
+
+## [0.22.4] - 2026-12-19
+
+### Added
+
+- Sync button in the note editor header that saves the current edit first,
+  shows progress, reloads content merged from the cloud, and reports the
+  result or error.
+
+### Fixed
+
+- Remote deltas are applied oldest-first instead of newest-first, preventing
+  an older delta from rolling back a note that was edited and synced more than
+  once before another device synced (such as a table created on Android
+  disappearing after syncing on Mac).
+- Per-note revisions are stored with sync baselines so out-of-order remote
+  versions are ignored without a false conflict, while legitimate edits with
+  skewed timestamps are still applied.
+- Local edits whose timestamp is older than the last sync are also uploaded by
+  comparing their content hash with the sync baseline.
+- The note editor refreshes when a sync changes the open note without
+  discarding unsaved typing, and the conflict banner adapts to narrow phone
+  screens instead of overflowing.
+
+### Changed
+
+- Version bumped to `0.22.4+30`.
+
+## [0.22.3] - 2026-12-19
+
+### Added
+
+- The unlock screen requests biometrics automatically once when quick unlock is
+  enabled and available, while keeping the biometric button available. The
+  password field receives focus if the prompt is dismissed, and dismissing the
+  OS biometric prompt no longer invalidates the cached quick-unlock key.
+
+### Changed
+
+- Version bumped to `0.22.3+29`.
+
+## [0.22.2] - 2026-12-19
+
+### Fixed
+
+- Android note editor uses a single-row compact header on narrow screens,
+  smaller title typography, and a denser formatting toolbar. While the
+  keyboard is open, the action header collapses and the title becomes a single
+  line so more of the note stays visible.
+
+### Changed
+
+- Version bumped to `0.22.2+28`.
+
+## [0.22.1] - 2026-12-19
+
+### Fixed
+
+- Android restores an existing Google Drive session in the background without
+  the Credential Manager account popup, and remembers an explicit disconnect so
+  the app does not silently reconnect on later launches.
+- Sync no longer merges a device's own snapshot back into itself and uses
+  per-note content baselines to avoid false conflict copies from stale remote
+  snapshots, replay, clock skew, or same-second timestamps. Real concurrent
+  edits still preserve both versions.
+
+### Changed
+
+- Version bumped to `0.22.1+27`.
+
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- Rich editor dialog for editing note templates: rename, change the title, and
+  edit the formatted content (including tables) from the template picker.
+- Undo action after removing an attachment, restoring its bytes, pending
+  search text extraction, and clearing its sync tombstone.
+- Vault-scoped IndexedDB databases on the web: restoring another vault into a
+  browser that still holds a previous encrypted database opens a new database
+  for the new vault while preserving the old one untouched.
+- Manual `workflow_dispatch` runs in CI and downloadable web and Android build
+  artifacts.
+
+### Changed
+
+- Version bumped to `0.22.0+26`.
+
+## [0.21.0] - 2026-12-18
+
+### Added
+
+- Localized first-run content: the welcome note, default notebook, and default
+  templates are seeded in the device language, and the app resolves the device
+  locale before opening the database.
+- Recovery point reasons are displayed in the active app language.
+- Table cells support keyboard navigation: Tab/Shift+Tab cycles through cells,
+  selecting the next cell, and the mobile Next action advances to the following
+  cell.
+- Moving a note to the trash now shows an Undo action in the snackbar.
+- Google Drive requests retry transient failures (429/500/502/503/504) with
+  configurable exponential backoff.
+- Search supports quoted exact phrases in FTS and multi-term/phrase matching in
+  the non-FTS fallback.
+- Tooltips on the sidebar add buttons and tag remove controls.
+- Permanent `Windows build artifact` workflow with manual dispatch and dynamic
+  artifact names from `pubspec.yaml`.
+
+### Changed
+
+- Version bumped to `0.21.0+25`.
+
+## [0.20.0] - 2026-12-18
+
+### Added
+
+- Toggle the header row on an existing table without recreating it.
+- PDF export now renders tables as a bordered grid with a shaded header row
+  instead of flattening them into plain text lines.
+
+### Fixed
+
+- Dates and times now follow the selected app language in English and
+  Portuguese instead of always using the Brazilian locale.
+- The trash view header now wraps the note count and Empty action instead of
+  overflowing on narrow panels.
+
+### Changed
+
+- Version bumped to `0.20.0+24`.
+
+## [0.19.0] - 2026-12-18
+
+### Added
+
+- Editable tables in the note editor: insert a table from the toolbar with the
+  desired rows, columns, and optional header row; edit cells inline; add or
+  remove rows and columns; and remove the table. Tables are included in search,
+  Markdown/HTML import and export, and PDF export.
+- Audit hand-off package with scope, formats, file map, reproducible checks,
+  accepted risks, and reviewer questions in `docs/AUDIT_PACKAGE.md`.
+- Device integration coverage for SQLCipher (fresh database and legacy
+  plaintext migration) and platform OCR (`integration_test/native_services_test.dart`).
+- Error-path uniformity tests proving wrong credentials, tampered payloads, and
+  AAD mismatches return fixed messages without leaking secrets.
+- Reproducible browser Trusted Types verification script
+  (`tool/check_web_trusted_types.mjs`) and CI step for the release web build.
+
+### Fixed
+
+- Checklist items are easier to remove: pressing backspace at the start of a
+  checklist line clears the checklist formatting, and the checklist toggle stays
+  visible in the compact toolbar.
+- Search fallback treats `%` and `_` as literal characters instead of SQL LIKE
+  wildcards when FTS is unavailable.
+- Markdown import detects headerless tables exported by ForeverNote instead of
+  adding an empty header row.
+- English UI now localizes the note count, the tag picker apply button, import
+  screen defaults/messages, attachment toast, and folder picker label.
+- The web clipper sends the current app version in its User-Agent instead of a
+  stale `0.13` version.
+- Tapping a table cell now focuses the cell instead of allowing the rich-text
+  editor gesture handler to take focus back.
+- Restoring another vault now clears the cached biometric master key and
+  disables quick unlock, preventing a stale key from being used with the new
+  vault metadata after a restart.
+- Encrypted snippet creation rejects text over 1 MB and hints over 120
+  characters before encrypting, instead of producing an embed that cannot be
+  decrypted or parsed later.
+- Restoring a backup or recovery point now clears stale FTS matches and rebuilds
+  the search index, including pending PDF/OCR extraction rows for restored
+  attachments and inline images.
+- A local `.fnec` export or manual backup no longer postpones the 24-hour cloud
+  snapshot (tracked separately as `lastCloudSnapshotAt`).
+- An explicit backup no longer overwrites a valid manifest sealed for another
+  vault; a structurally corrupt manifest can still be repaired.
+- Google Drive snapshot and delta listing now follows pagination tokens instead
+  of truncating after the first page.
+- Reminder changes (create, edit, completion, deletion) are included in sync
+  deltas and merged across devices; notification scheduling is refreshed after
+  sync and restore.
+- Deleting an attachment now propagates to other devices through an attachment
+  tombstone, while an attachment omitted from a partial snapshot is still
+  preserved. Attachment IDs are preserved during merges.
+
+### Changed
+
+- Version bumped to `0.19.0+23`; a consistency test now keeps
+  `pubspec.yaml`, `AppConfig`, README, and CHANGELOG versions in sync.
+- Reminders table schema is now version 11 (nullable `updatedAt` for sync
+  ordering); backup snapshot schema is version 6.
+- macOS CI runs the app, OCR/PDF, and native SQLCipher/OCR integration tests;
+  the web CI job verifies Trusted Types enforcement in Chromium.
+- Validation performed on iOS Simulator (app flow, SQLCipher fresh/migration,
+  Apple Vision OCR image + scanned PDF), Android Emulator (app flow, SQLCipher
+  fresh/migration, Tesseract OCR), and headless Chromium (Trusted Types).
+
+### Security
+
+- The web build now enforces Trusted Types (`require-trusted-types-for 'script'`)
+  with an allowlist limited to the policies used by Flutter (`flutter-js`,
+  `flutter-engine`), Google Sign-In (`gis-dart`), and the pinned Tesseract.js
+  loader (`flutter-tesseract`). Inline scripts were removed from `web/index.html`
+  and `script-src` no longer allows `'unsafe-inline'`.
+- Quick unlock now stores the cached master key in OS-biometric-bound storage:
+  Android Keystore AES-GCM with per-operation strong-biometric authentication,
+  and Apple Keychain device-only items with `biometryCurrentSet`. The app-level
+  `local_auth` prompt was removed from the key-read path; legacy unprotected
+  cached keys are deleted on startup and recreated under the protected store.
+  Quick unlock is no longer offered on Windows (password-only).
+
+## [0.18.1] - 2026-12-17
 
 ### Fixed
 
 - Google Drive no longer opens the Google sign-in or consent screen automatically on startup when an account has no Drive authorization. Silent restore and sync only reuse existing authorization; sign-in and consent are requested only from the explicit “Connect Google Drive” action. If authorization expires while connected, the backup screen returns to the disconnected state with an in-app error.
+- The first sync creates `ForeverNote` at the root of the user's My Drive, with every backup and sync file kept inside its `ForeverNote/snapshots` and `ForeverNote/deltas` subfolders. Delete-all-data no longer creates the folder when it is absent.
+- Google Drive folder lookup no longer filters by `'root' in parents`, which returns nothing under the `drive.file` scope and caused a new empty folder to be created on each launch (breaking sync between Android and macOS). Existing folders are reused and new ones are explicitly created at the Drive root.
+- Android biometric quick unlock now declares `USE_BIOMETRIC`, uses AppCompat themes required by the biometric prompt, only offers the option when biometrics are enrolled, prompts for biometrics only (no device PIN fallback), surfaces plugin errors instead of failing silently, and keeps the biometric type after unlocking.
+- Quick unlock is no longer offered after a password unlock when the cached key could not be written to secure storage.
+- English UI now translates “Desafixar”, the search-source labels (note, PDF, image, attachment), and the recovery-key acknowledgement. A test now fails if a literal `tr(...)` key is missing from the English map.
+- The database-open error screen offers a “Try again” action instead of leaving the app stuck.
+- macOS Keychain Sharing now includes `$(AppIdentifierPrefix)com.google.GIDSignIn`, fixing Google Sign-In keychain errors on macOS.
+
+### Changed
+
+- Android release builds read signing settings from `android/key.properties` (gitignored) and fall back to the debug key only when the file is absent; AppCompat was updated to 1.7.1.
+- The web build now ships a Content Security Policy and pins the Tesseract.js CDN script with a Subresource Integrity hash.
+- Compatible transitive dependencies were updated, and Drift's multiple-database warning is disabled in tests.
+- Providers were split into `core/app_providers.dart`, `features/settings/settings_providers.dart`, and `features/backup/backup_controller.dart` (exported through `providers.dart`), and sync steps were extracted into focused helpers.
+
+### Documentation
+
+- Documented the post-quantum posture: the vault uses only symmetric primitives (AES-256-GCM, Argon2id, HKDF-SHA256), with no RSA/ECC key exchange, and future sharing envelopes are planned as hybrid X25519 + ML-KEM-768.
+- Added nonce/salt uniqueness argument, key rotation and compromise procedures, and the biometric cache residual risk to `docs/SECURITY.md` and `docs/SECURITY_AUDIT.md`; CI now runs the web crypto test and the macOS integration test.
 
 ## [0.18.0] - 2026-12-13
 

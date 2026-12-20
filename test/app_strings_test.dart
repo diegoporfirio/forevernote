@@ -1,7 +1,71 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/l10n/app_strings.dart';
+import 'package:forevernote/l10n/app_strings_en.dart';
+
+String _unescapeDartString(String raw) {
+  final buffer = StringBuffer();
+  for (var index = 0; index < raw.length; index++) {
+    final char = raw[index];
+    if (char != r'\' || index + 1 >= raw.length) {
+      buffer.write(char);
+      continue;
+    }
+    final next = raw[++index];
+    switch (next) {
+      case 'n':
+        buffer.write('\n');
+      case 'r':
+        buffer.write('\r');
+      case 't':
+        buffer.write('\t');
+      case "'":
+        buffer.write("'");
+      case '"':
+        buffer.write('"');
+      case r'\':
+        buffer.write(r'\');
+      default:
+        buffer
+          ..write(r'\')
+          ..write(next);
+    }
+  }
+  return buffer.toString();
+}
+
+Set<String> _translationKeysUsedInSource() {
+  final callPattern = RegExp(r"\btr\(\s*((?:'(?:[^'\\]|\\.)*'\s*)+)");
+  final literalPattern = RegExp(r"'(?:[^'\\]|\\.)*'");
+  final keys = <String>{};
+  for (final entity in Directory('lib').listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) {
+      continue;
+    }
+    if (entity.path.contains('/l10n/') || entity.path.endsWith('.g.dart')) {
+      continue;
+    }
+    final source = entity.readAsStringSync();
+    for (final match in callPattern.allMatches(source)) {
+      final literals = literalPattern
+          .allMatches(match.group(1)!)
+          .map(
+            (literal) => _unescapeDartString(
+              literal.group(0)!.substring(1, literal.group(0)!.length - 1),
+            ),
+          )
+          .toList();
+      final key = literals.join();
+      if (key.isNotEmpty) {
+        keys.add(key);
+      }
+    }
+  }
+  return keys;
+}
 
 void main() {
   tearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
@@ -37,6 +101,21 @@ void main() {
     expect(AppStrings.tr('Todas as notas'), 'All notes');
     expect(AppStrings.tr('{count} nota(s)', args: {'count': 3}), '3 note(s)');
     expect(AppStrings.tr('Texto sem tradução'), 'Texto sem tradução');
+    expect(AppStrings.tr('Antes de sincronizar'), 'Before syncing');
+    expect(
+      AppStrings.tr('Antes de restaurar um ponto de recuperação'),
+      'Before restoring a recovery point',
+    );
+  });
+
+  test('every literal UI string has an English translation', () {
+    final missing =
+        _translationKeysUsedInSource()
+            .where((key) => !englishStrings.containsKey(key))
+            .toList()
+          ..sort();
+
+    expect(missing, isEmpty, reason: 'Missing translations: $missing');
   });
 }
 

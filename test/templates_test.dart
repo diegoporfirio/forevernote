@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/sync/snapshot_merge_service.dart';
 
@@ -11,6 +13,9 @@ String _delta(String text) => jsonEncode([
 ]);
 
 void main() {
+  setUp(() => AppStrings.updateLocale(const Locale('pt', 'BR')));
+  tearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
+
   test(
     'creates default templates and allows creating and deleting them',
     () async {
@@ -111,5 +116,30 @@ void main() {
     final names = (await b.allTemplates()).map((template) => template.name);
     expect(names, contains('Modelo A'));
     expect(names, contains('Modelo B'));
+  });
+
+  test('updates a template name, title, and content', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final id = await db.createTemplate(
+      name: 'Antigo',
+      title: 'Título antigo',
+      content: _delta('conteúdo antigo'),
+    );
+
+    await db.updateTemplate(
+      id,
+      name: '  Novo modelo  ',
+      title: 'Novo título',
+      content: _delta('conteúdo novo'),
+    );
+
+    final template = (await db.allTemplates()).firstWhere(
+      (row) => row.id == id,
+    );
+    expect(template.name, 'Novo modelo');
+    expect(template.title, 'Novo título');
+    expect(template.plainText, contains('conteúdo novo'));
+    expect(template.plainText, isNot(contains('conteúdo antigo')));
   });
 }

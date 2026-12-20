@@ -5,6 +5,46 @@ import Vision
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var shareChannel: FlutterMethodChannel?
+  private var pendingSharedText: String?
+
+  private func extractCaptureText(from url: URL) -> String? {
+    guard url.scheme == "forevernote", url.host == "capture" else { return nil }
+    let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    let items = components?.queryItems ?? []
+    func value(_ names: [String]) -> String? {
+      for name in names {
+        if let value = items.first(where: { $0.name == name })?.value?
+          .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+          return value
+        }
+      }
+      return nil
+    }
+    let text = value(["captureText", "text"])
+    let source = value(["captureUrl", "url"])
+    let title = value(["captureTitle", "title"])
+    if let text = text {
+      return [title, text, source].compactMap { $0 }.joined(separator: "\n")
+    }
+    return source
+  }
+
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    if let text = extractCaptureText(from: url) {
+      if let channel = shareChannel {
+        channel.invokeMethod("onSharedText", arguments: text)
+      } else {
+        pendingSharedText = text
+      }
+      return true
+    }
+    return super.application(app, open: url, options: options)
+  }
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -15,6 +55,20 @@ import Vision
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    shareChannel = FlutterMethodChannel(
+      name: "forevernote/share_target",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    shareChannel?.setMethodCallHandler { [weak self] call, result in
+      if call.method == "getSharedText" {
+        let text = self?.pendingSharedText
+        self?.pendingSharedText = nil
+        result(text)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
 
     let ocrChannel = FlutterMethodChannel(
       name: "forevernote/ocr",

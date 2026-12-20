@@ -6,10 +6,10 @@ import 'package:tesseract_ocr/ocr_engine_config.dart';
 import 'package:tesseract_ocr/src/io_helper.dart' as io_helper;
 
 class TesseractOcr {
-  static const String TESS_DATA_CONFIG = 'assets/tessdata_config.json';
+  static const String tessDataConfigAsset = 'assets/tessdata_config.json';
 
   // Adjusted path to potentially fix asset loading duplication on some platforms
-  static const String TESS_DATA_PATH = 'assets/tessdata';
+  static const String tessDataPathAsset = 'assets/tessdata';
 
   static const MethodChannel _channel = MethodChannel('tesseract_ocr');
 
@@ -64,8 +64,8 @@ class TesseractOcr {
         tessDataPath = actualConfig.tessDataPath;
       } else if (!_isWeb) {
         tessDataPath = await io_helper.loadTessDataToAppDocuments(
-          TESS_DATA_CONFIG,
-          TESS_DATA_PATH,
+          tessDataConfigAsset,
+          tessDataPathAsset,
         );
       }
     }

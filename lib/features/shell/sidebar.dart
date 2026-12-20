@@ -9,9 +9,12 @@ import '../../providers.dart';
 import '../../widgets/app_logo.dart';
 import '../../l10n/app_strings.dart';
 import '../../widgets/dialogs.dart';
+import '../backup/selective_export_dialog.dart';
 import '../backup/sync_status_widgets.dart';
 import '../notes/notes_actions.dart';
 import '../notes/notes_providers.dart';
+import '../notes/quick_switcher_dialog.dart';
+import '../notes/quick_capture_dialog.dart';
 import '../../security/vault_controller.dart';
 
 class Sidebar extends ConsumerWidget {
@@ -53,10 +56,20 @@ class Sidebar extends ConsumerWidget {
       initialValue: notebook.name,
       confirmLabel: context.tr('Renomear'),
     );
-    if (name == null) {
+    if (name == null || !context.mounted) {
       return;
     }
-    await ref.read(databaseProvider).renameNotebook(notebook.id, name);
+    try {
+      await ref.read(databaseProvider).renameNotebook(notebook.id, name);
+    } catch (_) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível renomear o caderno.'),
+          error: true,
+        );
+      }
+    }
   }
 
   Future<void> _deleteNotebook(
@@ -133,7 +146,8 @@ class Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
     final filter = ref.watch(notesFilterProvider);
-    final notebooks = ref.watch(notebooksProvider).value ?? const [];
+    final notebooksAsync = ref.watch(notebooksProvider);
+    final notebooks = notebooksAsync.value ?? const [];
     final tags = ref.watch(tagsProvider).value ?? const [];
     final backup = ref.watch(backupControllerProvider);
 
@@ -149,6 +163,11 @@ class Sidebar extends ConsumerWidget {
                 children: [
                   const AppLogo(markSize: 34, fontSize: 20),
                   const Spacer(),
+                  IconButton(
+                    tooltip: context.tr('Ir para a nota'),
+                    onPressed: () => showQuickSwitcherDialog(context, ref),
+                    icon: const Icon(Icons.search, size: 19),
+                  ),
                   if (onNavigated != null)
                     IconButton(
                       tooltip: context.tr('Fechar menu'),
@@ -204,6 +223,33 @@ class Sidebar extends ConsumerWidget {
                       _afterNavigate(context);
                     },
                   ),
+                  _NavItem(
+                    icon: Icons.bolt_outlined,
+                    label: context.tr('Captura rápida'),
+                    selected: false,
+                    onTap: () => showQuickCaptureDialog(context, ref),
+                  ),
+                  _NavItem(
+                    icon: Icons.notifications_outlined,
+                    label: context.tr('Lembretes'),
+                    selected: false,
+                    onTap: () {
+                      _afterNavigate(context);
+                      context.push('/reminders');
+                    },
+                  ),
+                  _NavItem(
+                    icon: Icons.file_download_outlined,
+                    label: context.tr('Exportar notas'),
+                    selected: false,
+                    onTap: () {
+                      showSelectiveExportDialog(
+                        context,
+                        ref,
+                        initialNotebookId: filter.notebookId,
+                      );
+                    },
+                  ),
                   const SizedBox(height: 18),
                   _SectionHeader(
                     label: context.tr('Cadernos'),
@@ -222,7 +268,30 @@ class Sidebar extends ConsumerWidget {
                       onRename: () => _renameNotebook(context, ref, notebook),
                       onDelete: () => _deleteNotebook(context, ref, notebook),
                     ),
-                  if (notebooks.isEmpty)
+                  if (notebooks.isEmpty && notebooksAsync.hasError)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              context.tr(
+                                'Não foi possível carregar os cadernos.',
+                              ),
+                              style: context.texts.bodySmall?.copyWith(
+                                color: palette.inkMuted,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('Tentar novamente'),
+                            icon: const Icon(Icons.refresh, size: 16),
+                            onPressed: () => ref.invalidate(notebooksProvider),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (notebooks.isEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                       child: Text(
@@ -465,13 +534,12 @@ class _SectionHeader extends StatelessWidget {
               ),
             ),
           ),
-          InkWell(
-            borderRadius: BorderRadius.circular(6),
-            onTap: onAdd,
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(Icons.add, size: 15, color: palette.inkMuted),
-            ),
+          IconButton(
+            tooltip: context.tr('Adicionar'),
+            onPressed: onAdd,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            icon: Icon(Icons.add, size: 15, color: palette.inkMuted),
           ),
         ],
       ),
@@ -616,9 +684,19 @@ class _TagChip extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            GestureDetector(
-              onTap: onDelete,
-              child: Icon(Icons.close, size: 12, color: palette.inkMuted),
+            Tooltip(
+              message: context.tr('Excluir tag'),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: InkWell(
+                  onTap: onDelete,
+                  customBorder: const CircleBorder(),
+                  child: Center(
+                    child: Icon(Icons.close, size: 12, color: palette.inkMuted),
+                  ),
+                ),
+              ),
             ),
           ],
         ),

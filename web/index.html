@@ -16,6 +16,31 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <!--
+    Content Security Policy for the web build. It restricts scripts, network
+    calls, frames, and workers to the app itself plus the Google Identity and
+    Google Drive endpoints. The OCR runtime is self-hosted under /tesseract/.
+    Trusted Types are enforced for script sinks and only the policies needed by
+    Flutter (`flutter-js`, `flutter-engine`), Google Sign-In (`gis-dart`), and
+    the self-hosted Tesseract.js loader/worker (`flutter-tesseract`,
+    `flutter-tesseract-worker`) are allowed.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com https://apis.google.com https://www.gstatic.com;
+    style-src 'self' 'unsafe-inline';
+    img-src 'self' data: blob: https://*.googleusercontent.com;
+    font-src 'self' data:;
+    connect-src 'self' https://*.googleapis.com https://accounts.google.com https://apis.google.com https://*.gstatic.com https://storage.googleapis.com;
+    worker-src 'self' blob:;
+    frame-src https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com https://content.googleapis.com;
+    manifest-src 'self';
+    base-uri 'self';
+    form-action 'self';
+    object-src 'none';
+    trusted-types flutter-js flutter-engine gis-dart flutter-tesseract flutter-tesseract-worker;
+    require-trusted-types-for 'script';
+  ">
   <meta name="description" content="ForeverNote — suas notas, criptografadas e para sempre. Backup no Google Drive com criptografia de ponta a ponta.">
 
   <!-- iOS meta tags & icons -->
@@ -93,13 +118,7 @@
           }
     }
   </style>
-  <script id="splash-screen-script">
-    function removeSplashFromWeb() {
-      document.getElementById("splash")?.remove();
-      document.getElementById("splash-branding")?.remove();
-      document.body.style.background = "transparent";
-    }
-  </script>
+  <script src="splash_screen.js"></script>
   <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
   <meta name="theme-color" content="#1F5C4D">
 </head>

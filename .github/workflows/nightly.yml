@@ -1,0 +1,74 @@
+name: Nightly checks
+
+on:
+  schedule:
+    # Mondays 04:17 UTC: performance, web-streaming and dependency audits
+    # run weekly instead of on every PR.
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: Scale benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Run scale benchmark
+        run: flutter test --no-pub benchmark/scale_benchmark_test.dart
+
+  web-gzip:
+    name: Web streaming gzip (Chrome)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Run web gzip test in Chrome
+        run: flutter test --no-pub --platform chrome test/gzip_stream_web_test.dart
+
+  dependency-audit:
+    name: OSV & outdated audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Query OSV for locked packages
+        run: python3 tool/osv_audit.py
+      - name: Report outdated packages (informational)
+        run: flutter pub outdated
+
+  extension-tests:
+    name: Browser extension tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      # Node ships with the runner image; popup.js helpers are exercised
+      # with the built-in node:test runner (no DOM needed).
+      - name: Run extension unit tests
+        run: node --test browser_extension/popup.test.mjs

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/app.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_storage.dart';
@@ -38,6 +39,7 @@ void main() {
   testWidgets('creates a vault, unlocks it, and creates a note', (
     tester,
   ) async {
+    AppStrings.updateLocale(const Locale('pt', 'BR'));
     final storage = VaultStorage(namespace: 'forevernote.test.vault');
     await storage.clearMetadata();
     await storage.clearCachedMasterKey();
@@ -49,6 +51,7 @@ void main() {
     });
 
     final database = AppDatabase(NativeDatabase.memory());
+    await database.setSetting('localeMode', 'pt');
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -90,9 +93,23 @@ void main() {
 
     await tester.pump(const Duration(seconds: 1));
 
+    // On narrow screens the editor is pushed as a full page; go back and open
+    // the drawer before reaching the backup entry in the sidebar.
+    final backButton = find.byIcon(Icons.arrow_back);
+    if (backButton.evaluate().isNotEmpty) {
+      await _tapVisible(tester, backButton);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    final menuButton = find.byTooltip('Menu');
+    if (menuButton.evaluate().isNotEmpty) {
+      await _tapVisible(tester, menuButton);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
     await _tapVisible(tester, find.text('Backup criptografado'));
-    await _pumpUntilFound(tester, find.text('Pasta de backup'));
-    expect(find.text('Pasta de backup'), findsOneWidget);
+    await _pumpUntilFound(tester, find.text('Backup em arquivo'));
+    expect(find.text('Backup em arquivo'), findsOneWidget);
+    expect(find.text('Google Drive'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 200));

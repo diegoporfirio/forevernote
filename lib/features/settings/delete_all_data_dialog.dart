@@ -6,6 +6,7 @@ import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../security/vault_controller.dart';
 import '../../services/maintenance/delete_all_data_service.dart';
+import '../../services/service_providers.dart';
 
 Future<bool> showDeleteAllDataDialog(
   BuildContext context,
@@ -37,11 +38,18 @@ class _DeleteAllDataDialogState extends ConsumerState<_DeleteAllDataDialog> {
   void initState() {
     super.initState();
     _deleteCloud = ref.read(backupControllerProvider).connected;
-    _confirmation.addListener(() => setState(() {}));
+    _confirmation.addListener(_onConfirmationChanged);
+  }
+
+  void _onConfirmationChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
+    _confirmation.removeListener(_onConfirmationChanged);
     _confirmation.dispose();
     super.dispose();
   }
@@ -54,11 +62,15 @@ class _DeleteAllDataDialogState extends ConsumerState<_DeleteAllDataDialog> {
       _busy = true;
       _error = null;
     });
+    final operation = ref.read(operationInProgressProvider.notifier);
+    operation.set(true);
     try {
       await DeleteAllDataService(
         database: ref.read(databaseProvider),
         drive: ref.read(googleDriveServiceProvider),
         vaultStorage: ref.read(vaultStorageProvider),
+        coordinator: ref.read(vaultOperationCoordinatorProvider),
+        reminderScheduler: ref.read(reminderSchedulerProvider),
       ).deleteEverything(
         confirmation: _confirmation.text,
         deleteCloud: _deleteCloud,
@@ -77,6 +89,8 @@ class _DeleteAllDataDialogState extends ConsumerState<_DeleteAllDataDialog> {
           );
         });
       }
+    } finally {
+      operation.set(false);
     }
   }
 

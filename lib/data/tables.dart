@@ -30,6 +30,7 @@ class Tags extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text().withLength(min: 1, max: 60).unique()();
   TextColumn get color => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
 class NoteTags extends Table {
@@ -57,6 +58,19 @@ class Attachments extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Content-addressed media blobs referenced from note history, snapshots and
+/// deltas instead of repeating inline Base64 images in every version.
+class MediaBlobs extends Table {
+  TextColumn get sha256 => text()();
+  TextColumn get mimeType => text()();
+  IntColumn get size => integer()();
+  BlobColumn get bytes => blob()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {sha256};
+}
+
 class Settings extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();
@@ -74,6 +88,32 @@ class SyncIds extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {entity, localId};
+}
+
+/// Drive deltas already applied by this device, keyed by the Drive file ID
+/// (the stable identity the sync manifest also uses). The file name is kept
+/// only for diagnostics and legacy-name fallback during migration.
+class AppliedDeltas extends Table {
+  TextColumn get fileId => text()();
+  TextColumn get fileName => text()();
+  DateTimeColumn get appliedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {fileId};
+}
+
+/// Retired sync IDs that must keep resolving to a canonical sync ID.
+///
+/// When two devices create the same-named tag before their first sync, the
+/// losing sync ID is recorded here instead of overwriting the local tag's
+/// mapping, so a third device referencing either ID still resolves.
+class SyncIdAliases extends Table {
+  TextColumn get entity => text()();
+  TextColumn get retiredSyncId => text()();
+  TextColumn get canonicalSyncId => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {entity, retiredSyncId};
 }
 
 /// Tombstones of permanently deleted entities, so the deletion
@@ -95,6 +135,7 @@ class NoteTemplates extends Table {
   TextColumn get content => text()();
   TextColumn get plainText => text().withDefault(const Constant(''))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
 /// Local version history of a note, preserved before each change.
@@ -105,6 +146,8 @@ class NoteVersions extends Table {
   TextColumn get title => text()();
   TextColumn get content => text()();
   TextColumn get plainText => text()();
+  TextColumn get label => text().nullable()();
+  BoolColumn get isCheckpoint => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
@@ -129,7 +172,9 @@ class Reminders extends Table {
   DateTimeColumn get remindAt => dateTime()();
   TextColumn get message => text().withDefault(const Constant(''))();
   BoolColumn get done => boolean().withDefault(const Constant(false))();
+  TextColumn get recurrence => text().withDefault(const Constant('none'))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().nullable()();
 }
 
 /// Extracted text from an attachment (PDF text layer or OCR), used by search.

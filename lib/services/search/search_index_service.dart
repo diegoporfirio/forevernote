@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
+import '../../core/delta_utils.dart';
 import '../../data/app_database.dart';
 import 'attachment_text_extractor.dart';
 
@@ -14,17 +14,51 @@ class SearchIndexService {
   final AttachmentExtractor extractor;
 
   bool _initialized = false;
-  bool _processing = false;
-  bool _processingInlineImages = false;
+  Future<void>? _pendingRun;
+  Future<void>? _inlineRun;
 
   Future<void> initialize() async {
     if (_initialized) {
       return;
     }
-    _initialized = true;
+    // Transient OCR/extraction failures land in a terminal 'failed' state
+    // that the pending-only drain never revisits. Give them one retry per
+    // app launch by resetting failed rows to pending here.
+    await _resetTerminalFailures();
     await _ensureAttachmentRows();
     await _ensureInlineImageRows();
     await _setupFts();
+    // Only mark initialized after the work succeeded: if one step throws
+    // (e.g. the inline-image backfill), a later initialize() can retry
+    // instead of the session being permanently skipped.
+    _initialized = true;
+  }
+
+  Future<void> _resetTerminalFailures() async {
+    try {
+      await (database.update(database.attachmentTexts)
+            ..where((row) => row.status.equals('failed')))
+          .write(const AttachmentTextsCompanion(status: Value('pending')));
+      await (database.update(database.noteImageTexts)
+            ..where((row) => row.status.equals('failed')))
+          .write(const NoteImageTextsCompanion(status: Value('pending')));
+    } catch (_) {
+      // Tables may not exist on very old databases yet; the ensure-steps
+      // below (and migrations) cover that path.
+    }
+  }
+
+  /// Rebuilds derived search data after a backup or recovery-point restore.
+  ///
+  /// [SnapshotDocument.restoreInto] clears the FTS tables and recreates the
+  /// pending rows, so this repopulates the FTS index and runs PDF/OCR
+  /// extraction for the restored attachments and inline images.
+  Future<void> rebuildAfterRestore() async {
+    await _ensureAttachmentRows();
+    await _ensureInlineImageRows();
+    await _setupFts();
+    _initialized = true;
+    await processPending();
   }
 
   Future<void> _ensureAttachmentRows() async {
@@ -118,6 +152,7 @@ class SearchIndexService {
 
   Future<void> reindexAll() async {
     await _ensureAttachmentRows();
+    await _ensureInlineImageRows();
     await database.customStatement(
       "UPDATE attachment_texts SET status = 'pending', content = ''",
     );
@@ -130,21 +165,30 @@ class SearchIndexService {
       // FTS is optional; the fallback LIKE search still works.
     }
     await processPending();
+    await processPendingInlineImages();
   }
 
   Future<void> processPending() async {
-    if (_processing) {
-      return;
+    final active = _pendingRun;
+    if (active != null) {
+      await active;
     }
-    _processing = true;
+    final run = _drainPendingAttachments();
+    _pendingRun = run;
     try {
-      final attachments = await database.attachmentsNeedingText();
-      for (final attachment in attachments) {
-        await indexAttachment(attachment);
-      }
-      await processPendingInlineImages();
+      await run;
     } finally {
-      _processing = false;
+      if (identical(_pendingRun, run)) {
+        _pendingRun = null;
+      }
+    }
+    await processPendingInlineImages();
+  }
+
+  Future<void> _drainPendingAttachments() async {
+    final attachments = await database.attachmentsNeedingText();
+    for (final attachment in attachments) {
+      await indexAttachment(attachment);
     }
   }
 
@@ -160,6 +204,19 @@ class SearchIndexService {
         result.pageStarts.map((start) => start.toJson()).toList(),
       ),
     );
+  }
+
+  /// Queues and indexes inline images for imported notes immediately, then
+  /// drains pending attachments/inline images once.
+  Future<void> indexNotes(Iterable<int> noteIds) async {
+    await initialize();
+    for (final noteId in noteIds) {
+      final note = await database.getNote(noteId);
+      if (note != null) {
+        await _syncInlineImagesForNote(note);
+      }
+    }
+    await processPending();
   }
 
   Future<void> indexInlineImagesForNote(int noteId) async {
@@ -203,25 +260,30 @@ class SearchIndexService {
   }
 
   Future<void> processPendingInlineImages() async {
-    if (_processingInlineImages) {
-      return;
+    final active = _inlineRun;
+    if (active != null) {
+      await active;
     }
-    _processingInlineImages = true;
+    final run = _drainPendingInlineImages();
+    _inlineRun = run;
     try {
-      await _processPendingInlineImages();
+      await run;
     } finally {
-      _processingInlineImages = false;
+      if (identical(_inlineRun, run)) {
+        _inlineRun = null;
+      }
     }
   }
 
-  Future<void> _processPendingInlineImages() async {
+  Future<void> _drainPendingInlineImages() async {
     final pending = await database.pendingNoteImageTexts();
     for (final row in pending) {
       final note = await database.getNote(row.noteId);
       if (note == null) {
+        await database.deleteNoteImageText(row.noteId, row.imageHash);
         continue;
       }
-      final uri = _imageDataUri(note.content, row.imageHash);
+      final uri = inlineImageDataUri(note.content, row.imageHash);
       if (uri == null) {
         await database.deleteNoteImageText(row.noteId, row.imageHash);
         await _refreshImageSearch(row.noteId);
@@ -280,53 +342,7 @@ class SearchIndexService {
     }
   }
 
-  Set<String> _imageHashes(String content) {
-    final hashes = <String>{};
-    try {
-      final decoded = jsonDecode(content);
-      if (decoded is! List) {
-        return hashes;
-      }
-      for (final operation in decoded) {
-        if (operation is! Map) {
-          continue;
-        }
-        final insert = operation['insert'];
-        if (insert is Map && insert['image'] is String) {
-          hashes.add(_hash(insert['image'] as String));
-        }
-      }
-    } catch (_) {
-      // Ignore malformed content.
-    }
-    return hashes;
-  }
-
-  String? _imageDataUri(String content, String hash) {
-    try {
-      final decoded = jsonDecode(content);
-      if (decoded is! List) {
-        return null;
-      }
-      for (final operation in decoded) {
-        if (operation is! Map) {
-          continue;
-        }
-        final insert = operation['insert'];
-        if (insert is Map && insert['image'] is String) {
-          final uri = insert['image'] as String;
-          if (_hash(uri) == hash) {
-            return uri;
-          }
-        }
-      }
-    } catch (_) {
-      // Ignore malformed content.
-    }
-    return null;
-  }
-
-  String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
+  Set<String> _imageHashes(String content) => inlineImageHashes(content);
 
   Uint8List? _decodeDataUri(String uri) {
     final comma = uri.indexOf(',');

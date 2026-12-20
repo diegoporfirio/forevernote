@@ -11,6 +11,18 @@ import 'package:forevernote/services/attachment_service.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
+class _LargeXFile extends XFile {
+  _LargeXFile() : super('grande.bin');
+
+  @override
+  Future<int> length() async => AttachmentService.maxAttachmentBytes + 1;
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    throw StateError('must not buffer an oversized file');
+  }
+}
+
 void main() {
   late AppDatabase database;
   late AttachmentService service;
@@ -56,6 +68,14 @@ void main() {
     expect((await database.watchAttachments(noteId).first).length, 2);
   });
 
+  test('rejects oversized files by length before reading bytes', () async {
+    await expectLater(
+      service.addFile(noteId: noteId, file: _LargeXFile()),
+      throwsA(isA<AttachmentException>()),
+    );
+    expect(await database.allAttachments(), isEmpty);
+  });
+
   test(
     'infers the mime type from the name when the XFile does not provide one',
     () async {
@@ -64,6 +84,31 @@ void main() {
       expect(attachment?.mimeType, 'image/png');
     },
   );
+
+  test('infers HEIF and accepts HEIC in the image flow', () async {
+    final file = tempFile('foto.heif', [1, 2, 3]);
+    final attachment = await service.addFile(noteId: noteId, file: file);
+    expect(attachment?.mimeType, 'image/heif');
+
+    final heic = XFile.fromData(
+      Uint8List.fromList([1, 2, 3]),
+      name: 'foto.heic',
+      mimeType: 'image/heic',
+    );
+    expect(
+      await service.imageDataUri(heic),
+      startsWith('data:image/heic;base64,'),
+    );
+
+    final unknownMime = XFile(
+      tempFile('foto.HEIF', [1, 2, 3]).path,
+      mimeType: '',
+    );
+    expect(
+      await service.imageDataUri(unknownMime),
+      startsWith('data:image/heif;base64,'),
+    );
+  });
 
   test('converts a small PNG into a data URI', () async {
     final pngBytes = base64Decode(
@@ -118,6 +163,36 @@ void main() {
     await expectLater(
       service.imageDataUri(file),
       throwsA(isA<AttachmentException>()),
+    );
+  });
+
+  test('restores a deleted attachment and removes its tombstone', () async {
+    final attachment = await service.addBytes(
+      noteId: noteId,
+      name: 'volta.txt',
+      mimeType: 'text/plain',
+      bytes: Uint8List.fromList(utf8.encode('conteudo')),
+    );
+    expect(attachment, isNotNull);
+
+    await database.deleteAttachment(attachment!.id);
+    expect(await database.getAttachment(attachment.id), isNull);
+    expect(
+      (await database.allTombstones()).any(
+        (row) => row.entity == 'attachment' && row.syncId == attachment.id,
+      ),
+      isTrue,
+    );
+
+    await database.restoreAttachment(attachment);
+    final restored = await database.getAttachment(attachment.id);
+    expect(restored, isNotNull);
+    expect(restored!.bytes, utf8.encode('conteudo'));
+    expect(
+      (await database.allTombstones()).any(
+        (row) => row.entity == 'attachment' && row.syncId == attachment.id,
+      ),
+      isFalse,
     );
   });
 }

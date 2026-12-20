@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/app_database.dart';
@@ -13,18 +15,45 @@ class NotesFilterState {
     this.tagId,
     this.view = NotesView.all,
     this.query = '',
+    this.noNotebook = false,
+    this.noTag = false,
+    this.hasAttachments = false,
+    this.overdueReminder = false,
+    this.updatedWithinDays,
+    this.sort = NoteSortOrder.updatedDesc,
   });
 
   final int? notebookId;
   final int? tagId;
   final NotesView view;
   final String query;
+  final bool noNotebook;
+  final bool noTag;
+  final bool hasAttachments;
+  final bool overdueReminder;
+  final int? updatedWithinDays;
+  final NoteSortOrder sort;
+
+  bool get hasStructuralFilters =>
+      noNotebook ||
+      noTag ||
+      hasAttachments ||
+      overdueReminder ||
+      updatedWithinDays != null ||
+      sort != NoteSortOrder.updatedDesc;
 
   NotesFilterState copyWith({
     int? notebookId,
     int? tagId,
     NotesView? view,
     String? query,
+    bool? noNotebook,
+    bool? noTag,
+    bool? hasAttachments,
+    bool? overdueReminder,
+    int? updatedWithinDays,
+    bool clearUpdatedWithinDays = false,
+    NoteSortOrder? sort,
     bool clearNotebook = false,
     bool clearTag = false,
   }) {
@@ -33,6 +62,82 @@ class NotesFilterState {
       tagId: clearTag ? null : (tagId ?? this.tagId),
       view: view ?? this.view,
       query: query ?? this.query,
+      noNotebook: noNotebook ?? this.noNotebook,
+      noTag: noTag ?? this.noTag,
+      hasAttachments: hasAttachments ?? this.hasAttachments,
+      overdueReminder: overdueReminder ?? this.overdueReminder,
+      updatedWithinDays: clearUpdatedWithinDays
+          ? null
+          : (updatedWithinDays ?? this.updatedWithinDays),
+      sort: sort ?? this.sort,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'notebookId': notebookId,
+    'tagId': tagId,
+    'view': view.name,
+    'query': query,
+    'noNotebook': noNotebook,
+    'noTag': noTag,
+    'hasAttachments': hasAttachments,
+    'overdueReminder': overdueReminder,
+    'updatedWithinDays': updatedWithinDays,
+    'sort': sort.name,
+  };
+
+  factory NotesFilterState.fromJson(Map<String, dynamic> json) {
+    return NotesFilterState(
+      notebookId: json['notebookId'] as int?,
+      tagId: json['tagId'] as int?,
+      view: switch (json['view']) {
+        'pinned' => NotesView.pinned,
+        'trash' => NotesView.trash,
+        _ => NotesView.all,
+      },
+      query: json['query'] as String? ?? '',
+      noNotebook: json['noNotebook'] as bool? ?? false,
+      noTag: json['noTag'] as bool? ?? false,
+      hasAttachments: json['hasAttachments'] as bool? ?? false,
+      overdueReminder: json['overdueReminder'] as bool? ?? false,
+      updatedWithinDays: json['updatedWithinDays'] as int?,
+      sort: switch (json['sort']) {
+        'updatedAsc' => NoteSortOrder.updatedAsc,
+        'createdDesc' => NoteSortOrder.createdDesc,
+        'titleAsc' => NoteSortOrder.titleAsc,
+        _ => NoteSortOrder.updatedDesc,
+      },
+    );
+  }
+}
+
+class SavedSearch {
+  const SavedSearch({
+    required this.id,
+    required this.name,
+    required this.filter,
+  });
+
+  final String id;
+  final String name;
+  final NotesFilterState filter;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'filter': filter.toJson(),
+  };
+
+  factory SavedSearch.fromJson(Map<String, dynamic> json) {
+    final rawFilter = json['filter'];
+    return SavedSearch(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      filter: NotesFilterState.fromJson(
+        rawFilter is Map
+            ? rawFilter.cast<String, dynamic>()
+            : const <String, dynamic>{},
+      ),
     );
   }
 }
@@ -64,6 +169,10 @@ class NotesFilterController extends Notifier<NotesFilterState> {
   void setQuery(String query) {
     state = state.copyWith(query: query);
   }
+
+  void setFilter(NotesFilterState next) {
+    state = next;
+  }
 }
 
 final notesFilterProvider =
@@ -86,11 +195,80 @@ final notesListProvider = StreamProvider<List<Note>>((ref) {
   return database.watchNotes(
     notebookId: filter.notebookId,
     tagId: filter.tagId,
+    noNotebook: filter.noNotebook,
+    noTag: filter.noTag,
+    hasAttachments: filter.hasAttachments,
+    overdueReminder: filter.overdueReminder,
+    updatedWithinDays: filter.updatedWithinDays,
+    sort: filter.sort,
     trashed: filter.view == NotesView.trash,
     pinnedOnly: filter.view == NotesView.pinned,
     query: filter.query,
   );
 });
+
+class SavedSearchesController extends AsyncNotifier<List<SavedSearch>> {
+  static const String settingsKey = 'savedSearches';
+
+  @override
+  Future<List<SavedSearch>> build() async {
+    final raw = await ref.read(databaseProvider).getSetting(settingsKey);
+    if (raw == null || raw.isEmpty) {
+      return const <SavedSearch>[];
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return const <SavedSearch>[];
+      }
+      return decoded
+          .whereType<Map>()
+          .map((row) => SavedSearch.fromJson(row.cast<String, dynamic>()))
+          .where((search) => search.id.isNotEmpty && search.name.isNotEmpty)
+          .toList();
+    } on FormatException {
+      return const <SavedSearch>[];
+    }
+  }
+
+  Future<SavedSearch> save({
+    required String name,
+    required NotesFilterState filter,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'must not be empty');
+    }
+    final current = state.value ?? const <SavedSearch>[];
+    final entry = SavedSearch(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: trimmed,
+      filter: filter,
+    );
+    final next = [...current, entry];
+    await _persist(next);
+    return entry;
+  }
+
+  Future<void> remove(String id) async {
+    final current = state.value ?? const <SavedSearch>[];
+    await _persist(current.where((item) => item.id != id).toList());
+  }
+
+  Future<void> _persist(List<SavedSearch> searches) async {
+    final database = ref.read(databaseProvider);
+    final encoded = jsonEncode(searches.map((item) => item.toJson()).toList());
+    await database.runInternalWrite(
+      () => database.setSetting(settingsKey, encoded),
+    );
+    state = AsyncData(searches);
+  }
+}
+
+final savedSearchesProvider =
+    AsyncNotifierProvider<SavedSearchesController, List<SavedSearch>>(
+      SavedSearchesController.new,
+    );
 
 class SelectedNoteController extends Notifier<int?> {
   @override
@@ -101,54 +279,62 @@ class SelectedNoteController extends Notifier<int?> {
   void clear() => state = null;
 }
 
+final allActiveNotesProvider = StreamProvider<List<Note>>((ref) {
+  return ref
+      .watch(databaseProvider)
+      .watchNotes(sort: NoteSortOrder.updatedDesc);
+});
+
+final backlinksProvider = StreamProvider.autoDispose
+    .family<List<Note>, ({String title, int? excludeNoteId})>((ref, key) {
+      return ref
+          .watch(databaseProvider)
+          .watchBacklinks(key.title, excludeNoteId: key.excludeNoteId);
+    });
+
 final selectedNoteIdProvider = NotifierProvider<SelectedNoteController, int?>(
   SelectedNoteController.new,
 );
 
-final noteByIdProvider = StreamProvider.family<Note?, int>((ref, id) {
+final noteByIdProvider = StreamProvider.autoDispose.family<Note?, int>((
+  ref,
+  id,
+) {
   return ref.watch(databaseProvider).watchNote(id);
 });
 
-final noteTagsProvider = StreamProvider.family<List<Tag>, int>((ref, id) {
+final noteTagsProvider = StreamProvider.autoDispose.family<List<Tag>, int>((
+  ref,
+  id,
+) {
   return ref.watch(databaseProvider).watchNoteTags(id);
 });
 
-final attachmentsProvider = StreamProvider.family<List<Attachment>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchAttachments(noteId);
-});
+final attachmentsProvider = StreamProvider.autoDispose
+    .family<List<AttachmentMetadata>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchAttachmentMetadata(noteId);
+    });
 
 final templatesProvider = StreamProvider<List<NoteTemplate>>((ref) {
   return ref.watch(databaseProvider).watchTemplates();
 });
 
-final noteVersionsProvider = StreamProvider.family<List<NoteVersion>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchNoteVersions(noteId);
-});
+final noteVersionsProvider = StreamProvider.autoDispose
+    .family<List<NoteVersion>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchNoteVersions(noteId);
+    });
 
-final noteRemindersProvider = StreamProvider.family<List<Reminder>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchReminders(noteId);
-});
+final noteRemindersProvider = StreamProvider.autoDispose
+    .family<List<Reminder>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchReminders(noteId);
+    });
 
-final searchMatchProvider =
-    FutureProvider.family<SearchMatch?, ({int noteId, String query})>((
-      ref,
-      key,
-    ) {
+final searchMatchProvider = FutureProvider.autoDispose
+    .family<SearchMatch?, ({int noteId, String query})>((ref, key) {
       return ref.watch(databaseProvider).findSearchMatch(key.noteId, key.query);
     });
 
-final noteConflictsProvider = StreamProvider.family<List<NoteConflict>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchNoteConflicts(noteId);
-});
+final noteConflictsProvider = StreamProvider.autoDispose
+    .family<List<NoteConflict>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchNoteConflicts(noteId);
+    });
