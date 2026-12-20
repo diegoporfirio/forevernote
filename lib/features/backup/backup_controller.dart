@@ -17,6 +17,7 @@ import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/recovery_point_service.dart';
 import '../../services/backup/snapshot_document.dart';
 import '../../services/backup/snapshot_file.dart';
+import '../../services/backup/snapshot_restore_stream.dart';
 import '../../services/backup/stream_digest.dart';
 import '../../services/maintenance/vault_operation_coordinator.dart';
 import '../../services/sync/note_sync_baselines.dart';
@@ -140,11 +141,17 @@ class RestoreOutcome {
     required this.document,
     required this.metadata,
     required this.adoptedVault,
+    required this.noteCount,
+    required this.attachmentCount,
   });
 
-  final SnapshotDocument document;
+  /// The decoded document when restored through the in-memory path; null
+  /// when restored through the streaming path (counts carry the summary).
+  final SnapshotDocument? document;
   final VaultMetadata metadata;
   final bool adoptedVault;
+  final int noteCount;
+  final int attachmentCount;
 }
 
 class BackupRestoreTestResult {
@@ -1337,18 +1344,12 @@ class BackupController extends Notifier<BackupState> {
         'Um delta de sincronização não pode ser restaurado como backup completo.',
       );
     }
-    Uint8List? masterKey;
-
-    if (session != null && session.metadata.vaultId == file.metadata.vaultId) {
-      masterKey = session.masterKey;
-    } else if (password != null && password.isNotEmpty) {
-      masterKey = await _crypto.unlockWithPassword(file.metadata, password);
-    } else if (recoveryKey != null && recoveryKey.isNotEmpty) {
-      masterKey = await _crypto.unlockWithRecoveryKey(
-        file.metadata,
-        recoveryKey,
-      );
-    }
+    final masterKey = await _resolveRestoreMasterKey(
+      metadata: file.metadata,
+      session: session,
+      password: password,
+      recoveryKey: recoveryKey,
+    );
 
     if (masterKey == null) {
       throw RestoreNeedsCredentials(file.metadata);
@@ -1396,6 +1397,8 @@ class BackupController extends Notifier<BackupState> {
         document: document,
         metadata: file.metadata,
         adoptedVault: true,
+        noteCount: document.noteCount,
+        attachmentCount: document.attachmentCount,
       );
     }
 
@@ -1438,6 +1441,47 @@ class BackupController extends Notifier<BackupState> {
       await document.restoreInto(_db);
       token.throwIfCancelled();
     }
+    return _finishRestore(
+      masterKey: masterKey,
+      metadata: file.metadata,
+      adopted: adopted,
+      document: document,
+      noteCount: document.noteCount,
+      attachmentCount: document.attachmentCount,
+      token: token,
+    );
+  }
+
+  Future<Uint8List?> _resolveRestoreMasterKey({
+    required VaultMetadata metadata,
+    required VaultSession? session,
+    required String? password,
+    required String? recoveryKey,
+  }) async {
+    if (session != null && session.metadata.vaultId == metadata.vaultId) {
+      return session.masterKey;
+    }
+    if (password != null && password.isNotEmpty) {
+      return _crypto.unlockWithPassword(metadata, password);
+    }
+    if (recoveryKey != null && recoveryKey.isNotEmpty) {
+      return _crypto.unlockWithRecoveryKey(metadata, recoveryKey);
+    }
+    return null;
+  }
+
+  /// Shared post-restore tail: rebuild search, reschedule reminders,
+  /// republish the manifest, and report counts. Used by both the in-memory
+  /// and the streaming restore paths.
+  Future<RestoreOutcome> _finishRestore({
+    required Uint8List masterKey,
+    required VaultMetadata metadata,
+    required bool adopted,
+    required SnapshotDocument? document,
+    required int noteCount,
+    required int attachmentCount,
+    required VaultOperationToken token,
+  }) async {
     try {
       await ref.read(searchIndexServiceProvider).rebuildAfterRestore();
     } catch (_) {
@@ -1453,23 +1497,22 @@ class BackupController extends Notifier<BackupState> {
     token.throwIfCancelled();
     await _publishManifestAfterRestore(
       masterKey: masterKey,
-      vaultId: file.metadata.vaultId,
+      vaultId: metadata.vaultId,
       token: token,
     );
 
     state = state.copyWith(
       message: AppStrings.tr(
         'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
-        args: {
-          'notes': document.noteCount,
-          'attachments': document.attachmentCount,
-        },
+        args: {'notes': noteCount, 'attachments': attachmentCount},
       ),
     );
     return RestoreOutcome(
       document: document,
-      metadata: file.metadata,
+      metadata: metadata,
       adoptedVault: adopted,
+      noteCount: noteCount,
+      attachmentCount: attachmentCount,
     );
   }
 
@@ -1481,15 +1524,117 @@ class BackupController extends Notifier<BackupState> {
   }) {
     return _runRestore((token) async {
       token.throwIfCancelled();
-      final bytes = await downloadBackup(fileId);
-      token.throwIfCancelled();
-      return _restoreBytesLocked(
-        bytes: bytes,
-        session: session,
-        password: password,
-        recoveryKey: recoveryKey,
-        token: token,
+      // Stream the download through header parsing and chunked decryption
+      // so a large vault is restored without ever holding the encrypted
+      // file, the plaintext, and the decoded document in memory at once.
+      final opened = await SnapshotFile.openStream(
+        _drive.downloadSnapshotStream(fileId),
       );
+      final file = opened.file;
+      try {
+        if (file.kind != SnapshotDocumentKind.snapshot) {
+          throw const FormatException(
+            'Um delta de sincronização não pode ser restaurado como backup completo.',
+          );
+        }
+        final masterKey = await _resolveRestoreMasterKey(
+          metadata: file.metadata,
+          session: session,
+          password: password,
+          recoveryKey: recoveryKey,
+        );
+        if (masterKey == null) {
+          throw RestoreNeedsCredentials(file.metadata);
+        }
+        token.throwIfCancelled();
+        final adopted =
+            session == null ||
+            session.metadata.vaultId != file.metadata.vaultId;
+        final installer = ref.read(vaultDatabaseInstallerProvider);
+        final canStream =
+            file.formatVersion == SnapshotFile.currentVersion &&
+            !(adopted && installer.requiresSeparateDatabase);
+        if (!canStream) {
+          // Legacy v1 files and web adopted-vault installs keep the
+          // in-memory path (the installer API takes a decoded document).
+          await opened.cancel();
+          final bytes = await downloadBackup(fileId);
+          token.throwIfCancelled();
+          return await _restoreBytesLocked(
+            bytes: bytes,
+            session: session,
+            password: password,
+            recoveryKey: recoveryKey,
+            token: token,
+          );
+        }
+
+        final plaintext = opened.decryptStream(
+          masterKey,
+          expectedKind: SnapshotDocumentKind.snapshot,
+        );
+        final ({int notes, int attachments}) counts;
+        if (adopted) {
+          // Native adopted restore: snapshot the current contents first so
+          // a failed vault adoption can roll back (same contract as the
+          // in-memory path).
+          final previousDocument = await SnapshotDocument.capture(_db);
+          final previousPoints = await _db.allRecoveryPoints();
+          token.throwIfCancelled();
+          var restored = false;
+          try {
+            counts = await restoreSnapshotFromPlaintextStream(
+              _db,
+              plaintext,
+              clearRecoveryPoints: true,
+            );
+            restored = true;
+            token.throwIfCancelled();
+            await ref
+                .read(vaultControllerProvider.notifier)
+                .adoptVault(metadata: file.metadata, masterKey: masterKey);
+          } catch (error) {
+            if (restored) {
+              try {
+                await previousDocument.restoreInto(
+                  _db,
+                  clearRecoveryPoints: true,
+                );
+                for (final point in previousPoints.reversed) {
+                  await _db.addRecoveryPoint(
+                    reason: point.reason,
+                    data: point.data,
+                    noteCount: point.noteCount,
+                    attachmentCount: point.attachmentCount,
+                    keep: 5,
+                  );
+                }
+              } catch (_) {
+                // Preserve the original adoption error.
+              }
+            }
+            rethrow;
+          }
+        } else {
+          token.throwIfCancelled();
+          await RecoveryPointService(_db).capture('Antes de restaurar backup');
+          token.throwIfCancelled();
+          counts = await restoreSnapshotFromPlaintextStream(_db, plaintext);
+        }
+        token.throwIfCancelled();
+        return await _finishRestore(
+          masterKey: masterKey,
+          metadata: file.metadata,
+          adopted: adopted,
+          document: null,
+          noteCount: counts.notes,
+          attachmentCount: counts.attachments,
+          token: token,
+        );
+      } catch (_) {
+        await opened.cancel();
+        rethrow;
+      }
     });
   }
 

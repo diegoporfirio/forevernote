@@ -318,6 +318,43 @@ class SnapshotFile {
     );
   }
 
+  /// Streaming decryption (format v2 only): yields the plaintext JSON
+  /// chunks as they are authenticated and decompressed, without buffering
+  /// the sealed payload, the decompressed bytes, or the decoded document.
+  /// Legacy v1 files must go through [decryptPayload] instead.
+  Stream<List<int>> decryptToPlaintextStream(
+    Stream<List<int>> payload,
+    Uint8List masterKey, {
+    SnapshotDocumentKind? expectedKind,
+  }) async* {
+    if (expectedKind != null && kind != expectedKind) {
+      throw _formatError(
+        kind == SnapshotDocumentKind.delta
+            ? 'Um delta de sincronização não pode ser restaurado como backup completo.'
+            : 'Um backup completo não pode ser aplicado como delta de sincronização.',
+      );
+    }
+    if (formatVersion != currentVersion) {
+      throw FormatException(
+        AppStrings.tr(
+          'Versão de backup não suportada ({version}).',
+          args: {'version': formatVersion},
+        ),
+      );
+    }
+    final headerHash = sha256.convert(headerBytes).bytes;
+    final aad = _aadFor(headerHash, kind);
+    yield* gzipDecompressToStream(
+      ChunkedAead.decryptStream(
+        input: payload,
+        keyBytes: masterKey,
+        baseAad: aad,
+        chunkSize: streamChunkSize,
+      ),
+      maxOutputSize: maxDecodedBytes,
+    );
+  }
+
   Future<SnapshotDocument> decryptPayload(
     Stream<List<int>> payload,
     Uint8List masterKey, {
@@ -411,6 +448,19 @@ class SnapshotFileStream {
     SnapshotDocumentKind? expectedKind,
   }) {
     return file.decryptPayload(payload, masterKey, expectedKind: expectedKind);
+  }
+
+  /// Plaintext JSON chunks (v2 files); see
+  /// [SnapshotFile.decryptToPlaintextStream].
+  Stream<List<int>> decryptStream(
+    Uint8List masterKey, {
+    SnapshotDocumentKind? expectedKind,
+  }) {
+    return file.decryptToPlaintextStream(
+      payload,
+      masterKey,
+      expectedKind: expectedKind,
+    );
   }
 }
 

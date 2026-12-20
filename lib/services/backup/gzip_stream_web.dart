@@ -41,6 +41,15 @@ Future<Uint8List> gzipDecompressStream(
   return builder.takeBytes();
 }
 
+/// Streaming variant of [gzipDecompressStream]: chunks are forwarded as
+/// they are produced instead of being accumulated into one [Uint8List].
+Stream<List<int>> gzipDecompressToStream(
+  Stream<List<int>> input, {
+  required int maxOutputSize,
+}) {
+  return _gzipTransform(input, compress: false, maxOutputSize: maxOutputSize);
+}
+
 Stream<List<int>> _gzipTransform(
   Stream<List<int>> input, {
   required bool compress,

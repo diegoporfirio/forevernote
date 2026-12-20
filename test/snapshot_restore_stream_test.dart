@@ -1,0 +1,132 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/security/vault_crypto.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
+import 'package:forevernote/services/backup/snapshot_file.dart';
+import 'package:forevernote/services/backup/snapshot_restore_stream.dart';
+
+const _tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+Future<SnapshotDocument> _sourceDocument(AppDatabase source) async {
+  final notebookId = await source.createNotebook('Caderno');
+  final noteId = await source.createNote(
+    notebookId: notebookId,
+    title: 'Com imagem',
+    content: jsonEncode([
+      {'insert': 'foto\n'},
+      {
+        'insert': {'image': _tinyPng},
+      },
+      {'insert': '\n'},
+    ]),
+  );
+  await source.insertAttachment(
+    AttachmentsCompanion.insert(
+      id: 'stream-att',
+      noteId: noteId,
+      name: 'dados.bin',
+      mimeType: 'application/octet-stream',
+      size: 3,
+      sha256: sha256.convert(Uint8List.fromList([1, 2, 3])).toString(),
+      bytes: Uint8List.fromList([1, 2, 3]),
+    ),
+  );
+  return SnapshotDocument.capture(source);
+}
+
+void main() {
+  test('restores from a chunked plaintext stream', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    final document = await _sourceDocument(source);
+    final sourceSyncId = (await source.allSyncIds()).firstWhere(
+      (row) => row.entity == 'note' && row.syncId.isNotEmpty,
+    );
+
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    final plaintext = encodeSnapshotJson(document);
+    final chunks = [
+      for (var i = 0; i < plaintext.length; i += 977)
+        plaintext.sublist(i, (i + 977).clamp(0, plaintext.length)),
+    ];
+    final counts = await restoreSnapshotFromPlaintextStream(
+      target,
+      Stream.fromIterable(chunks),
+    );
+
+    expect(counts.notes, document.notes.length);
+    expect(counts.attachments, 1);
+    final notes = await target.allNotes();
+    final restored = notes.firstWhere((note) => note.title == 'Com imagem');
+    expect(restored.content, contains('data:image/png;base64,'));
+    final attachment = (await target.allAttachments()).single;
+    expect(attachment.bytes, [1, 2, 3]);
+    final restoredSyncId = (await target.allSyncIds()).firstWhere(
+      (row) => row.entity == 'note' && row.localId == restored.id,
+    );
+    final wanted = (await source.allSyncIds()).firstWhere(
+      (row) => row.entity == 'note' && row.localId == restored.id,
+    );
+    expect(restoredSyncId.syncId, wanted.syncId);
+    expect(sourceSyncId.syncId, isNotEmpty);
+  });
+
+  test('restores from a sealed .fnec plaintext stream', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    final document = await _sourceDocument(source);
+    final crypto = VaultCrypto(memoryKib: 1024, iterations: 1, parallelism: 1);
+    final creation = await crypto.createVault(password: 'senha-teste-123');
+    final sealed = await SnapshotFile.seal(
+      document: document,
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    final opened = await SnapshotFile.openStream(Stream.value(sealed));
+    final counts = await restoreSnapshotFromPlaintextStream(
+      target,
+      opened.decryptStream(
+        creation.masterKey,
+        expectedKind: SnapshotDocumentKind.snapshot,
+      ),
+    );
+    expect(counts.attachments, 1);
+    expect(
+      (await target.allNotes()).any((note) => note.title == 'Com imagem'),
+      isTrue,
+    );
+  });
+
+  test('a corrupt element rolls the whole streaming restore back', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    final document = await _sourceDocument(source);
+    document.attachments.single['bytes'] = Uint8List.fromList([9, 9, 9, 9]);
+
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    await target.createNote(title: 'Intacta', content: '[{"insert":"x\\n"}]');
+
+    await expectLater(
+      restoreSnapshotFromPlaintextStream(
+        target,
+        Stream.value(encodeSnapshotJson(document)),
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    final titles = (await target.allNotes()).map((note) => note.title);
+    expect(titles, contains('Intacta'));
+    expect(titles, isNot(contains('Com imagem')));
+    expect(await target.allAttachments(), isEmpty);
+  });
+}

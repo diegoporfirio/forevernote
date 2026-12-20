@@ -346,8 +346,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           context.tr(
             'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
             args: {
-              'notes': outcome.document.noteCount,
-              'attachments': outcome.document.attachmentCount,
+              'notes': outcome.noteCount,
+              'attachments': outcome.attachmentCount,
             },
           ),
         );

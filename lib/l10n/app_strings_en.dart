@@ -1631,5 +1631,8 @@ const Map<String, String> englishStrings = <String, String>{
       'Invalid .enex file: XML entities are not supported.',
   '{errors} nota(s) não importada(s); {dups} duplicada(s) ignorada(s); {skipped} recurso(s) inválido(s); {truncated} nome(s) truncado(s).': '{errors} note(s) not imported; {dups} duplicate(s) skipped; {skipped} invalid resource(s); {truncated} name(s) truncated.',
   'resultado vazio': 'empty result',
+  'imagem incorporada inválida': 'invalid embedded image',
+  'imagem incorporada com hash divergente': 'embedded image hash mismatch',
+  'imagem incorporada com tamanho divergente': 'embedded image size mismatch',
   'Não foi possível reindexar: {error}': 'Could not reindex: {error}',
 };

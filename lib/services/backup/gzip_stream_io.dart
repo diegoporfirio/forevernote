@@ -178,6 +178,105 @@ Future<Uint8List> gzipDecompressStream(
   return completer.future;
 }
 
+/// Streaming variant of [gzipDecompressStream]: decompressed chunks are
+/// forwarded as they are produced (with the same output cap enforced)
+/// instead of being accumulated into one [Uint8List].
+Stream<List<int>> gzipDecompressToStream(
+  Stream<List<int>> input, {
+  required int maxOutputSize,
+}) {
+  late StreamController<List<int>> controller;
+  StreamSubscription<List<int>>? subscription;
+  ByteConversionSink? decoder;
+  var closed = false;
+  var total = 0;
+
+  void closeController([Object? error, StackTrace? stackTrace]) {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    if (error != null) {
+      controller.addError(error, stackTrace ?? StackTrace.current);
+    }
+    controller.close();
+  }
+
+  controller = StreamController<List<int>>(
+    sync: true,
+    onListen: () {
+      final output = _ForwardSink(
+        onData: (chunk) {
+          if (closed) {
+            return;
+          }
+          total += chunk.length;
+          if (total > maxOutputSize) {
+            closeController(
+              FormatException(
+                AppStrings.tr(
+                  'O backup excede o limite de tamanho permitido ({size} bytes).',
+                  args: {'size': maxOutputSize},
+                ),
+              ),
+              StackTrace.current,
+            );
+            subscription?.cancel();
+            return;
+          }
+          controller.add(chunk);
+        },
+        onClose: closeController,
+      );
+      try {
+        decoder = GZipCodec().decoder.startChunkedConversion(output);
+      } catch (error, stackTrace) {
+        closeController(error, stackTrace);
+        return;
+      }
+      subscription = input.listen(
+        (chunk) {
+          if (closed) {
+            return;
+          }
+          try {
+            decoder!.add(chunk);
+          } catch (error, stackTrace) {
+            closeController(error, stackTrace);
+            subscription?.cancel();
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          closeController(error, stackTrace);
+        },
+        onDone: () {
+          if (closed) {
+            return;
+          }
+          try {
+            decoder!.close();
+          } catch (error, stackTrace) {
+            closeController(error, stackTrace);
+          }
+        },
+        cancelOnError: true,
+      );
+    },
+    onPause: () => subscription?.pause(),
+    onResume: () => subscription?.resume(),
+    onCancel: () async {
+      closed = true;
+      await subscription?.cancel();
+      try {
+        decoder?.close();
+      } catch (_) {
+        // The decoder is already torn down by the cancellation.
+      }
+    },
+  );
+  return controller.stream;
+}
+
 class _ForwardSink extends ByteConversionSink {
   _ForwardSink({required this.onData, required this.onClose});
 

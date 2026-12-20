@@ -625,7 +625,7 @@ void main() {
       session: session,
     );
 
-    expect(outcome.document.noteCount, greaterThan(0));
+    expect(outcome.noteCount, greaterThan(0));
     final titles = (await database.allNotes()).map((note) => note.title);
     expect(titles, contains('Veio do backup'));
     expect(titles, isNot(contains('Antes da restauração')));
