@@ -1309,7 +1309,7 @@ class AppDatabase extends _$AppDatabase {
   }) async {
     final note = await getNote(noteId);
     if (note == null) {
-      throw StateError('Nota não encontrada.');
+      throw StateError(AppStrings.tr('Nota não encontrada.'));
     }
     final trimmed = label.trim();
     if (trimmed.isEmpty) {

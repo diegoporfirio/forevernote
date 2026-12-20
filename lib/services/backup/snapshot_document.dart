@@ -5,8 +5,10 @@ import 'package:drift/drift.dart';
 
 import '../../core/app_config.dart';
 import '../../core/delta_utils.dart';
+import '../../core/safe_file_name.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
+import '../search/search_index_service.dart';
 import 'snapshot_json_stream.dart';
 
 /// Returns the raw bytes stored in a snapshot attachment/media row.
@@ -789,17 +791,7 @@ class SnapshotDocument {
     await database.transaction(() async {
       // Derived search data is rebuilt after the rows are restored. Clear the
       // FTS tables so stale matches from the previous vault cannot survive.
-      for (final table in const [
-        'note_search',
-        'attachment_search',
-        'image_search',
-      ]) {
-        try {
-          await database.customStatement('DELETE FROM $table');
-        } catch (_) {
-          // The FTS table may not exist if FTS5 was unavailable.
-        }
-      }
+      await SearchIndexService.clearFtsTables(database);
       await database.delete(database.syncTombstones).go();
       await database.delete(database.syncIds).go();
       await database.delete(database.syncIdAliases).go();
@@ -923,7 +915,12 @@ class SnapshotDocument {
               AttachmentsCompanion(
                 id: Value(row['id'] as String),
                 noteId: Value(row['noteId'] as int),
-                name: Value(row['name'] as String? ?? 'anexo'),
+                // Names come from the (possibly forged) backup payload;
+                // strip path components at ingest so no later saver or
+                // share call can traverse out of its folder.
+                name: Value(
+                  safeAttachmentFileName(row['name'] as String? ?? 'anexo'),
+                ),
                 mimeType: Value(
                   row['mimeType'] as String? ?? 'application/octet-stream',
                 ),

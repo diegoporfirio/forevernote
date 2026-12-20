@@ -1,5 +1,4 @@
-import 'package:flutter/foundation.dart';
-
+import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
 import 'reminder_scheduler.dart';
 
@@ -48,10 +47,12 @@ class ReminderService {
           note.title,
           showContent: showContent,
         );
-      } on Object catch (error) {
-        if (kDebugMode) {
-          debugPrint('Reminder ${reminder.id} could not be scheduled: $error');
-        }
+      } on Object catch (error, stackTrace) {
+        NonFatalErrors.report(
+          error,
+          context: 'reminder-schedule',
+          stackTrace: stackTrace,
+        );
       }
     }
   }

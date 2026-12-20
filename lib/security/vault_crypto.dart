@@ -228,19 +228,32 @@ class VaultCrypto {
       parallelism: params.parallelism,
       hashLength: params.hashLength,
     );
-    return algorithm.deriveKey(
-      secretKey: SecretKey(utf8.encode(password)),
-      nonce: params.salt,
-    );
+    final passwordBytes = utf8.encode(password);
+    try {
+      return await algorithm.deriveKey(
+        secretKey: SecretKey(passwordBytes),
+        nonce: params.salt,
+      );
+    } finally {
+      // Best effort: the String password itself cannot be wiped in Dart,
+      // but the encoded copy used for derivation should not linger.
+      passwordBytes.fillRange(0, passwordBytes.length, 0);
+    }
   }
 
   Future<SecretKey> _deriveRecoveryKey(Uint8List recoveryBytes) async {
     final hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
-    return hkdf.deriveKey(
-      secretKey: SecretKey(recoveryBytes),
-      nonce: utf8.encode('forevernote-recovery-salt'),
-      info: utf8.encode('forevernote:recovery:v1'),
-    );
+    try {
+      return await hkdf.deriveKey(
+        secretKey: SecretKey(recoveryBytes),
+        nonce: utf8.encode('forevernote-recovery-salt'),
+        info: utf8.encode('forevernote:recovery:v1'),
+      );
+    } finally {
+      // Call sites pass single-use byte lists (generated or just decoded
+      // recovery keys); wipe them once the KEK exists.
+      recoveryBytes.fillRange(0, recoveryBytes.length, 0);
+    }
   }
 
   Future<WrappedKey> _wrap(

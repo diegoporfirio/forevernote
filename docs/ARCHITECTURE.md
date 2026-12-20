@@ -25,7 +25,9 @@ lib/
 
 - One folder per feature: `backup`, `import`, `notes`, `reminders`, `settings`,
   `shell`, `vault`.
-- Widgets are `ConsumerWidget`/`ConsumerStatefulWidget` when they need state.
+- Widgets are `ConsumerWidget`/`ConsumerStatefulWidget` when they need
+  Riverpod state; ephemeral editor embeds and dialogs may be plain
+  `StatefulWidget` with purely local state.
 - Riverpod providers are the view models. They expose immutable state and
   methods; widgets do not call the database or network directly unless the
   action is a one-off (for example opening a file picker).
@@ -184,7 +186,10 @@ Widget -> Riverpod controller/provider -> AppDatabase -> Drift/SQLite
 - Data-safety changes must include tests for the failure path (cloud failure,
   interrupted migration, rollback, corrupted snapshot, and so on).
 - `integration_test/app_test.dart` covers the vault creation and first-note flow
-  on macOS.
+  on macOS; `integration_test/ocr_test.dart` covers Apple Vision image/PDF OCR
+  and `integration_test/native_services_test.dart` covers native SQLCipher
+  open/migration and per-platform OCR dispatch (macOS CI, plus Android
+  emulator and Windows smoke runs of the latter).
 
 ## Platform-specific code
 

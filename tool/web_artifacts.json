@@ -1,0 +1,35 @@
+{
+  "description": "Committed web binaries that execute in the vault origin. Verify with `python3 tool/verify_web_artifacts.py`. To refresh an artifact: replace the binary, run `python3 tool/verify_web_artifacts.py --write`, then update the SHA-384 pins in test/web_security_test.dart in the same commit after reviewing the upstream change.",
+  "artifacts": [
+    {
+      "path": "web/sqlite3.wasm",
+      "sha256": "e7451780e78c56ff864fe9317a0fbcd6aeb2e8de3beba7f5efd963202f7ec3d9",
+      "source": "sqlite3 3.9.3 (pubspec.lock) development-fallback WASM build"
+    },
+    {
+      "path": "web/sqlite3mc.wasm",
+      "sha256": "92f4d05a91b3a89b6d68720cd16c46c1a455c23f4a5c2e447259ed84c168bb2f",
+      "source": "sqlite3 3.9.3 (pubspec.lock) SQLite3MultipleCiphers WASM build used for the encrypted web database"
+    },
+    {
+      "path": "web/drift_worker.js",
+      "sha256": "cebb509de894b51b0d3afb424a4c7576de42f0b0929a2f9fa83711fc029ff46d",
+      "source": "drift 2.36.0 (pubspec.lock) worker script"
+    },
+    {
+      "path": "web/tesseract/tesseract.min.js",
+      "sha256": "e3ad5830e08070a6774d06926257e4e432381b212a594deadb4e9244cbe6bc22",
+      "source": "Self-hosted Tesseract.js runtime (see web/tesseract/LICENSE.tesseract.js.txt); loaded with SRI by the web OCR plugin"
+    },
+    {
+      "path": "web/tesseract/worker.min.js",
+      "sha256": "aee5aff8aba64016f66a86fed94711a40244fad34758fd36d325208117fc9e6b",
+      "source": "Self-hosted Tesseract.js worker (see web/tesseract/LICENSE.tesseract.js.txt)"
+    },
+    {
+      "path": "web/tesseract/tesseract-core-simd.wasm.js",
+      "sha256": "3b0678c47a8dea6abb931b214171c08b742a5b9a9fcbbb1a028a08d5de6e9d4c",
+      "source": "Self-hosted Tesseract.js SIMD core (see web/tesseract/LICENSE.tesseract-core.txt)"
+    }
+  ]
+}

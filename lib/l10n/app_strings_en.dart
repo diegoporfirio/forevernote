@@ -9,7 +9,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Escolher pasta': 'Choose folder',
   'Nova nota': 'New note',
   'Novo a partir de modelo': 'New from template',
-  'Buscar nas notas...': 'Search notes...',
   'Minhas notas': 'My notes',
   'Bem-vindo ao ForeverNote': 'Welcome to ForeverNote',
   'Este é o seu espaço para guardar ideias, planos e memórias. Tudo fica no seu aparelho e os backups no Google Drive são criptografados antes de sair daqui.': 'This is your space to keep ideas, plans, and memories. Everything stays on your device, and Google Drive backups are encrypted before leaving it.',
@@ -121,7 +120,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Anexar arquivo': 'Attach file',
   'Lixeira': 'Trash',
   'Todas': 'All',
-  'Favoritas': 'Pinned',
   'Cadernos': 'Notebooks',
   'Tags': 'Tags',
   'Tema': 'Theme',
@@ -130,7 +128,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Sistema': 'System',
   'Idioma': 'Language',
   'Português': 'Portuguese',
-  'Inglês': 'English',
 
   'Novo caderno': 'New notebook',
 
@@ -222,8 +219,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Salvar .txt': 'Save .txt',
   'Desbloqueie o cofre primeiro.': 'Unlock the vault first.',
   'Nenhum cofre encontrado neste aparelho.': 'No vault found on this device.',
-  'Use uma senha com pelo menos 8 caracteres.':
-      'Use a password with at least 8 characters.',
   'Use uma senha com pelo menos 12 caracteres.':
       'Use a password with at least 12 characters.',
   'Use uma senha com pelo menos 12 caracteres para criptografar.':
@@ -232,7 +227,6 @@ const Map<String, String> englishStrings = <String, String>{
       'Could not confirm your identity.',
   'Desbloqueio rápido': 'Quick unlock',
   'Trancar': 'Lock',
-  'Sair': 'Sign out',
 
   'Confirme que entendeu como funciona a recuperação.':
       'Confirm that you understand how recovery works.',
@@ -246,7 +240,6 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Sem a senha e sem a chave de recuperação, nem nós conseguimos abrir seus backups. É o preço — e a garantia — da criptografia de ponta a ponta.': 'Without the password and the recovery key, even we cannot open your backups. That is the price — and the guarantee — of end-to-end encryption.',
 
-  'Use pelo menos 8 caracteres.': 'Use at least 8 characters.',
   'Use pelo menos 12 caracteres.': 'Use at least 12 characters.',
 
   'Criando cofre…': 'Creating vault…',
@@ -259,7 +252,6 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Forte': 'Strong',
 
-  'Mínimo de 8 caracteres': 'At least 8 characters',
   'Mínimo de 12 caracteres': 'At least 12 characters',
 
   'Não foi possível desbloquear: {error}': 'Could not unlock: {error}',
@@ -319,13 +311,10 @@ const Map<String, String> englishStrings = <String, String>{
   'Nunca apagar snapshots completos.': 'Never delete full snapshots.',
   'Desfaça uma sincronização ou restauração inesperada.':
       'Undo an unexpected sync or restore.',
-  'Conectado': 'Connected',
   'Conectar': 'Connect',
   'Desconectar': 'Disconnect',
-  'Desconectado': 'Disconnected',
   'Último backup': 'Last backup',
   'Nenhum backup ainda.': 'No backups yet.',
-  'Enviar backup': 'Upload backup',
   'Baixar': 'Download',
   'Apagar': 'Delete',
   'Apagar backup': 'Delete backup',
@@ -333,7 +322,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Sincronização concluída.': 'Sync completed.',
   'Sincronização': 'Sync',
   'Erro': 'Error',
-  'Sucesso': 'Success',
 
   'Resultados': 'Results',
 
@@ -349,8 +337,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Esvaziar': 'Empty',
 
   'Menu': 'Menu',
-
-  'Buscar nas notas…': 'Search notes…',
 
   'Limpar busca': 'Clear search',
 
@@ -503,12 +489,8 @@ const Map<String, String> englishStrings = <String, String>{
   'No anexo': 'In attachment',
 
   // Notes
-  'Escreva algo...': 'Write something...',
   'Título': 'Title',
   'Adicionar tag': 'Add tag',
-  'Nenhuma nota ainda.': 'No notes yet.',
-  'Nenhum resultado encontrado.': 'No results found.',
-  'A lixeira está vazia.': 'Trash is empty.',
   'Esvaziar lixeira': 'Empty trash',
   'Remover anexo?': 'Remove attachment?',
   'O anexo será removido desta nota.':
@@ -520,11 +502,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Nota importada': 'Imported note',
   'Informe o nome do caderno de destino.':
       'Enter the destination notebook name.',
-  'Modelos': 'Templates',
-  'Novo modelo': 'New template',
-  'Usar modelo': 'Use template',
   'Nome do modelo': 'Template name',
-  'Nenhum modelo ainda.': 'No templates yet.',
   'Versão atual': 'Current version',
   'Ainda não há versões anteriores desta nota.':
       'There are no previous versions of this note yet.',
@@ -642,15 +620,6 @@ const Map<String, String> englishStrings = <String, String>{
   '"{name}" será removido.': '"{name}" will be removed.',
 
   // Import and export
-  'Importar do Evernote (.enex)': 'Import from Evernote (.enex)',
-  'Importar Markdown (.md)': 'Import Markdown (.md)',
-  'Importar HTML (.html)': 'Import HTML (.html)',
-  'Escolher arquivo': 'Choose file',
-  'Importando...': 'Importing...',
-  'Exportar Markdown': 'Export Markdown',
-  'Exportar HTML': 'Export HTML',
-  'Exportar PDF': 'Export PDF',
-  'Compartilhar como texto': 'Share as text',
   'Compartilhar como HTML': 'Share as HTML',
   'Compartilhar como PDF': 'Share as PDF',
 
@@ -733,8 +702,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Guarde a nova chave. Faça um novo backup para atualizar o cofre no Drive.':
       'Save the new key. Create a new backup to update the vault on Drive.',
 
-  'A nova senha precisa de pelo menos 8 caracteres.':
-      'The new password must be at least 8 characters long.',
   'A nova senha precisa de pelo menos 12 caracteres.':
       'The new password must be at least 12 characters long.',
 
@@ -778,8 +745,6 @@ const Map<String, String> englishStrings = <String, String>{
   '1 hora': '1 hour',
 
   '{count} horas': '{count} hours',
-
-  '1 backup': '1 backup',
 
   'Evernote': 'Evernote',
 
@@ -946,8 +911,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Não foi possível criar a pasta de sincronização no Drive.':
       'Could not create the sync folder on Drive.',
 
-  'O Google Drive recebeu {size} bytes, mas o backup tem {expected}. O arquivo foi mantido para diagnóstico.': 'Google Drive received {size} bytes, but the backup has {expected}. The file was kept for diagnostics.',
-
   'O upload foi bloqueado porque o conteúdo não é um backup criptografado válido: {error}': 'The upload was blocked because the content is not a valid encrypted backup: {error}',
 
   'Este backup foi criado por uma versão mais nova do ForeverNote.':
@@ -999,15 +962,12 @@ const Map<String, String> englishStrings = <String, String>{
   'Imagem local bloqueada': 'Local image blocked',
   'Imagem incorporada inválida': 'Invalid embedded image',
   'Baixar imagem': 'Download image',
-  'Somente imagens http ou https podem ser baixadas.':
-      'Only http or https images can be downloaded.',
   'Não foi possível baixar a imagem.': 'Could not download the image.',
   'A imagem respondeu com o status {status}.':
       'The image responded with status {status}.',
   'A imagem está vazia.': 'The image is empty.',
   'A imagem é muito grande (limite de {size} bytes).':
       'The image is too large (limit {size} bytes).',
-  'O arquivo baixado não é uma imagem.': 'The downloaded file is not an image.',
   'No navegador, os lembretes aparecem apenas enquanto o app estiver aberto. Notificações com o app fechado não são suportadas.': 'In the browser, reminders only appear while the app is open. Notifications with the app closed are not supported.',
   'No navegador, o recorte de páginas externas não é suportado. Use o app nativo ou uma extensão de navegador.': 'In the browser, clipping external pages is not supported. Use the native app or a browser extension.',
   'No navegador, o recorte de páginas externas não é suportado por CORS/CSP. Use o app nativo ou uma extensão de navegador.': 'In the browser, clipping external pages is not supported due to CORS/CSP. Use the native app or a browser extension.',
@@ -1042,19 +1002,6 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Não foi possível desativar o desbloqueio rápido.':
       'Could not disable quick unlock.',
-
-  'Nenhuma biometria cadastrada neste aparelho. Cadastre uma digital nas configurações do sistema.': 'No biometrics enrolled on this device. Register a fingerprint in the system settings.',
-
-  'Leitor biométrico indisponível no momento. Tente novamente.':
-      'Biometric reader unavailable right now. Try again.',
-
-  'Muitas tentativas biométricas. Tente novamente em instantes.':
-      'Too many biometric attempts. Try again shortly.',
-
-  'Biometria bloqueada. Desbloqueie o aparelho com a senha e tente novamente.':
-      'Biometrics locked. Unlock the device with the password and try again.',
-
-  'O armazenamento seguro deste aparelho não está disponível. Assine o app ou use a senha.': 'Secure storage is not available on this device. Sign the app or use the password.',
 
   'A chave de recuperação parece incompleta. Confira os caracteres.':
       'The recovery key looks incomplete. Check the characters.',
@@ -1116,8 +1063,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Configure GOOGLE_DESKTOP_CLIENT_ID e GOOGLE_DESKTOP_CLIENT_SECRET para usar o Drive no Windows.': 'Configure GOOGLE_DESKTOP_CLIENT_ID and GOOGLE_DESKTOP_CLIENT_SECRET to use Drive on Windows.',
 
   'Paralelismo do KDF fora do limite.': 'KDF parallelism out of range.',
-
-  'O Google Drive recebeu {size} bytes, mas o delta tem {expected}. O arquivo foi mantido para diagnóstico.': 'Google Drive received {size} bytes, but the delta has {expected}. The file was kept for diagnostics.',
 
   'Página não encontrada': 'Page not found',
 
@@ -1288,8 +1233,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Ex.: senha do banco': 'E.g. bank password',
 
   'Criptografar': 'Encrypt',
-
-  'Informe uma senha para criptografar.': 'Enter a password to encrypt.',
 
   'Informe a senha do texto criptografado.':
       'Enter the encrypted text password.',
@@ -1556,16 +1499,12 @@ const Map<String, String> englishStrings = <String, String>{
   'Capturar': 'Capture',
   'Não foi possível capturar: {error}': 'Could not capture: {error}',
   // Errors
-  'Não foi possível concluir a operação.': 'Could not complete the operation.',
-  'Não foi possível restaurar o backup.': 'Could not restore the backup.',
-  'Não foi possível criar o backup.': 'Could not create the backup.',
   'Falha no backup automático na pasta: {error}':
       'Automatic folder backup failed: {error}',
   'Não foi possível salvar o backup na pasta: {error}':
       'Could not save the backup to the folder: {error}',
   'Último backup na pasta: {date}': 'Last folder backup: {date}',
   'Não foi possível sincronizar.': 'Could not sync.',
-  'Arquivo inválido.': 'Invalid file.',
   'Não foi possível acessar o armazenamento seguro do cofre: {error}':
       'Could not access the vault secure storage: {error}',
   'Os metadados do cofre estão corrompidos: {error}':
@@ -1580,10 +1519,7 @@ const Map<String, String> englishStrings = <String, String>{
       'No data was erased. Check secure storage or restore a backup.',
   'Tentar novamente': 'Try again',
   'Senha incorreta.': 'Incorrect password.',
-  'A senha não pode ficar vazia.': 'The password cannot be empty.',
   'As senhas não coincidem.': 'The passwords do not match.',
-  'Você precisa guardar a chave de recuperação.':
-      'You must save the recovery key.',
   'O backup está corrompido: {what}.': 'The backup is corrupted: {what}.',
   'O backup remoto está corrompido: anexo {id} com hash divergente.':
       'The remote backup is corrupted: attachment {id} hash mismatch.',
@@ -1639,4 +1575,32 @@ const Map<String, String> englishStrings = <String, String>{
   'imagem incorporada com hash divergente': 'embedded image hash mismatch',
   'imagem incorporada com tamanho divergente': 'embedded image size mismatch',
   'Não foi possível reindexar: {error}': 'Could not reindex: {error}',
+  // Audit hardening
+  'Nenhuma nota encontrada para exportar.': 'No note found to export.',
+  'Nota não encontrada.': 'Note not found.',
+  'Os metadados do cofre estão corrompidos.': 'Vault metadata is corrupted.',
+  'A chave do banco local não foi encontrada e já existe um banco criptografado. Restaure um backup (.fnec) para continuar.': 'The local database key was not found but an encrypted database already exists. Restore a backup (.fnec) to continue.',
+  'Não foi possível ler o banco local com a chave salva. O banco pode estar corrompido ou a chave foi perdida; restaure um backup (.fnec).': 'Could not read the local database with the saved key. The database may be corrupted or the key was lost; restore a backup (.fnec).',
+  'Somente imagens https podem ser baixadas.':
+      'Only https images can be downloaded.',
+  'A imagem baixada não é um formato de imagem suportado.':
+      'The downloaded file is not a supported image format.',
+  'Erros não fatais suprimidos nesta sessão':
+      'Non-fatal errors suppressed this session',
+  'Bloquear o app': 'Lock the app',
+  'O bloqueio mantém o banco aberto neste processo. Feche o app para trancar completamente.': 'Locking keeps the database open in this process. Close the app to fully lock it.',
+  'Arquivo de manifesto de sincronização inválido.':
+      'Invalid sync manifest file.',
+  'Artefato do manifesto de sincronização inválido.':
+      'Invalid sync manifest artifact.',
+  'Artefatos do manifesto de sincronização inválidos.':
+      'Invalid sync manifest artifacts.',
+  'Formato do manifesto de sincronização não suportado.':
+      'Unsupported sync manifest format.',
+  'Manifesto de sincronização inválido.': 'Invalid sync manifest.',
+  'Manifesto de sincronização muito grande.': 'Sync manifest is too large.',
+  'Tipo de artefato do manifesto de sincronização inválido.':
+      'Invalid sync manifest artifact type.',
+  'Versão do manifesto de sincronização não suportada.':
+      'Unsupported sync manifest version.',
 };

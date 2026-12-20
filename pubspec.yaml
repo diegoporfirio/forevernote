@@ -80,7 +80,9 @@ dependencies:
   pdfrx: ^3.0.0
   connectivity_plus: ^7.3.2
   youtube_player_iframe: ^6.0.4
-  winrt_ocr_flutter: ^0.1.0
+  # NOTE: winrt_ocr_flutter was removed — its license ("All Rights
+  # Reserved") does not permit redistribution. Windows OCR is reported as
+  # unsupported until a permissively licensed binding replaces it.
 
 dev_dependencies:
   flutter_test:

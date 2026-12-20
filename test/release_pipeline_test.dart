@@ -103,6 +103,7 @@ void main() {
       'macos-release:',
       'windows-release:',
       'ios-release:',
+      'web-release:',
     ]) {
       final at = release.indexOf('\n  $job');
       expect(at, isNonNegative, reason: 'missing job $job');
@@ -139,6 +140,109 @@ void main() {
       'export-options-plist=ios/ExportOptions.plist',
       'Authority=Apple Distribution',
       'forevernote-ios-release',
+    ]) {
+      expect(release, contains(required), reason: 'Missing $required');
+    }
+  });
+
+  test(
+    'release workflow scopes GOOGLE secrets per job behind an environment',
+    () {
+      final release = File('.github/workflows/release.yml').readAsStringSync();
+      // No workflow-level env block exposing every GOOGLE_* secret to all jobs.
+      expect(release, isNot(contains('\nenv:\n  GOOGLE_')));
+      // Each signing/build job declares the release environment and its own
+      // per-job GOOGLE_* env entries.
+      expect(
+        RegExp(r'environment: release').allMatches(release).length,
+        5,
+        reason: 'android/macos/windows/ios/web jobs need the environment',
+      );
+      for (final required in const [
+        r'GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}',
+        r'GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}',
+        r'GOOGLE_MACOS_CLIENT_ID: ${{ secrets.GOOGLE_MACOS_CLIENT_ID }}',
+        r'GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}',
+        r'GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}',
+      ]) {
+        expect(
+          release,
+          contains(required),
+          reason: 'Missing job env $required',
+        );
+      }
+      expect(release, contains('cancel-in-progress: false'));
+      expect(release, isNot(contains('cancel-in-progress: true')));
+    },
+  );
+
+  test('every checkout disables credential persistence', () {
+    for (final path in [
+      '.github/workflows/ci.yml',
+      '.github/workflows/release.yml',
+      '.github/workflows/windows-artifact.yml',
+      '.github/workflows/nightly.yml',
+    ]) {
+      final content = File(path).readAsStringSync();
+      final checkouts = RegExp(r'uses:\s+actions/checkout@')
+          .allMatches(content)
+          .length;
+      final persisted = RegExp(r'persist-credentials: false')
+          .allMatches(content)
+          .length;
+      expect(persisted, checkouts, reason: '$path checkout hardening');
+    }
+  });
+
+  test('release signing jobs skip the pub cache, gate and CI keep it', () {
+    final release = File('.github/workflows/release.yml').readAsStringSync();
+    expect(RegExp(r'cache: true').allMatches(release).length, 1);
+    final ci = File('.github/workflows/ci.yml').readAsStringSync();
+    expect(ci, contains('cache: true'));
+  });
+
+  test('Windows unzip install is pinned and the timestamp URL is HTTPS', () {
+    final release = File('.github/workflows/release.yml').readAsStringSync();
+    expect(release, contains('https://timestamp.digicert.com'));
+    expect(release, isNot(contains('http://timestamp.digicert.com')));
+    for (final path in [
+      '.github/workflows/ci.yml',
+      '.github/workflows/windows-artifact.yml',
+    ]) {
+      final content = File(path).readAsStringSync();
+      expect(content, contains('choco install unzip --version='));
+      expect(content, isNot(contains('choco install unzip -y')));
+    }
+  });
+
+  test('release gate mirrors the web smoke build and trusted types check', () {
+    final release = File('.github/workflows/release.yml').readAsStringSync();
+    expect(release, contains('Build web smoke bundle (no OAuth)'));
+    expect(
+      release,
+      contains('node tool/check_web_trusted_types.mjs build/web'),
+    );
+  });
+
+  test('release builds the AAB, a web bundle, and per-platform checksums', () {
+    final release = File('.github/workflows/release.yml').readAsStringSync();
+    for (final required in const [
+      'flutter build appbundle --release',
+      'build/app/outputs/bundle/release/app-release.aab',
+      'web-release:',
+      'flutter build web --release --dart-define-from-file=dart_defines.json',
+      'forevernote-web-release',
+      'checksums-android.txt',
+      'checksums-macos.txt',
+      'checksums-windows.txt',
+      'checksums-ios.txt',
+      'checksums-web.txt',
+      'forevernote-android-checksums',
+      'forevernote-macos-checksums',
+      'forevernote-windows-checksums',
+      'forevernote-ios-checksums',
+      'forevernote-web-checksums',
+      'Get-FileHash',
     ]) {
       expect(release, contains(required), reason: 'Missing $required');
     }

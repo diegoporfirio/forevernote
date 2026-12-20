@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'package:xml/xml.dart';
 
 import '../core/delta_utils.dart';
+import '../core/safe_file_name.dart';
 import '../data/app_database.dart';
 import '../l10n/app_strings.dart';
 import 'search/search_index_service.dart';
@@ -47,14 +48,22 @@ class EnexImporter {
     this._database, {
     this.searchIndex,
     this.maxFileBytes = defaultMaxFileBytes,
+    this.maxResourceBytes = defaultMaxResourceBytes,
   });
 
   final AppDatabase _database;
   final SearchIndexService? searchIndex;
   final int maxFileBytes;
 
+  /// Per-resource cap applied to every imported attachment, mirroring
+  /// `AttachmentService.maxAttachmentBytes` so a large `.enex` cannot
+  /// bypass the attachment limit one resource at a time. Oversized
+  /// resources are skipped and counted in `skippedResources`.
+  final int maxResourceBytes;
+
   static const int _maxInlineImageBytes = 3 * 1024 * 1024;
   static const int defaultMaxFileBytes = 200 * 1024 * 1024;
+  static const int defaultMaxResourceBytes = 80 * 1024 * 1024;
 
   Future<EnexImportResult> import({
     required String xmlContent,
@@ -156,7 +165,7 @@ class EnexImporter {
 
       for (final resource in resources) {
         final parsed = _parseResource(resource);
-        if (parsed == null) {
+        if (parsed == null || parsed.bytes.length > maxResourceBytes) {
           skippedResources++;
           continue;
         }
@@ -424,9 +433,11 @@ class EnexImporter {
     return _EnexResource(
       hash: md5.convert(bytes).toString(),
       mimeType: mimeType,
+      // File names come from the imported XML; strip any path components
+      // before the name is ever handed to a saver or share sheet.
       fileName: (fileName == null || fileName.isEmpty)
           ? _fallbackFileName(mimeType)
-          : fileName,
+          : safeAttachmentFileName(fileName),
       bytes: bytes,
     );
   }

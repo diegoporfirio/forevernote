@@ -181,12 +181,17 @@ class SnippetCrypto {
       iterations,
       parallelism,
     );
-    final box = await AesGcm.with256bits().encrypt(
-      clearBytes,
-      secretKey: key,
-      nonce: nonce,
-      aad: _aad(safeHint),
-    );
+    final SecretBox box;
+    try {
+      box = await AesGcm.with256bits().encrypt(
+        clearBytes,
+        secretKey: key,
+        nonce: nonce,
+        aad: _aad(safeHint),
+      );
+    } finally {
+      clearBytes.fillRange(0, clearBytes.length, 0);
+    }
     return EncryptedSnippetPayload(
       version: EncryptedSnippetPayload.currentVersion,
       hint: safeHint,
@@ -244,13 +249,18 @@ class SnippetCrypto {
     int memory,
     int rounds,
     int parallel,
-  ) {
-    return Argon2id(
-      memory: memory,
-      iterations: rounds,
-      parallelism: parallel,
-      hashLength: _hashLength,
-    ).deriveKey(secretKey: SecretKey(utf8.encode(password)), nonce: salt);
+  ) async {
+    final passwordBytes = utf8.encode(password);
+    try {
+      return await Argon2id(
+        memory: memory,
+        iterations: rounds,
+        parallelism: parallel,
+        hashLength: _hashLength,
+      ).deriveKey(secretKey: SecretKey(passwordBytes), nonce: salt);
+    } finally {
+      passwordBytes.fillRange(0, passwordBytes.length, 0);
+    }
   }
 
   static List<int> _aad(String hint) =>

@@ -31,6 +31,16 @@ class AppConfig {
   static const String googleDesktopClientId = String.fromEnvironment(
     'GOOGLE_DESKTOP_CLIENT_ID',
   );
+
+  /// Desktop (Windows loopback) OAuth client secret.
+  ///
+  /// Installed-app secrets cannot be kept confidential: this value is
+  /// compiled into the Windows binary and is extractable by anyone.
+  /// Google treats it as a public client identifier; protection comes
+  /// from the minimal `drive.file` scope, per-user consent, refresh
+  /// tokens kept in secure storage, and restricting this OAuth client
+  /// in the Google Cloud console. See `docs/GOOGLE_DRIVE_SETUP.md`;
+  /// rotate the secret if abuse appears.
   static const String googleDesktopClientSecret = String.fromEnvironment(
     'GOOGLE_DESKTOP_CLIENT_SECRET',
   );

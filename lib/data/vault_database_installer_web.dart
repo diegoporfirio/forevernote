@@ -9,6 +9,7 @@ import '../services/backup/snapshot_document.dart';
 import 'app_database.dart';
 import 'database_key_derivation.dart';
 import 'database_key_gate_web.dart';
+import 'database_key_store.dart';
 import 'vault_database_installer_base.dart';
 import 'web_database_name.dart';
 import 'web_encrypted_database.dart';
@@ -57,18 +58,53 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
       if (!existed) {
         rethrow;
       }
-      // The target is the vault being explicitly restored (its scoped
-      // database) and it cannot be opened with this vault's key. Replace it;
-      // no other vault's database is touched.
-      await IndexedDbFileSystem.deleteDatabase(target);
-      fileSystem = await IndexedDbFileSystem.open(dbName: target);
-      sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
-      raw = openEncryptedWebDatabase(sqlite3, fileSystem, key);
-      await verifyEncryptedWebDatabase(raw);
+      // Before replacing a target that does not open with the derived
+      // key, try the legacy stored key (installations from before the
+      // vault-derived key migration): if it opens, rekey the existing
+      // database in place instead of deleting this vault's only browser
+      // copy. The restore below then replaces its contents like any
+      // other adopted restore, with the same semantics as native.
+      final legacyHex = legacyWebKeyHex(
+        await const DatabaseKeyStore().readStoredEncoded(),
+      );
+      var preserved = false;
+      if (legacyHex != null && legacyHex != key) {
+        try {
+          fileSystem = await IndexedDbFileSystem.open(dbName: target);
+          sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
+          raw = openEncryptedWebDatabase(sqlite3, fileSystem, legacyHex);
+          await verifyEncryptedWebDatabase(raw);
+          await rekeyEncryptedWebDatabase(raw, key);
+          await const DatabaseKeyStore().deleteStoredKey();
+          preserved = true;
+        } catch (_) {
+          raw?.close();
+          if (fileSystem != null) {
+            await fileSystem.close();
+          }
+          raw = null;
+          fileSystem = null;
+        }
+      }
+      if (!preserved) {
+        // The target is the vault being explicitly restored (its scoped
+        // database) and it cannot be opened with this vault's key in any
+        // known derivation. Replace it; no other vault's database is
+        // touched. IndexedDB offers no rename/copy for the underlying
+        // file system, so an unopenable database cannot be preserved
+        // here; this only happens for an explicit adopted restore.
+        await IndexedDbFileSystem.deleteDatabase(target);
+        fileSystem = await IndexedDbFileSystem.open(dbName: target);
+        sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
+        raw = openEncryptedWebDatabase(sqlite3, fileSystem, key);
+        await verifyEncryptedWebDatabase(raw);
+      }
     }
 
-    final openedRaw = raw;
-    final openedFs = fileSystem;
+    // Every non-rethrowing path above assigns both (direct open, legacy
+    // rekey, or replacement after delete).
+    final openedRaw = raw!;
+    final openedFs = fileSystem!;
     final database = AppDatabase(WasmDatabase.opened(openedRaw));
     try {
       await document.restoreInto(database);

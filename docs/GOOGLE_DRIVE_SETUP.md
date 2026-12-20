@@ -90,7 +90,15 @@ credentials → OAuth client ID**.
 - Copy **Client ID** and **Client Secret** to `GOOGLE_DESKTOP_CLIENT_ID` and
   `GOOGLE_DESKTOP_CLIENT_SECRET`.
 - The client secret of an installed app is not confidential; it only identifies
-  the OAuth client.
+  the OAuth client. It is compiled into the distributed Windows binary and
+  anyone can extract it, so treat it as public:
+  - Restrict the OAuth client in the Google Cloud console: the Drive API
+    is the only API it needs, and the app requests only the `drive.file`
+    scope (it can only see files it created itself).
+  - Set a quota/alert on the client so leaked-secret abuse is visible.
+  - Rotate the secret (create a new one, rebuild, revoke the old) if
+    abuse appears; rotating is a rebuild, not a data migration, because
+    refresh tokens live in each user's OS secure storage.
 
 ## 3. Fill in the dart-defines
 

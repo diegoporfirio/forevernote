@@ -8,15 +8,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
-  GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
-  GOOGLE_MACOS_CLIENT_ID: ${{ secrets.GOOGLE_MACOS_CLIENT_ID }}
-  GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-  GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
-  GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+  cancel-in-progress: false
 
 jobs:
   gate:
@@ -25,6 +17,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
@@ -37,14 +31,24 @@ jobs:
         run: flutter analyze --no-pub
       - name: Test
         run: flutter test --no-pub
+      - name: Build web smoke bundle (no OAuth)
+        run: flutter build web --release
+      - name: Verify Trusted Types in Chromium
+        run: node tool/check_web_trusted_types.mjs build/web
 
   android-release:
     name: Android release (signed)
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    environment: release
+    env:
+      GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -53,7 +57,6 @@ jobs:
         with:
           flutter-version: '3.47.9'
           channel: stable
-          cache: true
       - name: Require signing and OAuth secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -93,6 +96,8 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Build signed release APK
         run: flutter build apk --release --dart-define-from-file=dart_defines.json
+      - name: Build signed release AAB
+        run: flutter build appbundle --release --dart-define-from-file=dart_defines.json
       - name: Verify APK signature
         run: |
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -105,7 +110,19 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: forevernote-android-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+      - name: Generate checksums
+        run: |
+          sha256sum build/app/outputs/flutter-apk/app-release.apk \
+            build/app/outputs/bundle/release/app-release.aab > checksums-android.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-android-checksums
+          path: checksums-android.txt
           if-no-files-found: error
           retention-days: 30
       - name: Remove signing material
@@ -117,13 +134,18 @@ jobs:
     needs: gate
     runs-on: macos-15
     timeout-minutes: 60
+    environment: release
+    env:
+      GOOGLE_MACOS_CLIENT_ID: ${{ secrets.GOOGLE_MACOS_CLIENT_ID }}
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
           channel: stable
-          cache: true
       - name: Require signing, notarization and OAuth secrets
         env:
           MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
@@ -199,6 +221,16 @@ jobs:
           path: build/macos/Build/Products/Release/ForeverNote.app
           if-no-files-found: error
           retention-days: 30
+      - name: Generate checksums
+        run: |
+          find "build/macos/Build/Products/Release/ForeverNote.app" -type f -print0 \
+            | sort -z | xargs -0 sha256sum > checksums-macos.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-macos-checksums
+          path: checksums-macos.txt
+          if-no-files-found: error
+          retention-days: 30
       - name: Remove signing material
         if: always()
         run: |
@@ -210,13 +242,18 @@ jobs:
     needs: gate
     runs-on: windows-2025
     timeout-minutes: 45
+    environment: release
+    env:
+      GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+      GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
           channel: stable
-          cache: true
       - name: Require signing and OAuth secrets
         shell: pwsh
         env:
@@ -262,7 +299,7 @@ jobs:
           $root = "build\windows\x64\runner\Release"
           $files = Get-ChildItem $root -Recurse -Include *.exe, *.dll
           foreach ($file in $files) {
-            & $tool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+            & $tool sign /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 `
               /f "$env:RUNNER_TEMP\release.pfx" /p $env:WINDOWS_CERTIFICATE_PASSWORD $file.FullName
             if ($LASTEXITCODE -ne 0) { throw "Signing failed: $($file.FullName)" }
           }
@@ -274,6 +311,21 @@ jobs:
         with:
           name: forevernote-windows-release
           path: build/windows/x64/runner/Release
+          if-no-files-found: error
+          retention-days: 30
+      - name: Generate checksums
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path "build\windows\x64\runner\Release").Path
+          Get-ChildItem $root -Recurse -File | Sort-Object FullName | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            $relative = $_.FullName.Substring($root.Length + 1)
+            "$hash  $relative"
+          } | Set-Content -Encoding utf8 checksums-windows.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-windows-checksums
+          path: checksums-windows.txt
           if-no-files-found: error
           retention-days: 30
       - name: Remove signing material
@@ -288,13 +340,18 @@ jobs:
     needs: gate
     runs-on: macos-15
     timeout-minutes: 60
+    environment: release
+    env:
+      GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
           channel: stable
-          cache: true
       - name: Require signing and OAuth secrets
         env:
           IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
@@ -381,9 +438,72 @@ jobs:
           path: build/ios/ipa/*.ipa
           if-no-files-found: error
           retention-days: 30
+      - name: Generate checksums
+        run: sha256sum build/ios/ipa/*.ipa > checksums-ios.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-ios-checksums
+          path: checksums-ios.txt
+          if-no-files-found: error
+          retention-days: 30
       - name: Remove signing material
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/ios.p12" dart_defines.json ios/ExportOptions.plist
           rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/forevernote.mobileprovision"
           security delete-keychain ios-release.keychain || true
+
+  web-release:
+    name: Web release
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    env:
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+      - name: Require OAuth secrets
+        run: |
+          test -n "$GOOGLE_WEB_CLIENT_ID"
+      - name: Configure OAuth
+        run: |
+          python3 - <<'PY'
+          import json, os
+          keys = [
+              'GOOGLE_WEB_CLIENT_ID',
+          ]
+          with open('dart_defines.json', 'w', encoding='utf-8') as handle:
+              json.dump({key: os.environ[key] for key in keys}, handle)
+          PY
+      - run: flutter pub get --enforce-lockfile
+      - name: Build web release
+        run: flutter build web --release --dart-define-from-file=dart_defines.json
+      - name: Verify Trusted Types in Chromium
+        run: node tool/check_web_trusted_types.mjs build/web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-web-release
+          path: build/web
+          if-no-files-found: error
+          retention-days: 30
+      - name: Generate checksums
+        run: |
+          cd build/web
+          find . -type f -print0 | sort -z | xargs -0 sha256sum \
+            > "$GITHUB_WORKSPACE/checksums-web.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forevernote-web-checksums
+          path: checksums-web.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove signing material
+        if: always()
+        run: rm -f dart_defines.json

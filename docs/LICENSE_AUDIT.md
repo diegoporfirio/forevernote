@@ -1,16 +1,11 @@
 # Dependency license audit (pubspec.lock)
 
-Packages checked: 243
-
-**Finding requiring legal review:** `winrt_ocr_flutter` 0.1.0 ships a proprietary
-"All Rights Reserved" license (see its `LICENSE`). Confirm distribution rights
-or replace the Windows OCR binding before publishing commercial builds.
+Packages checked: 242
 
 | License family | Count |
 |---|---:|
 | Apache-2.0 | 18 |
 | BSD | 167 |
-| Custom/see | 1 |
 | MIT | 55 |
 | MPL-2.0 | 2 |
 
@@ -220,7 +215,7 @@ or replace the Windows OCR binding before publishing commercial builds.
 | sync_http | 0.3.2 | BSD (LICENSE) |
 | synchronized | 3.6.1+3 | MIT (LICENSE) |
 | term_glyph | 1.2.2 | BSD (LICENSE) |
-| tesseract_ocr | 0.6.0 | BSD (LICENSE) — vendored in `third_party/` with local patches, see `third_party/tesseract_ocr/PATCHES.md` |
+| tesseract_ocr | 0.6.0 | BSD (LICENSE) |
 | test_api | 0.7.12 | BSD (LICENSE) |
 | timezone | 0.11.2 | BSD (LICENSE) |
 | typed_data | 1.4.0 | BSD (LICENSE) |
@@ -252,7 +247,6 @@ or replace the Windows OCR binding before publishing commercial builds.
 | webview_flutter_platform_interface | 2.15.1 | BSD (LICENSE) |
 | webview_flutter_wkwebview | 3.27.2 | BSD (LICENSE) |
 | win32 | 6.4.0 | BSD (LICENSE) |
-| winrt_ocr_flutter | 0.1.0 | Custom/see file (LICENSE) |
 | xdg_directories | 1.1.0 | BSD (LICENSE) |
 | xml | 7.1.0 | MIT (LICENSE) |
 | yaml | 3.1.4 | MIT (LICENSE) |

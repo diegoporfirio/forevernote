@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:tesseract_ocr/ocr_engine_config.dart';
 import 'package:tesseract_ocr/tesseract_ocr.dart';
 
+import '../../core/non_fatal_errors.dart';
 import '../../l10n/app_strings.dart';
 import 'ocr_input.dart';
 
@@ -34,10 +35,8 @@ class TesseractOcrService implements OcrService {
       );
       final normalized = text.trim();
       return normalized.isEmpty ? null : normalized;
-    } on Object catch (error) {
-      if (kDebugMode) {
-        debugPrint('OCR unavailable: $error');
-      }
+    } on Object catch (error, stackTrace) {
+      NonFatalErrors.report(error, context: 'ocr', stackTrace: stackTrace);
       return null;
     } finally {
       if (input != null) {

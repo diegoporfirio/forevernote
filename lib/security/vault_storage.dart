@@ -152,7 +152,9 @@ class VaultStorage {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('metadata is not an object');
+        throw FormatException(
+          AppStrings.tr('Os metadados do cofre estão corrompidos.'),
+        );
       }
       return VaultMetadata.fromJson(decoded);
     } catch (error) {

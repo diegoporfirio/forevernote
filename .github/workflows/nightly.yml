@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
@@ -36,6 +38,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
@@ -51,6 +55,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'
@@ -59,6 +65,10 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Query OSV for locked packages
         run: python3 tool/osv_audit.py
+      - name: Verify committed web artifacts
+        run: python3 tool/verify_web_artifacts.py
+      - name: Verify vendored tesseract_ocr tree
+        run: (cd third_party/tesseract_ocr && sha256sum -c SHA256SUMS)
       - name: Report outdated packages (informational)
         run: flutter pub outdated
 
@@ -68,6 +78,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       # Node ships with the runner image; popup.js helpers are exercised
       # with the built-in node:test runner (no DOM needed).
       - name: Run extension unit tests

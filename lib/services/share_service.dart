@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:share_plus/share_plus.dart';
 
+import '../core/safe_file_name.dart';
 import '../l10n/app_strings.dart';
 
 class ShareFileData {
@@ -47,11 +48,15 @@ class SharePlusGateway implements ShareGateway {
               (file) => XFile.fromData(
                 file.bytes,
                 mimeType: file.mimeType,
-                name: file.name,
+                // Attachment names may come from untrusted backups/imports;
+                // never hand a path-bearing name to the share sheet.
+                name: safeAttachmentFileName(file.name),
               ),
             )
             .toList(),
-        fileNameOverrides: files.map((file) => file.name).toList(),
+        fileNameOverrides: files
+            .map((file) => safeAttachmentFileName(file.name))
+            .toList(),
         text: text,
         subject: subject,
       ),

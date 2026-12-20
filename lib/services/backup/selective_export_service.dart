@@ -8,6 +8,7 @@ import '../../core/delta_utils.dart';
 import '../html_service.dart';
 import '../markdown_service.dart';
 import '../../data/app_database.dart';
+import '../../l10n/app_strings.dart';
 import '../../security/vault_controller.dart';
 import 'snapshot_document.dart';
 import 'snapshot_file.dart';
@@ -28,7 +29,9 @@ class SelectiveExportService {
       await _database.ensureAllSyncIds();
       final notes = await _database.notesByIds(requested);
       if (notes.isEmpty) {
-        throw StateError('Nenhuma nota encontrada para exportar.');
+        throw StateError(
+          AppStrings.tr('Nenhuma nota encontrada para exportar.'),
+        );
       }
       final noteIdsFound = notes.map((note) => note.id).toSet();
       final allNotebooks = await _database.allNotebooks();
@@ -226,7 +229,7 @@ class SelectiveExportService {
     }
     final notes = await _database.notesByIds(requested);
     if (notes.isEmpty) {
-      throw StateError('Nenhuma nota encontrada para exportar.');
+      throw StateError(AppStrings.tr('Nenhuma nota encontrada para exportar.'));
     }
     final archive = Archive();
     final usedNames = <String>{};

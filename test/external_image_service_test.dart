@@ -133,4 +133,106 @@ void main() {
       throwsA(isA<ExternalImageException>()),
     );
   });
+
+  test('rejects plain http and private IP hosts without a request', () async {
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      return http.Response.bytes(pngBytes, 200);
+    });
+    final imageService = service(client);
+    for (final url in const [
+      'http://example.com/a.png',
+      'https://192.168.1.10/a.png',
+      'https://169.254.169.254/latest/meta-data',
+      'https://10.0.0.5/a.png',
+    ]) {
+      await expectLater(
+        imageService.downloadAsDataUri(url),
+        throwsA(isA<ExternalImageException>()),
+        reason: url,
+      );
+    }
+    expect(calls, 0);
+  });
+
+  test('allows http on loopback only', () async {
+    final result = await service(
+      MockClient((_) async => http.Response.bytes(pngBytes, 200)),
+    ).downloadAsDataUri('http://127.0.0.1:8080/a.png');
+    expect(result, startsWith('data:image/png;base64,'));
+  });
+
+  test('revalidates redirect hops', () async {
+    var calls = 0;
+    final downgrade = MockClient((request) async {
+      calls++;
+      return http.Response(
+        '',
+        302,
+        headers: {'location': 'http://example.com/a.png'},
+      );
+    });
+    await expectLater(
+      service(downgrade).downloadAsDataUri('https://example.com/a.png'),
+      throwsA(isA<ExternalImageException>()),
+    );
+    expect(calls, 1);
+
+    final intranet = MockClient((_) async {
+      calls++;
+      return http.Response(
+        '',
+        302,
+        headers: {'location': 'https://192.168.0.1/a.png'},
+      );
+    });
+    await expectLater(
+      service(intranet).downloadAsDataUri('https://example.com/a.png'),
+      throwsA(isA<ExternalImageException>()),
+    );
+
+    var okCalls = 0;
+    final healthy = MockClient((request) async {
+      okCalls++;
+      if (okCalls == 1) {
+        return http.Response('', 302, headers: {'location': '/b.png'});
+      }
+      expect(request.url.toString(), 'https://example.com/b.png');
+      return http.Response.bytes(pngBytes, 200);
+    });
+    final result = await service(healthy)
+        .downloadAsDataUri('https://example.com/a.png');
+    expect(result, startsWith('data:image/png;base64,'));
+    expect(okCalls, 2);
+  });
+
+  test('sniffs the payload instead of trusting headers', () async {
+    // Server claims PNG but serves HTML.
+    await expectLater(
+      service(
+        MockClient(
+          (_) async => http.Response.bytes(
+            utf8.encode('<html><script>alert(1)</script></html>'),
+            200,
+            headers: {'content-type': 'image/png'},
+          ),
+        ),
+      ).downloadAsDataUri('https://example.com/a.png'),
+      throwsA(isA<ExternalImageException>()),
+    );
+    // SVG is rejected even with an image/* content type.
+    await expectLater(
+      service(
+        MockClient(
+          (_) async => http.Response.bytes(
+            utf8.encode('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+            200,
+            headers: {'content-type': 'image/svg+xml'},
+          ),
+        ),
+      ).downloadAsDataUri('https://example.com/a.svg'),
+      throwsA(isA<ExternalImageException>()),
+    );
+  });
 }

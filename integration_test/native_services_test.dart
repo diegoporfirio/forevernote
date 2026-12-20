@@ -110,7 +110,13 @@ void main() {
       _ => throw UnsupportedError('OCR integration is not supported here'),
     };
     final text = await service.recognize(png);
-    expect(text?.toUpperCase(), contains('HELLO'));
-    expect(text, contains('123'));
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      // No OCR engine is bundled on Windows (the previous binding's
+      // license barred redistribution); unsupported must be graceful.
+      expect(text, isNull);
+    } else {
+      expect(text?.toUpperCase(), contains('HELLO'));
+      expect(text, contains('123'));
+    }
   });
 }

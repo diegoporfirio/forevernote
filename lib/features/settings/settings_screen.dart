@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/app_config.dart';
 import '../../core/app_theme.dart';
+import '../../core/non_fatal_errors.dart';
 import '../../core/platform_support.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
@@ -254,6 +255,20 @@ class SettingsScreen extends ConsumerWidget {
                         context.go('/');
                         ref.read(vaultControllerProvider.notifier).lock();
                       },
+                    ),
+                    _SettingsTile(
+                      icon: Icons.lock_outlined,
+                      title: context.tr('Bloquear o app'),
+                      subtitle: context.tr(
+                        'O bloqueio mantém o banco aberto neste processo. Feche o app para trancar completamente.',
+                      ),
+                    ),
+                    _SettingsTile(
+                      icon: Icons.bug_report_outlined,
+                      title: context.tr(
+                        'Erros não fatais suprimidos nesta sessão',
+                      ),
+                      subtitle: '${NonFatalErrors.suppressedCount}',
                     ),
                   ],
                 ),

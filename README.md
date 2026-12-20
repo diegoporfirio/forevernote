@@ -169,7 +169,7 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Quick unlock is available on Android, iOS, and macOS (bound to Android Keystore/Apple Keychain biometric access control). Windows unlocks with the vault password.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.
 - OCR uses Apple Vision on iOS/macOS, Tesseract on Android, Windows.Media.Ocr on Windows, and Tesseract.js on the web. Web OCR uses the self-hosted runtime in `web/tesseract/` (Trusted Types-compatible worker/core); the image itself never leaves the device.
-- Windows OCR uses the language pack installed in Windows; when no OCR language is available, image OCR is skipped and the attachment is marked unsupported.
+- Windows OCR is not bundled: the previous WinRT binding was removed because its license ("All Rights Reserved") does not permit redistribution. On Windows, image OCR is currently skipped and the attachment is marked unsupported, until a permissively licensed binding replaces it.
 - Folder backups are snapshots, not live sync: the other device must download the `.fnec` and restore it. The folder option is available on macOS, Windows, and Linux; on mobile use “Salvar backup em arquivo”.
 - On sandboxed macOS, the folder permission may need to be granted again after restarting the app.
 - YouTube playback uses an embedded WebView on Android/iOS/macOS and an iframe on the web. On Windows the video opens in the default browser.

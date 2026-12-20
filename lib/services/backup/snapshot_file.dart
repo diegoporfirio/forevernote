@@ -264,20 +264,10 @@ class SnapshotFile {
     if (bytes.length < magic.length + 1 + 4 + 12 + 16) {
       throw _formatError('Arquivo de backup muito curto ou corrompido.');
     }
-    for (var index = 0; index < magic.length; index++) {
-      if (bytes[index] != magic[index]) {
-        throw _formatError('Este arquivo não é um backup do ForeverNote.');
-      }
-    }
-    final version = bytes[4];
-    if (version != legacyVersion && version != currentVersion) {
-      throw FormatException(
-        AppStrings.tr(
-          'Versão de backup não suportada ({version}).',
-          args: {'version': version},
-        ),
-      );
-    }
+    // Reuse the streaming header validation so the in-memory and streaming
+    // parsers can never diverge on this security-sensitive header.
+    _validateMagic(bytes);
+    final version = _validateVersion(bytes[4]);
     final headerLength = ByteData.sublistView(
       bytes,
       5,
@@ -293,29 +283,15 @@ class SnapshotFile {
     }
     final headerBytes = Uint8List.sublistView(bytes, headerStart, headerEnd);
     final sealedPayload = Uint8List.sublistView(bytes, headerEnd);
-    final headerJson = jsonDecode(utf8.decode(headerBytes));
-    if (headerJson is! Map) {
-      throw _formatError('Cabeçalho de backup inválido.');
-    }
-    final map = headerJson.cast<String, dynamic>();
-    final metadataJson = map['metadata'];
-    if (metadataJson is! Map) {
-      throw _formatError('Metadados do cofre não encontrados.');
-    }
-    final rawKind = map['kind'];
-    final kind = switch (rawKind) {
-      null || _snapshotHeaderKind => SnapshotDocumentKind.snapshot,
-      _deltaHeaderKind => SnapshotDocumentKind.delta,
-      _ => throw _formatError('Tipo de arquivo de backup inválido.'),
-    };
+    final (metadata, kind, partial) = _parseHeaderBytes(headerBytes);
     return SnapshotFile(
-      metadata: VaultMetadata.fromJson(metadataJson.cast<String, dynamic>()),
+      metadata: metadata,
       headerBytes: headerBytes,
       sealedPayload: sealedPayload,
       kind: kind,
       maxDecodedBytes: maxDecodedBytes,
       formatVersion: version,
-      partial: map['partial'] == true,
+      partial: partial,
     );
   }
 

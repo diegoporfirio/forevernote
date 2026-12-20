@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/delta_utils.dart';
+import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
 import 'attachment_text_extractor.dart';
 
@@ -42,7 +43,12 @@ class SearchIndexService {
       await (database.update(database.noteImageTexts)
             ..where((row) => row.status.equals('failed')))
           .write(const NoteImageTextsCompanion(status: Value('pending')));
-    } catch (_) {
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'search-index',
+        stackTrace: stackTrace,
+      );
       // Tables may not exist on very old databases yet; the ensure-steps
       // below (and migrations) cover that path.
     }
@@ -61,6 +67,24 @@ class SearchIndexService {
     await processPending();
   }
 
+  /// Clears every FTS table so stale matches from a previous vault cannot
+  /// survive a restore. Each table is cleared independently: a missing
+  /// table (FTS5 unavailable) is swallowed, matching the restore paths
+  /// that previously inlined this loop.
+  static Future<void> clearFtsTables(AppDatabase database) async {
+    for (final table in const [
+      'note_search',
+      'attachment_search',
+      'image_search',
+    ]) {
+      try {
+        await database.customStatement('DELETE FROM $table');
+      } catch (_) {
+        // The FTS table may not exist if FTS5 was unavailable.
+      }
+    }
+  }
+
   Future<void> _ensureAttachmentRows() async {
     try {
       await database.customStatement(
@@ -68,7 +92,12 @@ class SearchIndexService {
         "SELECT id, note_id, 'pending' FROM attachments "
         "WHERE id NOT IN (SELECT attachment_id FROM attachment_texts)",
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'search-index',
+        stackTrace: stackTrace,
+      );
       // The table is created by the migration; a failure here must not block
       // the app.
     }
@@ -161,7 +190,12 @@ class SearchIndexService {
     );
     try {
       await database.customStatement("DELETE FROM image_search");
-    } catch (_) {
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'search-index',
+        stackTrace: stackTrace,
+      );
       // FTS is optional; the fallback LIKE search still works.
     }
     await processPending();
@@ -337,7 +371,12 @@ class SearchIndexService {
           [noteId, body],
         );
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'search-index',
+        stackTrace: stackTrace,
+      );
       // FTS is optional; the fallback LIKE search still works.
     }
   }

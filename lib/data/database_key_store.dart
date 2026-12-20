@@ -48,12 +48,43 @@ class DatabaseKeyStore {
   final SecureKeyStorage secureStorage;
 
   Future<String> getOrCreateHexKey() async {
-    final encoded = await _readOrCreateEncoded();
+    return _hexOf(await _readOrCreateEncoded());
+  }
+
+  static String _hexOf(String encoded) {
     final bytes = base64Decode(encoded);
     if (bytes.length != _keyLength) {
       throw StateError('Chave do banco local com tamanho inválido.');
     }
     return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// Reads the stored key as hex without ever creating a new one.
+  ///
+  /// Returns null when no key is stored anywhere (secure storage reported
+  /// "absent" and there is no legacy fallback).
+  Future<String?> readStoredHexKey() async {
+    final encoded = await readStoredEncoded();
+    if (encoded == null || encoded.isEmpty) {
+      return null;
+    }
+    return _hexOf(encoded);
+  }
+
+  /// Like [readStoredHexKey], but fails loudly when no key is stored.
+  ///
+  /// Used when an encrypted database file already exists: generating a
+  /// fresh key there would silently make the database unreadable and mask
+  /// the real cause (the local key was lost), so the caller can tell the
+  /// user to restore a backup instead.
+  Future<String> requireStoredHexKey() async {
+    final hexKey = await readStoredHexKey();
+    if (hexKey == null) {
+      throw StateError(
+        'A chave do banco local não foi encontrada e já existe um banco criptografado. Restaure um backup (.fnec) para continuar.',
+      );
+    }
+    return hexKey;
   }
 
   /// Reads an existing key without creating another.

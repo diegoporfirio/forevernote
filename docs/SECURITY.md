@@ -85,7 +85,14 @@ sync, or snippet formats, so Shor's algorithm has no asymmetric key to break.
 
 - Every AEAD operation (master-key wrapping, `.fnec` snapshot/delta sealing,
   sync manifest sealing, snippet encryption) generates a fresh 12-byte nonce
-  from `Random.secure`; nonces are never derived from counters or reused.
+  from `Random.secure`; nonces are never reused. The one exception to
+  "never derived from a counter" is inside a single `.fnec` v2 file (next
+  bullet).
+- `.fnec` v2 chunked frames derive each frame nonce as the file's fresh
+  random base nonce XOR-ed with the frame index in the last 4 bytes. The
+  base nonce is random per file, so frame nonces never repeat under a key,
+  and the frame index plus final-frame flag are bound in the AAD, so
+  frames cannot be reordered, duplicated, truncated or appended.
 - Every Argon2id setup (vault creation, password change, each encrypted snippet)
   generates a fresh 16-byte salt from `Random.secure`.
 - Keys are scoped: the master key seals snapshots, deltas, and manifests; the

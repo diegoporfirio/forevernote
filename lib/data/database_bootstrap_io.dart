@@ -17,9 +17,28 @@ import 'database_key_store.dart';
 Future<AppDatabase> openAppDatabase() async {
   final directory = await getApplicationDocumentsDirectory();
   final file = File(p.join(directory.path, 'forevernote.sqlite'));
-  final hexKey = await const DatabaseKeyStore().getOrCreateHexKey();
+  final hexKey = await _resolveHexKey(file);
 
   return openDatabaseAt(file, hexKey);
+}
+
+/// Picks the database key for [file] without ever generating a fresh key
+/// over an existing encrypted database.
+///
+/// A fresh install (or a legacy plaintext database about to be migrated)
+/// may create a key. But when an encrypted, non-empty database already
+/// exists, a missing stored key means the local key was lost (Keystore
+/// cleared, device restored from an OS backup without secure storage,
+/// ...): generating a new key would only fail later with a generic error,
+/// so [DatabaseKeyStore.requireStoredHexKey] fails with the real cause.
+Future<String> _resolveHexKey(File file) async {
+  const store = DatabaseKeyStore();
+  if (await file.exists() &&
+      await file.length() > 0 &&
+      !await _isPlaintext(file)) {
+    return store.requireStoredHexKey();
+  }
+  return store.getOrCreateHexKey();
 }
 
 /// Opens (or migrates) the database at a specific path. Exposed for tests.
@@ -70,6 +89,19 @@ Future<AppDatabase> _openEncrypted(File file, String hexKey) async {
   if (cipher.isEmpty) {
     await database.close();
     throw StateError('SQLCipher não está disponível neste build.');
+  }
+  // Force a real read through the codec right at open time (mirrors the web
+  // bootstrap check): with a wrong or lost key the failure must surface
+  // here with the actual cause, not deep inside the first user query.
+  try {
+    await database
+        .customSelect('SELECT count(*) AS entries FROM sqlite_master')
+        .get();
+  } catch (_) {
+    await database.close();
+    throw StateError(
+      'Não foi possível ler o banco local com a chave salva. O banco pode estar corrompido ou a chave foi perdida; restaure um backup (.fnec).',
+    );
   }
   return database;
 }

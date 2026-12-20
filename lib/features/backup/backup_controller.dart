@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_providers.dart';
 import '../../core/formatting.dart';
+import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
 import '../../data/restore_staging.dart';
 import '../../l10n/app_strings.dart';
@@ -274,8 +275,9 @@ class BackupController extends Notifier<BackupState> {
       try {
         deltas = await _drive.listDeltas();
         token.throwIfCancelled();
-      } catch (_) {
+      } catch (error) {
         // Snapshots are already useful if listing deltas fails.
+        NonFatalErrors.report(error, context: 'backup:list-deltas');
       }
       state = state.copyWith(
         backups: backups,
@@ -592,8 +594,9 @@ class BackupController extends Notifier<BackupState> {
         token.throwIfCancelled();
         try {
           await ref.read(reminderServiceProvider).rescheduleAll();
-        } catch (_) {
+        } catch (error) {
           // Reminders remain stored; notification scheduling is best effort.
+          NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
         }
       }
       if (mergeResult.totalChanges > 0) {
@@ -602,8 +605,9 @@ class BackupController extends Notifier<BackupState> {
           // Merged attachments/images queued pending extraction rows during
           // the merge; index them now instead of at the next app start.
           await ref.read(searchIndexServiceProvider).processPending();
-        } catch (_) {
+        } catch (error) {
           // Search indexing is retried on the next sync/start.
+          NonFatalErrors.report(error, context: 'backup:process-pending');
         }
       }
       token.throwIfCancelled();
@@ -1454,30 +1458,39 @@ class BackupController extends Notifier<BackupState> {
       final previousDocument = await SnapshotDocument.capture(_db);
       final previousPoints = await _db.allRecoveryPoints();
       token.throwIfCancelled();
-      await document.restoreInto(
-        _db,
-        clearRecoveryPoints: true,
-        allowPartial: allowPartial,
-      );
-      token.throwIfCancelled();
+      // The cancel check after restoreInto must stay inside the try: once
+      // the new vault contents replaced the old ones, a cancellation (or an
+      // adoptVault failure) has to roll back to previousDocument instead of
+      // leaving the new contents under the old vault metadata. Mirrors the
+      // streaming path below.
+      var restored = false;
       try {
+        await document.restoreInto(
+          _db,
+          clearRecoveryPoints: true,
+          allowPartial: allowPartial,
+        );
+        restored = true;
+        token.throwIfCancelled();
         await ref
             .read(vaultControllerProvider.notifier)
             .adoptVault(metadata: file.metadata, masterKey: masterKey);
       } catch (error) {
-        try {
-          await previousDocument.restoreInto(_db, clearRecoveryPoints: true);
-          for (final point in previousPoints.reversed) {
-            await _db.addRecoveryPoint(
-              reason: point.reason,
-              data: point.data,
-              noteCount: point.noteCount,
-              attachmentCount: point.attachmentCount,
-              keep: 5,
-            );
+        if (restored) {
+          try {
+            await previousDocument.restoreInto(_db, clearRecoveryPoints: true);
+            for (final point in previousPoints.reversed) {
+              await _db.addRecoveryPoint(
+                reason: point.reason,
+                data: point.data,
+                noteCount: point.noteCount,
+                attachmentCount: point.attachmentCount,
+                keep: 5,
+              );
+            }
+          } catch (_) {
+            // Preserve the original adoption error.
           }
-        } catch (_) {
-          // Preserve the original adoption error.
         }
         rethrow;
       }
@@ -1532,15 +1545,17 @@ class BackupController extends Notifier<BackupState> {
   }) async {
     try {
       await ref.read(searchIndexServiceProvider).rebuildAfterRestore();
-    } catch (_) {
+    } catch (error) {
       // The restore itself succeeded; the search index is recreated on the
       // next initialization or manual reindex.
+      NonFatalErrors.report(error, context: 'backup:rebuild-index');
     }
     token.throwIfCancelled();
     try {
       await ref.read(reminderServiceProvider).rescheduleAll();
-    } catch (_) {
+    } catch (error) {
       // Reminders are restored; notification scheduling is best effort.
+      NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
     }
     token.throwIfCancelled();
     await _publishManifestAfterRestore(
@@ -2052,7 +2067,6 @@ class BackupController extends Notifier<BackupState> {
       final sequence = SyncIntegrityPolicy.nextSequence(
         remoteSequence: remoteSequenceBaseline,
         localSequence: localSequence,
-        now: now,
       );
       final snapshots = await _drive.listSnapshots();
       token.throwIfCancelled();
@@ -2268,8 +2282,9 @@ class BackupController extends Notifier<BackupState> {
       await _db.setSetting('syncManifestSequence', '$sequence');
     } on VaultOperationCancelled {
       rethrow;
-    } catch (_) {
+    } catch (error) {
       // A restore already succeeded; the next sync will refresh the manifest.
+      NonFatalErrors.report(error, context: 'backup:publish-manifest');
     }
   }
 

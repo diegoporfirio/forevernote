@@ -63,6 +63,13 @@ secrets/
 # Signing and service files
 **/GoogleService-Info.plist
 **/google-services.json
+*.pem
+*.key
+*.p8
+*.mobileprovision
+*.keychain*
+client_secret_*.json
+ios/ExportOptions.plist
 
 # Local database and vault files
 *.sqlite

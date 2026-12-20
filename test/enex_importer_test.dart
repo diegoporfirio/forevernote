@@ -355,4 +355,47 @@ ${_xmlNote(title: 'Indexada', content: '<div>texto</div><en-media hash="$imageHa
     expect(imageRows.single.status, 'done');
     expect(imageRows.single.content, contains('imagem importada'));
   });
+
+  test('skips resources over the per-resource attachment cap', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final pdfBytes = base64Encode(utf8.encode('pdf de teste'));
+    final xml =
+        '''
+<en-export>
+  ${_xmlNote(title: 'Nota grande', content: '<div>texto</div>', resources: ['<resource><data encoding="base64" mime="application/pdf">$pdfBytes</data><mime>application/pdf</mime><resource-attributes><file-name>doc.pdf</file-name></resource-attributes></resource>'])}
+</en-export>
+''';
+
+    final result = await EnexImporter(
+      database,
+      maxResourceBytes: 4,
+    ).import(xmlContent: xml, notebookName: 'Evernote');
+
+    expect(result.notesImported, 1);
+    expect(result.attachmentsImported, 0);
+    expect(result.skippedResources, 1);
+    expect(await database.allAttachments(), isEmpty);
+  });
+
+  test('sanitizes resource file names with path traversal', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final pdfBytes = base64Encode(utf8.encode('pdf de teste'));
+    final xml =
+        '''
+<en-export>
+  ${_xmlNote(title: 'Nome malicioso', content: '<div>texto</div>', resources: ['<resource><data encoding="base64" mime="application/pdf">$pdfBytes</data><mime>application/pdf</mime><resource-attributes><file-name>../../evil.pdf</file-name></resource-attributes></resource>'])}
+</en-export>
+''';
+
+    final result = await EnexImporter(database)
+        .import(xmlContent: xml, notebookName: 'Evernote');
+
+    expect(result.attachmentsImported, 1);
+    final attachments = await database.allAttachments();
+    expect(attachments.single.name, 'evil.pdf');
+  });
 }

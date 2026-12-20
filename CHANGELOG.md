@@ -4,6 +4,49 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Adopted-restore cancellation no longer destroys the previous vault:
+  cancelling between restoring the new snapshot contents and adopting the
+  vault metadata now rolls back to the previous contents (the streaming
+  restore path already behaved this way).
+- A missing local database key no longer masquerades as corruption:
+  opening an existing encrypted database without a stored key now fails
+  with the real cause and tells the user to restore a backup, and native
+  open verifies the database is readable immediately.
+- Sync manifests (`.fnmn` v2) bind the vaultId into the sealed header and
+  AAD; legacy v1 manifests remain readable. Manifest sequences are now a
+  pure counter, so a device clock set far in the future can no longer
+  inflate the sequence and make legitimate remotes look like rollbacks.
+- External image downloads now follow the web clipper's URL policy
+  (https-only outside loopback, every redirect hop revalidated,
+  private/reserved IP literals rejected) and derive the MIME type from
+  the payload's magic bytes instead of trusting response headers.
+- ENEX import applies the per-attachment size cap to every resource, and
+  attachment names from backups, imports and sync are sanitized at
+  ingest before they can reach a file saver or the share sheet.
+- Best-effort failures (search indexing, OCR, reminder scheduling,
+  post-restore steps) are counted and shown in Settings instead of
+  failing silently.
+- On web, an adopted restore whose target database only opens with the
+  legacy stored key now rekeys that database in place instead of
+  deleting it.
+
+### Changed
+
+- Removed the `winrt_ocr_flutter` dependency: its "All Rights Reserved"
+  license does not permit redistribution. Windows OCR is currently
+  unsupported (graceful no-op) until a permissively licensed binding
+  replaces it.
+- Release workflow hardening: Google secrets scoped per job behind the
+  `release` environment, `persist-credentials: false` on all checkouts,
+  no pub cache in signing jobs, pinned Chocolatey unzip, HTTPS timestamp
+  service, a web release job, Android AAB alongside the APK, per-artifact
+  SHA-256 checksums, and a release gate that also builds web and runs
+  the Trusted Types check.
+
 ## [0.22.9] - 2026-12-19
 
 ### Fixed

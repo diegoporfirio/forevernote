@@ -2,8 +2,10 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../core/delta_utils.dart';
+import '../../core/safe_file_name.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
+import '../search/search_index_service.dart';
 import 'snapshot_document.dart';
 import 'snapshot_json_stream.dart';
 
@@ -49,17 +51,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
   }
 
   return database.transaction(() async {
-    for (final table in const [
-      'note_search',
-      'attachment_search',
-      'image_search',
-    ]) {
-      try {
-        await database.customStatement('DELETE FROM $table');
-      } catch (_) {
-        // The FTS table may not exist if FTS5 was unavailable.
-      }
-    }
+    await SearchIndexService.clearFtsTables(database);
     await database.delete(database.syncTombstones).go();
     await database.delete(database.syncIds).go();
     await database.delete(database.syncIdAliases).go();
@@ -107,7 +99,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                 );
               }
               if (value is String && value != 'snapshot') {
-                throw const FormatException('Backup inválido.');
+                throw FormatException(AppStrings.tr('Backup inválido.'));
               }
           }
         case SnapshotJsonArrayStart():
@@ -230,7 +222,13 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                     AttachmentsCompanion(
                       id: Value(row['id'] as String),
                       noteId: Value(row['noteId'] as int),
-                      name: Value(row['name'] as String? ?? 'anexo'),
+                      // Names come from the (possibly forged) backup
+                      // payload; strip path components at ingest.
+                      name: Value(
+                        safeAttachmentFileName(
+                          row['name'] as String? ?? 'anexo',
+                        ),
+                      ),
                       mimeType: Value(
                         row['mimeType'] as String? ??
                             'application/octet-stream',

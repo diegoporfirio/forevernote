@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../l10n/app_strings.dart';
 import '../../security/vault_crypto.dart';
 import '../backup/snapshot_document.dart';
 
@@ -51,12 +52,18 @@ class SyncManifestArtifact {
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256) ||
         sequence is! int ||
         sequence < 0) {
-      throw const FormatException('Invalid sync manifest artifact.');
+      throw FormatException(
+        AppStrings.tr('Artefato do manifesto de sincronização inválido.'),
+      );
     }
     final parsedKind = switch (kind) {
       'snapshot' => SnapshotDocumentKind.snapshot,
       'delta' => SnapshotDocumentKind.delta,
-      _ => throw const FormatException('Invalid sync manifest artifact kind.'),
+      _ => throw FormatException(
+        AppStrings.tr(
+          'Tipo de artefato do manifesto de sincronização inválido.',
+        ),
+      ),
     };
     final rawCovers = json['coversDeltaIds'];
     final covers = <String>[
@@ -65,7 +72,9 @@ class SyncManifestArtifact {
           if (entry is String) entry,
     ];
     if (rawCovers != null && rawCovers is! List) {
-      throw const FormatException('Invalid sync manifest artifact.');
+      throw FormatException(
+        AppStrings.tr('Artefato do manifesto de sincronização inválido.'),
+      );
     }
     return SyncManifestArtifact(
       id: id,
@@ -150,25 +159,33 @@ class SyncManifest {
     final sequence = json['sequence'];
     final vaultId = json['vaultId'];
     if (sequence is! int || sequence <= 0 || vaultId is! String) {
-      throw const FormatException('Invalid sync manifest.');
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização inválido.'),
+      );
     }
     final formatVersion = json['formatVersion'] as int? ?? 1;
     if (formatVersion < 1 || formatVersion > currentFormatVersion) {
-      throw const FormatException('Unsupported sync manifest format.');
+      throw FormatException(
+        AppStrings.tr('Formato do manifesto de sincronização não suportado.'),
+      );
     }
     final rawArtifacts = json['artifacts'];
     final artifacts = <SyncManifestArtifact>[];
     if (rawArtifacts is List) {
       for (final row in rawArtifacts) {
         if (row is! Map) {
-          throw const FormatException('Invalid sync manifest artifact.');
+          throw FormatException(
+            AppStrings.tr('Artefato do manifesto de sincronização inválido.'),
+          );
         }
         artifacts.add(
           SyncManifestArtifact.fromJson(row.cast<String, dynamic>()),
         );
       }
     } else if (rawArtifacts != null) {
-      throw const FormatException('Invalid sync manifest artifacts.');
+      throw FormatException(
+        AppStrings.tr('Artefatos do manifesto de sincronização inválidos.'),
+      );
     }
     return SyncManifest(
       vaultId: vaultId,
@@ -189,15 +206,38 @@ class SyncManifest {
 }
 
 /// Sealed `.fnmn` file containing a [SyncManifest].
+///
+/// Version 2 writes the vaultId in a plaintext header (2-byte big-endian
+/// length + UTF-8 bytes) and binds it into the AAD, so a sealed manifest
+/// cannot be replayed against a different vault even if two vaults somehow
+/// shared a master key. Version 1 files (fixed AAD, no header) remain
+/// readable for manifests written by older app versions.
 class SyncManifestFile {
-  const SyncManifestFile({required this.sealedPayload});
+  const SyncManifestFile({
+    required this.sealedPayload,
+    this.formatVersion = legacyVersion,
+    this.vaultId,
+  });
 
   static const List<int> magic = [0x46, 0x4E, 0x4D, 0x4E]; // FNMN
-  static const int currentVersion = 1;
+  static const int legacyVersion = 1;
+  static const int currentVersion = 2;
   static const int _maxBytes = 256 * 1024;
-  static final List<int> _aad = utf8.encode('forevernote:sync-manifest:v1');
+  static final List<int> _aadV1 = utf8.encode('forevernote:sync-manifest:v1');
 
   final Uint8List sealedPayload;
+  final int formatVersion;
+
+  /// Vault this manifest belongs to, from the plaintext v2 header. Null
+  /// for legacy v1 files, whose vaultId only exists inside the payload.
+  final String? vaultId;
+
+  static List<int> _aad(String vaultId) =>
+      utf8.encode('forevernote:sync-manifest:v2:$vaultId');
+
+  static FormatException _invalidFile() => FormatException(
+    AppStrings.tr('Arquivo de manifesto de sincronização inválido.'),
+  );
 
   static Future<Uint8List> seal({
     required SyncManifest manifest,
@@ -209,45 +249,97 @@ class SyncManifestFile {
     final sealed = await VaultCrypto.seal(
       keyBytes: masterKey,
       clearBytes: clear,
-      aad: _aad,
+      aad: _aad(manifest.vaultId),
     );
+    final vaultIdBytes = utf8.encode(manifest.vaultId);
+    if (vaultIdBytes.isEmpty || vaultIdBytes.length > 0xFFFF) {
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização inválido.'),
+      );
+    }
+    final lengthBytes = ByteData(2)
+      ..setUint16(0, vaultIdBytes.length, Endian.big);
     final builder = BytesBuilder(copy: false)
       ..add(magic)
       ..addByte(currentVersion)
+      ..add(lengthBytes.buffer.asUint8List())
+      ..add(vaultIdBytes)
       ..add(sealed);
     return builder.toBytes();
   }
 
   static SyncManifestFile parse(Uint8List bytes) {
     if (bytes.length < magic.length + 1 + 12 + 16) {
-      throw const FormatException('Invalid sync manifest file.');
+      throw _invalidFile();
     }
     for (var index = 0; index < magic.length; index++) {
       if (bytes[index] != magic[index]) {
-        throw const FormatException('Invalid sync manifest file.');
+        throw _invalidFile();
       }
     }
-    if (bytes[4] != currentVersion) {
-      throw const FormatException('Unsupported sync manifest version.');
+    final version = bytes[4];
+    if (version == legacyVersion) {
+      return SyncManifestFile(
+        sealedPayload: Uint8List.sublistView(bytes, magic.length + 1),
+      );
     }
+    if (version != currentVersion) {
+      throw FormatException(
+        AppStrings.tr('Versão do manifesto de sincronização não suportada.'),
+      );
+    }
+    if (bytes.length < magic.length + 1 + 2) {
+      throw _invalidFile();
+    }
+    final vaultIdLength = ByteData.sublistView(
+      bytes,
+      5,
+      7,
+    ).getUint16(0, Endian.big);
+    final vaultIdStart = magic.length + 1 + 2;
+    final payloadStart = vaultIdStart + vaultIdLength;
+    if (vaultIdLength == 0 || payloadStart >= bytes.length) {
+      throw _invalidFile();
+    }
+    final vaultId = utf8.decode(
+      Uint8List.sublistView(bytes, vaultIdStart, payloadStart),
+    );
     return SyncManifestFile(
-      sealedPayload: Uint8List.sublistView(bytes, magic.length + 1),
+      sealedPayload: Uint8List.sublistView(bytes, payloadStart),
+      formatVersion: currentVersion,
+      vaultId: vaultId,
     );
   }
 
   Future<SyncManifest> open(Uint8List masterKey) async {
     if (sealedPayload.length > _maxBytes) {
-      throw const FormatException('Sync manifest is too large.');
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização muito grande.'),
+      );
     }
+    final headerVaultId = vaultId;
+    final aad = formatVersion >= currentVersion && headerVaultId != null
+        ? _aad(headerVaultId)
+        : _aadV1;
     final clear = await VaultCrypto.open(
       keyBytes: masterKey,
       sealedBytes: sealedPayload,
-      aad: _aad,
+      aad: aad,
     );
     final decoded = jsonDecode(utf8.decode(clear));
     if (decoded is! Map) {
-      throw const FormatException('Invalid sync manifest.');
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização inválido.'),
+      );
     }
-    return SyncManifest.fromJson(decoded.cast<String, dynamic>());
+    final manifest = SyncManifest.fromJson(decoded.cast<String, dynamic>());
+    // The plaintext header is only a hint for the AAD; the authenticated
+    // payload must agree with it.
+    if (headerVaultId != null && manifest.vaultId != headerVaultId) {
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização inválido.'),
+      );
+    }
+    return manifest;
   }
 }

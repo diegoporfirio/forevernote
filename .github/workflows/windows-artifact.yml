@@ -19,8 +19,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # flutter-action's setup.sh extracts the SDK zip with unzip.exe;
+      # recent windows-2025 images no longer ship it, so install it pinned.
       - name: Install unzip for the Flutter setup script
-        run: choco install unzip -y --no-progress
+        run: choco install unzip --version=6.0.0.20250209 -y --no-progress
       - uses: subosito/flutter-action@1508160852fb97248640997f7cfb38da241df0ba # v2.9.1
         with:
           flutter-version: '3.47.9'

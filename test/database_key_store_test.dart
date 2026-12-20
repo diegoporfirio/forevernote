@@ -129,4 +129,60 @@ void main() {
       );
     },
   );
+
+  test('readStoredHexKey returns null without creating when absent', () async {
+    SharedPreferences.setMockInitialValues({});
+    final secure = _FakeSecureStorage();
+    final store = DatabaseKeyStore(secureStorage: secure);
+
+    expect(await store.readStoredHexKey(), isNull);
+    expect(secure.writeCalls, 0);
+    expect(secure.value, isNull);
+  });
+
+  test('readStoredHexKey decodes a stored key without writes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final secure = _FakeSecureStorage()..value = _encodedKey(9);
+    final store = DatabaseKeyStore(secureStorage: secure);
+
+    expect(
+      await store.readStoredHexKey(),
+      '0909090909090909090909090909090909090909090909090909090909090909',
+    );
+    expect(secure.writeCalls, 0);
+  });
+
+  test(
+    'requireStoredHexKey fails with the lost-key cause when absent',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final secure = _FakeSecureStorage();
+      final store = DatabaseKeyStore(secureStorage: secure);
+
+      await expectLater(
+        store.requireStoredHexKey(),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('chave do banco local não foi encontrada'),
+          ),
+        ),
+      );
+      // The whole point: never mask a lost key by generating a new one.
+      expect(secure.writeCalls, 0);
+      expect(secure.value, isNull);
+    },
+  );
+
+  test('requireStoredHexKey returns the stored key when present', () async {
+    SharedPreferences.setMockInitialValues({});
+    final secure = _FakeSecureStorage()..value = _encodedKey(11);
+    final store = DatabaseKeyStore(secureStorage: secure);
+
+    expect(
+      await store.requireStoredHexKey(),
+      '0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b',
+    );
+  });
 }

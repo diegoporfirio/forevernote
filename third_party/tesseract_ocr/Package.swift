@@ -20,7 +20,7 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/SwiftyTesseract/SwiftyTesseract.git", from: "4.0.1")
+        .package(url: "https://github.com/SwiftyTesseract/SwiftyTesseract.git", revision: "1393d15d0278673dd89f2ba21d3fb748f99e02ce")
     ],
     targets: [
         .target(

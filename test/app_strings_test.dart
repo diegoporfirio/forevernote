@@ -67,6 +67,35 @@ Set<String> _translationKeysUsedInSource() {
   return keys;
 }
 
+String _libSourceExcludingEnglishMap() {
+  final entities = Directory('lib').listSync(recursive: true)
+    ..sort((a, b) => a.path.compareTo(b.path));
+  final buffer = StringBuffer();
+  for (final entity in entities) {
+    if (entity is! File ||
+        !entity.path.endsWith('.dart') ||
+        entity.path.endsWith('app_strings_en.dart')) {
+      continue;
+    }
+    buffer
+      ..write(entity.readAsStringSync())
+      ..write('\n');
+  }
+  return buffer.toString();
+}
+
+/// The form [key] takes when written as an escaped Dart string literal,
+/// so keys containing newlines or quotes still match their source text.
+String _escapedForDartSource(String key) {
+  return key
+      .replaceAll(r'\', r'\\')
+      .replaceAll('\n', r'\n')
+      .replaceAll('\r', r'\r')
+      .replaceAll('\t', r'\t')
+      .replaceAll("'", r"\'")
+      .replaceAll('"', r'\"');
+}
+
 void main() {
   tearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
 
@@ -116,6 +145,27 @@ void main() {
           ..sort();
 
     expect(missing, isEmpty, reason: 'Missing translations: $missing');
+  });
+
+  test('every English translation key is used in lib source', () {
+    // A key counts as used when it is extracted from a `tr(...)` call
+    // (which handles concatenated and escaped literals), or when its
+    // exact text appears anywhere else in lib/ (plain literals, values
+    // passed to helpers, and so on).
+    final libSource = _libSourceExcludingEnglishMap();
+    final usedKeys = _translationKeysUsedInSource();
+    final unused =
+        englishStrings.keys
+            .where(
+              (key) =>
+                  !usedKeys.contains(key) &&
+                  !libSource.contains(key) &&
+                  !libSource.contains(_escapedForDartSource(key)),
+            )
+            .toList()
+          ..sort();
+
+    expect(unused, isEmpty, reason: 'Unused translations: $unused');
   });
 }
 

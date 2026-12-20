@@ -13,7 +13,7 @@ This custom setup involves:
 
 ## Prerequisites
 
-1.  **Download `libtesseract.xcframework`**: Download the `libtesseract-0.2.0.xcframework.zip` file for version `0.2.0` from the [libtesseract GitHub Releases page](https://github.com/SwiftyTesseract/libtesseract/releases/tag/0.2.0).
+1.  **Download `libtesseract.xcframework`**: Download the `libtesseract-0.2.0.xcframework.zip` file for version `0.2.0` from the [libtesseract GitHub Releases page](https://github.com/SwiftyTesseract/libtesseract/releases/tag/0.2.0). Before use, verify the SHA-256 checksum of the downloaded file against the upstream release; do not use it if the checksum does not match. After any vendored change, regenerate `SHA256SUMS` in this directory so the vendored files stay verifiable.
 2.  **Extract and Place**: Unzip the downloaded file and place the resulting `libtesseract.xcframework` folder into the **plugin's** `ios` directory, beside `libtesseract.podspec` — not into your Flutter app's `ios` directory.
 
     The pod is consumed by `:path` from the plugin's `ios` directory and the podspec resolves the xcframework relative to itself (`__dir__`), so this is the only location that works:
