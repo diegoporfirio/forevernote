@@ -13,7 +13,7 @@ import 'features/vault/vault_gate.dart';
 import 'l10n/app_strings.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/',
     routes: [
       ShellRoute(
@@ -55,6 +55,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
     errorBuilder: (context, state) => const _RouteError(),
   );
+  ref.onDispose(router.dispose);
+  return router;
 });
 
 class _RouteError extends StatelessWidget {

@@ -162,6 +162,7 @@ class _ImageViewer extends StatelessWidget {
       child: Center(
         child: Image.memory(
           bytes,
+          semanticLabel: context.tr('Imagem'),
           fit: BoxFit.contain,
           errorBuilder: (context, error, stackTrace) => Center(
             child: Text(context.tr('Não foi possível abrir a imagem.')),

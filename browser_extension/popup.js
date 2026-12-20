@@ -4,16 +4,47 @@ const captureSelection = document.getElementById('captureSelection');
 const statusEl = document.getElementById('status');
 
 const defaultUrl = 'http://localhost:8080/';
+let lastValidUrl = defaultUrl;
+
+// Only allow https app URLs (plus loopback http for local development) so a
+// typo or a hostile page can never point captures at a plaintext endpoint.
+function isAllowedAppUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:') {
+      return true;
+    }
+    return (
+      url.protocol === 'http:' &&
+      (url.hostname === 'localhost' ||
+        url.hostname === '127.0.0.1' ||
+        url.hostname === '[::1]')
+    );
+  } catch {
+    return false;
+  }
+}
 
 async function loadSettings() {
-  const stored = await chrome.storage.sync.get({ appUrl: defaultUrl });
-  appUrlInput.value = stored.appUrl;
+  // local (not sync): a self-hosted/internal app URL must not be uploaded
+  // to the user's Google account storage.
+  const stored = await chrome.storage.local.get({ appUrl: defaultUrl });
+  const value = isAllowedAppUrl(stored.appUrl) ? stored.appUrl : defaultUrl;
+  lastValidUrl = value;
+  appUrlInput.value = value;
 }
 
 appUrlInput.addEventListener('change', async () => {
   const value = appUrlInput.value.trim() || defaultUrl;
+  if (!isAllowedAppUrl(value)) {
+    appUrlInput.value = lastValidUrl;
+    statusEl.textContent =
+      'Informe uma URL https:// (http:// apenas para localhost).';
+    return;
+  }
+  lastValidUrl = value;
   appUrlInput.value = value;
-  await chrome.storage.sync.set({ appUrl: value });
+  await chrome.storage.local.set({ appUrl: value });
 });
 
 async function getActiveTab() {
@@ -68,7 +99,13 @@ async function capture(selectionOnly) {
       page.text.length > limit
         ? `${page.text.slice(0, limit)}\n…`
         : page.text;
-    const base = new URL(appUrlInput.value.trim() || defaultUrl);
+    const configuredUrl = appUrlInput.value.trim() || defaultUrl;
+    if (!isAllowedAppUrl(configuredUrl)) {
+      statusEl.textContent =
+        'Informe uma URL https:// (http:// apenas para localhost).';
+      return;
+    }
+    const base = new URL(configuredUrl);
     base.searchParams.set('captureTitle', page.title || '');
     base.searchParams.set('captureUrl', page.url || '');
     base.searchParams.set('captureText', text);

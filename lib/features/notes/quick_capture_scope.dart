@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../l10n/app_strings.dart';
 import '../../services/quick_capture_service.dart';
 import '../../services/service_providers.dart';
+import 'capture_url_cleaner.dart';
 import 'notes_providers.dart';
 
 /// Creates notes from web extension URLs and native share-target intents.
@@ -54,6 +55,9 @@ class _QuickCaptureScopeState extends ConsumerState<QuickCaptureScope> {
     if (kIsWeb) {
       final payload = parseQuickCaptureUri(Uri.base);
       if (payload != null) {
+        // Strip before creating the note: the captured text must not stay
+        // in the URL (history/logs/reload duplicates).
+        stripCaptureParamsFromUrl(Uri.base);
         await _capture(payload);
       }
     }
@@ -88,7 +92,15 @@ class _QuickCaptureScopeState extends ConsumerState<QuickCaptureScope> {
         SnackBar(content: Text(AppStrings.tr('Captura rápida criada.'))),
       );
     } catch (_) {
-      // Capture failures must not interrupt the app startup.
+      // Capture failures must not interrupt the app, but a user-initiated
+      // share/capture should not fail silently either.
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(AppStrings.tr('Não foi possível criar a captura.')),
+          ),
+        );
+      }
     } finally {
       _capturing = false;
     }

@@ -66,7 +66,19 @@ class _BulkTagPickerDialogState extends ConsumerState<_BulkTagPickerDialog> {
       }
       return;
     }
-    final tag = await ref.read(databaseProvider).ensureTag(name);
+    final Tag tag;
+    try {
+      tag = await ref.read(databaseProvider).ensureTag(name);
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível criar a tag.'),
+          error: true,
+        );
+      }
+      return;
+    }
     if (!mounted) {
       return;
     }
@@ -198,7 +210,19 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
       }
       return;
     }
-    final tag = await ref.read(databaseProvider).ensureTag(name);
+    final Tag tag;
+    try {
+      tag = await ref.read(databaseProvider).ensureTag(name);
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível criar a tag.'),
+          error: true,
+        );
+      }
+      return;
+    }
     if (!mounted) {
       return;
     }
@@ -210,9 +234,22 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
 
   Future<void> _apply() async {
     setState(() => _saving = true);
-    await ref
-        .read(databaseProvider)
-        .setNoteTags(widget.noteId, _selected.toList());
+    try {
+      await ref
+          .read(databaseProvider)
+          .setNoteTags(widget.noteId, _selected.toList());
+    } catch (_) {
+      // Reset _saving so the dialog is not permanently disabled.
+      if (mounted) {
+        setState(() => _saving = false);
+        showAppSnack(
+          context,
+          context.tr('Não foi possível salvar as tags.'),
+          error: true,
+        );
+      }
+      return;
+    }
     if (mounted) {
       Navigator.of(context).pop();
     }

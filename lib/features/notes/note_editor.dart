@@ -211,12 +211,22 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
     final token = ++_initializeToken;
     if (note.content.contains('[[')) {
-      _loadInternalLinksContent(note.content).then((annotated) {
-        if (!mounted || _disposed || token != _initializeToken) {
-          return;
-        }
-        _applyLoadedNote(note, annotated);
-      });
+      _loadInternalLinksContent(note.content).then(
+        (annotated) {
+          if (!mounted || _disposed || token != _initializeToken) {
+            return;
+          }
+          _applyLoadedNote(note, annotated);
+        },
+        onError: (Object _) {
+          // Degrade to the raw content instead of staying on the spinner
+          // forever when the link index cannot be loaded.
+          if (!mounted || _disposed || token != _initializeToken) {
+            return;
+          }
+          _applyLoadedNote(note, note.content);
+        },
+      );
       return;
     }
     _applyLoadedNote(note, note.content);
@@ -341,9 +351,19 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   Future<void> _reloadNote() async {
-    final note = await _database.getNote(widget.noteId);
-    if (note != null && mounted) {
-      _initialize(note, force: true);
+    try {
+      final note = await _database.getNote(widget.noteId);
+      if (note != null && mounted) {
+        _initialize(note, force: true);
+      }
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível recarregar a nota.'),
+          error: true,
+        );
+      }
     }
   }
 
@@ -704,13 +724,24 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     if (name == null || !mounted) {
       return;
     }
-    await ref
-        .read(databaseProvider)
-        .createTemplate(
-          name: name,
-          title: title,
-          content: jsonEncode(controller.document.toDelta().toJson()),
+    try {
+      await ref
+          .read(databaseProvider)
+          .createTemplate(
+            name: name,
+            title: title,
+            content: jsonEncode(controller.document.toDelta().toJson()),
+          );
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível salvar o modelo.'),
+          error: true,
         );
+      }
+      return;
+    }
     if (mounted) {
       showAppSnack(
         context,
@@ -769,19 +800,35 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
     final delta = jsonEncode(controller.document.toDelta().toJson());
     final title = _titleController.text.trim();
-    final html = ref
-        .read(htmlServiceProvider)
-        .exportDelta(delta, title: title.isEmpty ? context.tr('Nota') : title);
-    final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
-    final saved = await FileSaver.instance.saveAs(
-      name: name,
-      bytes: utf8.encode(html),
-      fileExtension: 'html',
-      mimeType: MimeType.custom,
-      customMimeType: 'text/html',
-    );
-    if (mounted && saved != null && saved.isNotEmpty) {
-      showAppSnack(context, context.tr('Nota exportada em HTML.'));
+    try {
+      final html = ref
+          .read(htmlServiceProvider)
+          .exportDelta(
+            delta,
+            title: title.isEmpty ? context.tr('Nota') : title,
+          );
+      final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
+      final saved = await FileSaver.instance.saveAs(
+        name: name,
+        bytes: utf8.encode(html),
+        fileExtension: 'html',
+        mimeType: MimeType.custom,
+        customMimeType: 'text/html',
+      );
+      if (mounted && saved != null && saved.isNotEmpty) {
+        showAppSnack(context, context.tr('Nota exportada em HTML.'));
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Não foi possível exportar: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
     }
   }
 
@@ -791,17 +838,30 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       return;
     }
     final delta = jsonEncode(controller.document.toDelta().toJson());
-    final markdown = ref.read(markdownServiceProvider).exportDelta(delta);
-    final title = _titleController.text.trim();
-    final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
-    final saved = await FileSaver.instance.saveAs(
-      name: name,
-      bytes: utf8.encode(markdown),
-      fileExtension: 'md',
-      mimeType: MimeType.text,
-    );
-    if (mounted && saved != null && saved.isNotEmpty) {
-      showAppSnack(context, context.tr('Nota exportada em Markdown.'));
+    try {
+      final markdown = ref.read(markdownServiceProvider).exportDelta(delta);
+      final title = _titleController.text.trim();
+      final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
+      final saved = await FileSaver.instance.saveAs(
+        name: name,
+        bytes: utf8.encode(markdown),
+        fileExtension: 'md',
+        mimeType: MimeType.text,
+      );
+      if (mounted && saved != null && saved.isNotEmpty) {
+        showAppSnack(context, context.tr('Nota exportada em Markdown.'));
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Não foi possível exportar: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
     }
   }
 
@@ -833,17 +893,37 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   Future<void> _restore(Note note) async {
-    await ref.read(databaseProvider).setTrashed(note.id, false);
+    try {
+      await ref.read(databaseProvider).setTrashed(note.id, false);
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível restaurar a nota.'),
+          error: true,
+        );
+      }
+    }
   }
 
   Future<void> _removeTag(Note note, Tag tag) async {
     final current = ref.read(noteTagsProvider(note.id)).value ?? const <Tag>[];
-    await ref
-        .read(databaseProvider)
-        .setNoteTags(
-          note.id,
-          current.where((item) => item.id != tag.id).map((item) => item.id),
+    try {
+      await ref
+          .read(databaseProvider)
+          .setNoteTags(
+            note.id,
+            current.where((item) => item.id != tag.id).map((item) => item.id),
+          );
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível remover a tag.'),
+          error: true,
         );
+      }
+    }
   }
 
   @override
@@ -1068,7 +1148,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                 focusNode: _focusNode,
                 scrollController: _scrollController,
                 config: QuillEditorConfig(
-                  placeholder: 'Comece a escrever…',
+                  placeholder: context.tr('Comece a escrever…'),
                   padding: compact
                       ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
                       : const EdgeInsets.fromLTRB(32, 6, 32, 48),

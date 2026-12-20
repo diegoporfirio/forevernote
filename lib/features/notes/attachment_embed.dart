@@ -93,8 +93,10 @@ class _AttachmentEmbedState extends State<AttachmentEmbed> {
   @override
   void didUpdateWidget(covariant AttachmentEmbed oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.attachmentId != widget.attachmentId ||
-        oldWidget.loadAttachment != widget.loadAttachment) {
+    // Only the attachment identity matters: parents pass fresh closures on
+    // every build, so comparing loader identity would refetch (and flicker)
+    // the full payload on each editor rebuild.
+    if (oldWidget.attachmentId != widget.attachmentId) {
       _attachmentFuture = widget.loadAttachment(widget.attachmentId);
     }
   }
@@ -261,6 +263,7 @@ class _ImageAttachmentCard extends StatelessWidget {
           alignment: Alignment.center,
           child: Image.memory(
             attachment.bytes,
+            semanticLabel: attachment.name,
             fit: BoxFit.contain,
             errorBuilder: (context, error, stackTrace) => Padding(
               padding: const EdgeInsets.all(16),

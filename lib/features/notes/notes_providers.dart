@@ -285,11 +285,8 @@ final allActiveNotesProvider = StreamProvider<List<Note>>((ref) {
       .watchNotes(sort: NoteSortOrder.updatedDesc);
 });
 
-final backlinksProvider =
-    StreamProvider.family<List<Note>, ({String title, int? excludeNoteId})>((
-      ref,
-      key,
-    ) {
+final backlinksProvider = StreamProvider.autoDispose
+    .family<List<Note>, ({String title, int? excludeNoteId})>((ref, key) {
       return ref
           .watch(databaseProvider)
           .watchBacklinks(key.title, excludeNoteId: key.excludeNoteId);
@@ -299,16 +296,22 @@ final selectedNoteIdProvider = NotifierProvider<SelectedNoteController, int?>(
   SelectedNoteController.new,
 );
 
-final noteByIdProvider = StreamProvider.family<Note?, int>((ref, id) {
+final noteByIdProvider = StreamProvider.autoDispose.family<Note?, int>((
+  ref,
+  id,
+) {
   return ref.watch(databaseProvider).watchNote(id);
 });
 
-final noteTagsProvider = StreamProvider.family<List<Tag>, int>((ref, id) {
+final noteTagsProvider = StreamProvider.autoDispose.family<List<Tag>, int>((
+  ref,
+  id,
+) {
   return ref.watch(databaseProvider).watchNoteTags(id);
 });
 
-final attachmentsProvider =
-    StreamProvider.family<List<AttachmentMetadata>, int>((ref, noteId) {
+final attachmentsProvider = StreamProvider.autoDispose
+    .family<List<AttachmentMetadata>, int>((ref, noteId) {
       return ref.watch(databaseProvider).watchAttachmentMetadata(noteId);
     });
 
@@ -316,31 +319,22 @@ final templatesProvider = StreamProvider<List<NoteTemplate>>((ref) {
   return ref.watch(databaseProvider).watchTemplates();
 });
 
-final noteVersionsProvider = StreamProvider.family<List<NoteVersion>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchNoteVersions(noteId);
-});
+final noteVersionsProvider = StreamProvider.autoDispose
+    .family<List<NoteVersion>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchNoteVersions(noteId);
+    });
 
-final noteRemindersProvider = StreamProvider.family<List<Reminder>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchReminders(noteId);
-});
+final noteRemindersProvider = StreamProvider.autoDispose
+    .family<List<Reminder>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchReminders(noteId);
+    });
 
-final searchMatchProvider =
-    FutureProvider.family<SearchMatch?, ({int noteId, String query})>((
-      ref,
-      key,
-    ) {
+final searchMatchProvider = FutureProvider.autoDispose
+    .family<SearchMatch?, ({int noteId, String query})>((ref, key) {
       return ref.watch(databaseProvider).findSearchMatch(key.noteId, key.query);
     });
 
-final noteConflictsProvider = StreamProvider.family<List<NoteConflict>, int>((
-  ref,
-  noteId,
-) {
-  return ref.watch(databaseProvider).watchNoteConflicts(noteId);
-});
+final noteConflictsProvider = StreamProvider.autoDispose
+    .family<List<NoteConflict>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchNoteConflicts(noteId);
+    });

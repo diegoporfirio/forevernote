@@ -36,6 +36,20 @@ void main() {
     expect(scheme?.title, 'Nota');
     expect(scheme?.text, 'Conteúdo');
     expect(parseQuickCaptureUri(Uri.parse('https://app.local/')), isNull);
+    // Generic aliases are not accepted on the web path: any link to the app
+    // origin must not be able to inject a note.
+    expect(
+      parseQuickCaptureUri(
+        Uri.parse('https://app.local/?text=injetado&title=x'),
+      ),
+      isNull,
+    );
+    // Oversized external payloads are rejected outright.
+    final huge = 'a' * (maxQuickCaptureTextLength + 1);
+    expect(
+      parseQuickCaptureUri(Uri.parse('https://app.local/?captureText=$huge')),
+      isNull,
+    );
   });
 
   test('creates a plain text capture note', () async {
@@ -121,8 +135,12 @@ void main() {
     ) as Map<String, dynamic>;
     expect(extension['manifest_version'], 3);
     expect(extension['permissions'], contains('scripting'));
-    expect(extension['host_permissions'], contains('<all_urls>'));
+    // activeTab + user gesture is enough for scripting; no persistent
+    // <all_urls> host access.
+    expect(extension.containsKey('host_permissions'), isFalse);
     final popup = File('browser_extension/popup.js').readAsStringSync();
+    expect(popup, contains('chrome.storage.local'));
+    expect(popup, isNot(contains('chrome.storage.sync')));
     expect(popup, contains('captureText'));
     expect(popup, contains('captureTitle'));
     expect(popup, contains('captureUrl'));

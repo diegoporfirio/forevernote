@@ -56,10 +56,20 @@ class Sidebar extends ConsumerWidget {
       initialValue: notebook.name,
       confirmLabel: context.tr('Renomear'),
     );
-    if (name == null) {
+    if (name == null || !context.mounted) {
       return;
     }
-    await ref.read(databaseProvider).renameNotebook(notebook.id, name);
+    try {
+      await ref.read(databaseProvider).renameNotebook(notebook.id, name);
+    } catch (_) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível renomear o caderno.'),
+          error: true,
+        );
+      }
+    }
   }
 
   Future<void> _deleteNotebook(
@@ -136,7 +146,8 @@ class Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
     final filter = ref.watch(notesFilterProvider);
-    final notebooks = ref.watch(notebooksProvider).value ?? const [];
+    final notebooksAsync = ref.watch(notebooksProvider);
+    final notebooks = notebooksAsync.value ?? const [];
     final tags = ref.watch(tagsProvider).value ?? const [];
     final backup = ref.watch(backupControllerProvider);
 
@@ -257,7 +268,30 @@ class Sidebar extends ConsumerWidget {
                       onRename: () => _renameNotebook(context, ref, notebook),
                       onDelete: () => _deleteNotebook(context, ref, notebook),
                     ),
-                  if (notebooks.isEmpty)
+                  if (notebooks.isEmpty && notebooksAsync.hasError)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              context.tr(
+                                'Não foi possível carregar os cadernos.',
+                              ),
+                              style: context.texts.bodySmall?.copyWith(
+                                color: palette.inkMuted,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('Tentar novamente'),
+                            icon: const Icon(Icons.refresh, size: 16),
+                            onPressed: () => ref.invalidate(notebooksProvider),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (notebooks.isEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                       child: Text(

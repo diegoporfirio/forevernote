@@ -87,8 +87,9 @@ class _PdfAttachmentEmbedState extends State<PdfAttachmentEmbed> {
   @override
   void didUpdateWidget(covariant PdfAttachmentEmbed oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.attachmentId != widget.attachmentId ||
-        oldWidget.loadAttachment != widget.loadAttachment) {
+    // Only the attachment identity matters (see AttachmentEmbed): fresh
+    // loader closures per parent build must not refetch the whole PDF.
+    if (oldWidget.attachmentId != widget.attachmentId) {
       _attachmentFuture = widget.loadAttachment(widget.attachmentId);
     }
   }

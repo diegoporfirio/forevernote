@@ -77,6 +77,61 @@ void main() {
     );
   });
 
+  test('rejects plaintext and private-network clip targets', () async {
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response(html, 200);
+    });
+    final clipper = service(client);
+
+    // Plain http to a remote host is a downgrade; never even requested.
+    await expectLater(
+      clipper.clip('http://example.com/post'),
+      throwsA(isA<WebClipException>()),
+    );
+    // Private/reserved IP literals are rejected on any scheme.
+    for (final url in [
+      'https://192.168.1.10/admin',
+      'https://10.0.0.5/internal',
+      'https://172.16.0.9/',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://[fe80::1]/',
+      'https://[fd00::1]/',
+    ]) {
+      await expectLater(
+        clipper.clip(url),
+        throwsA(isA<WebClipException>()),
+        reason: url,
+      );
+    }
+    expect(requests, 0);
+
+    // Loopback http stays allowed for local development pages.
+    final page = await clipper.clip('http://localhost:8080/post');
+    expect(page.title, 'My article');
+    expect(requests, 1);
+  });
+
+  test('revalidates redirect targets before following them', () async {
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response(
+        '',
+        302,
+        headers: {'location': 'https://192.168.1.10/admin'},
+      );
+    });
+
+    await expectLater(
+      service(client).clip('https://example.com/post'),
+      throwsA(isA<WebClipException>()),
+    );
+    // The private redirect target was rejected without being requested.
+    expect(requests, 1);
+  });
+
   test('rejects pages larger than the configured limit', () async {
     final client = MockClient(
       (_) async => http.Response(

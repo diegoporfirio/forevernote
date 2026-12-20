@@ -81,14 +81,10 @@ class _SelectiveExportDialogState
   }
 
   Future<void> _export() async {
-    final ids = await _selectedIds();
-    if (ids.isEmpty) {
-      setState(() => _error = context.tr('Nenhuma nota para exportar.'));
-      return;
-    }
-    final session = ref.read(vaultControllerProvider).session;
-    if (_fnec && session == null) {
-      setState(() => _error = context.tr('Desbloqueie o cofre primeiro.'));
+    // Guard at entry: the first await happens before _busy was set, so a
+    // double-tap (or dismissing during the await) could double-submit or
+    // call setState on a disposed dialog.
+    if (_busy) {
       return;
     }
     setState(() {
@@ -96,6 +92,19 @@ class _SelectiveExportDialogState
       _error = null;
     });
     try {
+      final ids = await _selectedIds();
+      if (!mounted) {
+        return;
+      }
+      if (ids.isEmpty) {
+        setState(() => _error = context.tr('Nenhuma nota para exportar.'));
+        return;
+      }
+      final session = ref.read(vaultControllerProvider).session;
+      if (_fnec && session == null) {
+        setState(() => _error = context.tr('Desbloqueie o cofre primeiro.'));
+        return;
+      }
       final service = ref.read(selectiveExportServiceProvider);
       final stamp = timestampForFile(DateTime.now());
       if (_fnec) {
@@ -134,12 +143,15 @@ class _SelectiveExportDialogState
     } catch (error) {
       if (mounted) {
         setState(() {
-          _busy = false;
           _error = context.tr(
             'Não foi possível exportar: {error}',
             args: {'error': error},
           );
         });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
       }
     }
   }

@@ -30,6 +30,7 @@ class SafeImageEmbedBuilder extends EmbedBuilder {
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Image.memory(
             bytes,
+            semanticLabel: context.tr('Imagem da nota'),
             fit: BoxFit.contain,
             errorBuilder: (context, error, stackTrace) =>
                 _BlockedImagePlaceholder(

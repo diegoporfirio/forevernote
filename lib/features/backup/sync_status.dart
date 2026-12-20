@@ -131,15 +131,14 @@ NoteSyncPhase resolveNoteSyncPhase({
 }
 
 /// Whether a single note is covered by the last successful cloud sync.
-final noteSyncStatusProvider = Provider.family<NoteSyncPhase, Note>((
-  ref,
-  note,
-) {
-  final backup = ref.watch(backupControllerProvider);
-  return resolveNoteSyncPhase(
-    configured: backup.configured,
-    connected: backup.connected,
-    lastSyncAt: backup.lastSyncAt,
-    updatedAt: note.updatedAt,
-  );
-});
+final noteSyncStatusProvider = Provider.autoDispose.family<NoteSyncPhase, Note>(
+  (ref, note) {
+    final backup = ref.watch(backupControllerProvider);
+    return resolveNoteSyncPhase(
+      configured: backup.configured,
+      connected: backup.connected,
+      lastSyncAt: backup.lastSyncAt,
+      updatedAt: note.updatedAt,
+    );
+  },
+);

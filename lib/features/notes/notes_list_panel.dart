@@ -87,24 +87,33 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
               title: Text(context.tr('Mover para caderno')),
               content: SizedBox(
                 width: 360,
-                child: RadioGroup<int>(
-                  groupValue: value,
-                  onChanged: (next) => setDialogState(() => value = next ?? -1),
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      RadioListTile<int>(
-                        value: -1,
-                        title: Text(context.tr('Sem caderno')),
-                        dense: true,
+                // Cap + scroll (see notes_actions): AlertDialog content
+                // does not scroll, so many notebooks overflowed small
+                // screens.
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: SingleChildScrollView(
+                    child: RadioGroup<int>(
+                      groupValue: value,
+                      onChanged: (next) =>
+                          setDialogState(() => value = next ?? -1),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RadioListTile<int>(
+                            value: -1,
+                            title: Text(context.tr('Sem caderno')),
+                            dense: true,
+                          ),
+                          for (final notebook in notebooks)
+                            RadioListTile<int>(
+                              value: notebook.id,
+                              title: Text(notebook.name),
+                              dense: true,
+                            ),
+                        ],
                       ),
-                      for (final notebook in notebooks)
-                        RadioListTile<int>(
-                          value: notebook.id,
-                          title: Text(notebook.name),
-                          dense: true,
-                        ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -283,10 +292,24 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
       confirmLabel: context.tr('Esvaziar'),
       destructive: true,
     );
-    if (!confirmed) {
+    if (!confirmed || !mounted) {
       return;
     }
-    await ref.read(databaseProvider).emptyTrash();
+    try {
+      await ref.read(databaseProvider).emptyTrash();
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr('Não foi possível esvaziar a lixeira.'),
+          error: true,
+        );
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
     ref.read(selectedNoteIdProvider.notifier).clear();
   }
 
@@ -294,7 +317,8 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final filter = ref.watch(notesFilterProvider);
-    final notes = ref.watch(notesListProvider).value ?? const <Note>[];
+    final notesAsync = ref.watch(notesListProvider);
+    final notes = notesAsync.value ?? const <Note>[];
     final notebooks = ref.watch(notebooksProvider).value ?? const [];
     final tags = ref.watch(tagsProvider).value ?? const [];
     final selectedId = ref.watch(selectedNoteIdProvider);
@@ -541,7 +565,31 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
               ),
             ),
             Expanded(
-              child: notes.isEmpty
+              child: notesAsync.hasError && notes.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.error_outline, size: 36),
+                            const SizedBox(height: 12),
+                            Text(
+                              context.tr('Não foi possível carregar as notas.'),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  ref.invalidate(notesListProvider),
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: Text(context.tr('Tentar novamente')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : notes.isEmpty
                   ? EmptyState(
                       icon: filter.query.isNotEmpty
                           ? Icons.search_off

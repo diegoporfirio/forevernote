@@ -38,11 +38,18 @@ class _DeleteAllDataDialogState extends ConsumerState<_DeleteAllDataDialog> {
   void initState() {
     super.initState();
     _deleteCloud = ref.read(backupControllerProvider).connected;
-    _confirmation.addListener(() => setState(() {}));
+    _confirmation.addListener(_onConfirmationChanged);
+  }
+
+  void _onConfirmationChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
+    _confirmation.removeListener(_onConfirmationChanged);
     _confirmation.dispose();
     super.dispose();
   }

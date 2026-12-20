@@ -17,16 +17,20 @@ class ThemeModeController extends Notifier<ThemeMode> {
   }
 
   Future<void> _load() async {
-    final raw = await ref.read(databaseProvider).getSetting('themeMode');
     if (_loaded) {
       return;
     }
-    state = switch (raw) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
-    };
     _loaded = true;
+    try {
+      final raw = await ref.read(databaseProvider).getSetting('themeMode');
+      state = switch (raw) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+    } catch (_) {
+      // Keep the system theme instead of surfacing an unhandled async error.
+    }
   }
 
   Future<void> setMode(ThemeMode mode) async {

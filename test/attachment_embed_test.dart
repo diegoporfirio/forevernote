@@ -69,6 +69,42 @@ void main() {
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   );
 
+  testWidgets('attachment embed does not refetch on loader closure change', (
+    tester,
+  ) async {
+    var calls = 0;
+    Future<Attachment?> load(String id) async {
+      calls++;
+      return _attachment(
+        id: id,
+        name: 'a.txt',
+        mimeType: 'text/plain',
+        bytes: utf8.encode('abc'),
+      );
+    }
+
+    Widget app(String id, Future<Attachment?> Function(String) loader) =>
+        _localizedApp(
+          Scaffold(
+            body: AttachmentEmbed(attachmentId: id, loadAttachment: loader),
+          ),
+        );
+
+    await tester.pumpWidget(app('a1', load));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+
+    // A fresh closure instance (as produced by every editor rebuild) must
+    // not trigger a refetch of the same attachment.
+    await tester.pumpWidget(app('a1', (id) => load(id)));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+
+    await tester.pumpWidget(app('a2', (id) => load(id)));
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+  });
+
   test('attachment embeds use placeholders and detect both embed formats', () {
     final generic = jsonEncode([
       {'insert': 'Antes '},

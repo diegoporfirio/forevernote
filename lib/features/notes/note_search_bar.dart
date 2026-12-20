@@ -64,6 +64,9 @@ class NoteSearchBarState extends State<NoteSearchBar> {
   }
 
   void _handleQueryChanged() {
+    if (!mounted) {
+      return;
+    }
     final query = _queryController.text;
     if (query == _query) {
       return;

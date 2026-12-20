@@ -95,8 +95,35 @@ void main() {
     final headers = File('web/_headers').readAsStringSync();
     expect(headers, contains("frame-ancestors 'none'"));
     expect(headers, contains('X-Frame-Options: DENY'));
+    expect(headers, contains('Strict-Transport-Security:'));
+    expect(headers, contains('X-Content-Type-Options: nosniff'));
+    expect(headers, contains('Cross-Origin-Opener-Policy:'));
+    expect(headers, contains('Cross-Origin-Resource-Policy: same-origin'));
+    expect(headers, contains('payment=()'));
     final docs = File('docs/WEB_HOSTING.md').readAsStringSync();
     expect(docs, contains("frame-ancestors 'none'"));
     expect(docs, contains('nginx'));
+    expect(docs, contains('Strict-Transport-Security'));
+    expect(docs, contains('X-Content-Type-Options'));
+  });
+
+  test('committed WASM and worker artifacts match pinned digests', () {
+    // These binaries execute in the vault origin. Pinning their SHA-384
+    // means a tampered or accidentally refreshed artifact fails the suite
+    // until a maintainer consciously updates the digest (the Tesseract
+    // loader already carries SRI in the app code itself).
+    const pinned = {
+      'web/sqlite3.wasm': 'sha384-AZpDMqrGF9tZSRGG30QcoWQbRv4uQNCAQWeY1iTJas7l0yXeOW6plYiCt3DsFzw9',
+      'web/sqlite3mc.wasm': 'sha384-AnumdUeRbwJFzNh6cxDscFHnOzbaHX2gvfQLazWzXdMEvxKNOIGQF0A6na2bDhCX',
+      'web/drift_worker.js': 'sha384-JtK2TQK3SoQC+ds4v7lHXx2ncm3z1v8bKq4I28DvpaoVhd18j3zyN49zWhIOia5D',
+      'web/tesseract/worker.min.js': 'sha384-I91HFp5EzR0oFOexlbwaiwAglvdG3GYXTf0kq1apLf8JzcUG0sKU0+AacZgnEsf9',
+      'web/tesseract/tesseract-core-simd.wasm.js': 'sha384-gZAb4UDTypwF5EiJkLDa2s3Mp8JVif4/nbvQloFOL6UFo8sM4hjCxmc9H6LDxvdC',
+    };
+    for (final entry in pinned.entries) {
+      final file = File(entry.key);
+      expect(file.existsSync(), isTrue, reason: entry.key);
+      final digest = base64Encode(sha384.convert(file.readAsBytesSync()).bytes);
+      expect('sha384-$digest', entry.value, reason: entry.key);
+    }
   });
 }

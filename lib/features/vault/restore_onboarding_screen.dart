@@ -53,8 +53,22 @@ class _RestoreOnboardingScreenState
     if (file == null || !mounted) {
       return;
     }
-    final bytes = await file.readAsBytes();
-    _acceptBytes(bytes, file.name);
+    try {
+      final bytes = await file.readAsBytes();
+      if (!mounted) {
+        return;
+      }
+      _acceptBytes(bytes, file.name);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = AppStrings.tr(
+            'Falha ao ler o arquivo: {error}',
+            args: {'error': error},
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _downloadFromDrive(DriveBackupFile file) async {
@@ -84,6 +98,9 @@ class _RestoreOnboardingScreenState
   }
 
   void _acceptBytes(Uint8List bytes, String name) {
+    if (!mounted) {
+      return;
+    }
     try {
       final parsed = SnapshotFile.parse(bytes);
       setState(() {

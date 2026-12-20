@@ -15,17 +15,27 @@ class QuickCapturePayload {
   final String? url;
 }
 
+/// Hard cap for externally supplied capture text (deep links and share
+/// intents can carry arbitrary amounts of text from other apps).
+const int maxQuickCaptureTextLength = 100000;
+
 /// Parses capture payloads passed by the browser extension or a URL scheme.
+///
+/// The web path only accepts the extension's `capture*` parameters: generic
+/// `text/title/url` aliases on an https URL would let any link to the app
+/// origin inject a note. The `forevernote://capture` scheme keeps the
+/// legacy aliases for compatibility with existing share shortcuts.
 QuickCapturePayload? parseQuickCaptureUri(Uri uri) {
-  Map<String, String> params;
-  if (uri.scheme == 'forevernote' && uri.host == 'capture') {
-    params = uri.queryParameters;
-  } else {
-    params = uri.queryParameters;
+  final params = uri.queryParameters;
+  final isCaptureScheme = uri.scheme == 'forevernote' && uri.host == 'capture';
+  final text =
+      params['captureText'] ?? (isCaptureScheme ? params['text'] : null) ?? '';
+  final title =
+      params['captureTitle'] ?? (isCaptureScheme ? params['title'] : null);
+  final url = params['captureUrl'] ?? (isCaptureScheme ? params['url'] : null);
+  if (text.length > maxQuickCaptureTextLength) {
+    return null;
   }
-  final text = params['captureText'] ?? params['text'] ?? '';
-  final title = params['captureTitle'] ?? params['title'];
-  final url = params['captureUrl'] ?? params['url'];
   if (text.trim().isEmpty && (url == null || url.trim().isEmpty)) {
     return null;
   }
@@ -49,7 +59,10 @@ class QuickCaptureService {
     String? url,
     int? notebookId,
   }) async {
-    final trimmedText = text.trim();
+    final trimmed = text.trim();
+    final trimmedText = trimmed.length > maxQuickCaptureTextLength
+        ? trimmed.substring(0, maxQuickCaptureTextLength)
+        : trimmed;
     final trimmedUrl = url?.trim();
     final candidateUrl = _firstHttpUrl(trimmedUrl, trimmedText);
     final textIsOnlyUrl =
