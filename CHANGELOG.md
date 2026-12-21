@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.11] - 2026-12-21
+
+### Fixed
+
+- Biometric quick unlock no longer prompts forever on Android: the
+  bootstrap recreated the whole provider scope on every database
+  reopen after a successful unlock, disposing the vault controller,
+  which re-locked the vault and auto-prompted for the fingerprint
+  again (neither fingerprint nor password unlock could stick). The
+  bootstrap now keeps one stable scope and swaps the database
+  instance through a notifier, and the one-shot database readers
+  (theme, locale, saved searches, backup session/file settings) now
+  watch the database provider so they reload after unlock instead
+  of racing the lock-time close.
+- Version bumped to `0.22.11+37`.
+
 ## [0.22.10] - 2026-12-20
 
 ### Fixed

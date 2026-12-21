@@ -191,11 +191,32 @@ class BackupController extends Notifier<BackupState> {
 
   @override
   BackupState build() {
+    // Watch so the session restore re-runs when the bootstrap swaps in
+    // a fresh database instance after unlock: the first attempt races
+    // the lock-time close at startup and may find the database
+    // suspended, which must not stick on the default health fields.
+    ref.watch(databaseProvider);
     Future<void>.microtask(_restoreSession);
     return BackupState(configured: _drive.isConfigured);
   }
 
   Future<void> _restoreSession() async {
+    try {
+      await _restoreSessionInternal();
+    } catch (error, stackTrace) {
+      // Best-effort: the database may be suspended (vault locked)
+      // while this runs at startup. Never surface as an unhandled
+      // async error; the next database swap (unlock) retries via the
+      // watch in build().
+      NonFatalErrors.report(
+        error,
+        context: 'backup:restore-session',
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _restoreSessionInternal() async {
     final last = await _db.getSetting('lastBackupAt');
     final lastSync = await _db.getSetting('lastSyncAt');
     final lastAttempt = await _db.getSetting(_healthAttemptKey);

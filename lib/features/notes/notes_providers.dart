@@ -211,7 +211,9 @@ class SavedSearchesController extends AsyncNotifier<List<SavedSearch>> {
 
   @override
   Future<List<SavedSearch>> build() async {
-    final raw = await ref.read(databaseProvider).getSetting(settingsKey);
+    // Watch so saved searches reload when the bootstrap swaps in a
+    // fresh database instance after unlock.
+    final raw = await ref.watch(databaseProvider).getSetting(settingsKey);
     if (raw == null || raw.isEmpty) {
       return const <SavedSearch>[];
     }

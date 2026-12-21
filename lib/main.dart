@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 
 import 'app.dart';
 import 'data/app_database.dart';
@@ -10,6 +13,29 @@ import 'l10n/app_strings.dart';
 import 'providers.dart';
 
 typedef DatabaseOpener = Future<AppDatabase> Function();
+
+/// The database instance currently installed in the app scope.
+///
+/// The bootstrap swaps this value on unlock (fresh instance) WITHOUT
+/// recreating the surrounding `ProviderScope`. While the vault lock has
+/// the database suspended, the provider keeps pointing at the closed
+/// instance until the reopen swaps in a fresh one (null only before
+/// the first open, when nothing reads it yet). Keying the scope by the
+/// database instance instead
+/// `ProviderScope`. Keying the scope by the database instance instead
+/// would dispose and rebuild every provider in the subtree on each
+/// swap — including the vault controller, which would lose its
+/// unlocked state, re-lock, and (with biometrics enabled) re-prompt
+/// forever: neither fingerprint nor password unlock could ever stick.
+class _CurrentDatabase extends Notifier<AppDatabase?> {
+  @override
+  AppDatabase? build() => null;
+
+  void set(AppDatabase? database) => state = database;
+}
+
+final _currentDatabaseProvider =
+    NotifierProvider<_CurrentDatabase, AppDatabase?>(_CurrentDatabase.new);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,15 +50,40 @@ Future<void> main() async {
 /// If opening fails, the error screen offers a retry action instead of leaving
 /// the user stuck.
 class ForeverNoteBootstrap extends StatefulWidget {
-  const ForeverNoteBootstrap({super.key, this.openDatabase = openAppDatabase});
+  const ForeverNoteBootstrap({
+    super.key,
+    this.openDatabase = openAppDatabase,
+    this.overrides = const [],
+  });
 
   final DatabaseOpener openDatabase;
+
+  /// Extra provider overrides for the app scope (used by tests to
+  /// substitute vault storage/crypto without platform channels).
+  final List<Override> overrides;
 
   @override
   State<ForeverNoteBootstrap> createState() => _ForeverNoteBootstrapState();
 }
 
 class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
+  /// The one app scope. The bootstrap is the root widget, so it cannot
+  /// read an ancestor scope; it owns this container directly and swaps
+  /// the database instance through [_currentDatabaseProvider] on
+  /// lock/unlock instead of recreating providers.
+  late final ProviderContainer _scopeContainer = ProviderContainer(
+    overrides: [
+      databaseProvider.overrideWith((ref) {
+        final database = ref.watch(_currentDatabaseProvider);
+        if (database == null) {
+          throw StateError('Banco de dados suspenso (cofre trancado).');
+        }
+        return database;
+      }),
+      ...widget.overrides,
+    ],
+  );
+
   AppDatabase? _database;
   Object? _error;
   bool _loading = true;
@@ -57,8 +108,9 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
         close: _closeCurrentDatabase,
         reopen: _reopenDatabase,
       );
+      _database = database;
+      _scopeContainer.read(_currentDatabaseProvider.notifier).set(database);
       setState(() {
-        _database = database;
         _error = null;
         _loading = false;
       });
@@ -80,6 +132,13 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
   Future<void> _closeCurrentDatabase() async {
     final database = _database;
     _database = null;
+    // Deliberately keep _currentDatabaseProvider pointing at the now
+    // closed instance until the reopen swaps in a fresh one: eager
+    // readers (backup session restore, locale settings) resolve
+    // databaseProvider at arbitrary times, including while locked,
+    // and must not hit a null/throwing provider. This matches the
+    // pre-existing semantics where the locked scope held the closed
+    // database instance.
     await database?.close();
   }
 
@@ -89,8 +148,9 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
       await database.close();
       return;
     }
+    _database = database;
+    _scopeContainer.read(_currentDatabaseProvider.notifier).set(database);
     setState(() {
-      _database = database;
       _error = null;
       _loading = false;
     });
@@ -102,6 +162,12 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
       close: _closeCurrentDatabase,
       reopen: _reopenDatabase,
     );
+    final database = _database;
+    _database = null;
+    if (database != null) {
+      unawaited(database.close());
+    }
+    _scopeContainer.dispose();
     super.dispose();
   }
 
@@ -119,20 +185,15 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
     if (error != null) {
       return DatabaseErrorApp(error: error, onRetry: _retry);
     }
-    final database = _database;
-    if (_loading || database == null) {
-      // A null database while not loading means the vault lock suspended
-      // it; the unlock-triggered reopen swaps a fresh instance in.
+    if (_loading) {
       return const _DatabaseLoadingApp();
     }
-    return ProviderScope(
-      key: ObjectKey(database),
-      overrides: [
-        databaseProvider.overrideWith((ref) {
-          ref.onDispose(database.close);
-          return database;
-        }),
-      ],
+    // Stable scope: the database instance is swapped through
+    // _currentDatabaseProvider, never by rekeying a scope — rekeying
+    // would recreate every notifier below, including the vault
+    // controller, on every unlock.
+    return UncontrolledProviderScope(
+      container: _scopeContainer,
       child: const ForeverNoteApp(),
     );
   }

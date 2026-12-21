@@ -10,31 +10,42 @@ import '../../core/app_providers.dart';
 class ThemeModeController extends Notifier<ThemeMode> {
   bool _loaded = false;
 
+  ThemeMode _current = ThemeMode.system;
+
   @override
   ThemeMode build() {
-    Future<void>.microtask(_load);
-    return ThemeMode.system;
+    // Rebuild (and retry loading) when the bootstrap swaps in a fresh
+    // database instance after unlock; a one-shot read that raced the
+    // lock-time close would otherwise stick on the system theme.
+    ref.watch(databaseProvider);
+    if (!_loaded) {
+      Future<void>.microtask(_load);
+    }
+    return _current;
   }
 
   Future<void> _load() async {
     if (_loaded) {
       return;
     }
-    _loaded = true;
     try {
       final raw = await ref.read(databaseProvider).getSetting('themeMode');
-      state = switch (raw) {
+      _loaded = true;
+      _current = switch (raw) {
         'light' => ThemeMode.light,
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
       };
+      state = _current;
     } catch (_) {
-      // Keep the system theme instead of surfacing an unhandled async error.
+      // Keep the current theme instead of surfacing an unhandled async
+      // error; the next database swap rebuild retries the load.
     }
   }
 
   Future<void> setMode(ThemeMode mode) async {
     _loaded = true;
+    _current = mode;
     state = mode;
     await ref.read(databaseProvider).setSetting('themeMode', mode.name);
   }
@@ -53,7 +64,10 @@ enum AppLocaleMode { system, en, pt }
 class LocaleModeController extends AsyncNotifier<AppLocaleMode> {
   @override
   Future<AppLocaleMode> build() async {
-    final raw = await ref.read(databaseProvider).getSetting('localeMode');
+    // Watch so the mode reloads when the bootstrap swaps in a fresh
+    // database instance after unlock (a one-shot read that raced the
+    // lock-time close would otherwise stick on the fallback forever).
+    final raw = await ref.watch(databaseProvider).getSetting('localeMode');
     return switch (raw) {
       'en' => AppLocaleMode.en,
       'pt' => AppLocaleMode.pt,

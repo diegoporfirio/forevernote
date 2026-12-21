@@ -74,7 +74,10 @@ class FileBackupSettingsController extends AsyncNotifier<FileBackupSettings> {
 
   @override
   Future<FileBackupSettings> build() async {
-    final database = ref.read(databaseProvider);
+    // Watch so the settings reload when the bootstrap swaps in a fresh
+    // database instance after unlock (a one-shot read that raced the
+    // lock-time close would otherwise stick on the fallback forever).
+    final database = ref.watch(databaseProvider);
     final folder = await database.getSetting(_folderKey);
     final auto = await database.getSetting(_autoKey);
     final last = await database.getSetting(_lastBackupKey);
