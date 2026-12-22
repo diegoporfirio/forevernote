@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.22] - 2026-12-22
+
+### Fixed
+
+- Web Google Drive connection now uses the GIS OAuth token client directly
+  (`authorizationClient.authorizeScopes`) from a single “Conectar Google Drive”
+  button, opening login/consent in one popup instead of requiring a separate
+  Google Identity button sign-in first. Saved-session checks on web validate the
+  cached/silent Drive authorization.
+- Removed the web-only split button/instruction UI that left users clicking an
+  “Autorizar Drive” action that could not complete without a prior web sign-in.
+- Backup health bookkeeping is best-effort and cannot leave operations stuck in
+  the busy state if a settings write fails.
+- Version bumped to `0.22.22+48`.
+
 ## [0.22.21] - 2026-12-22
 
 ### Reliability

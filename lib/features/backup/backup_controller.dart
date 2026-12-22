@@ -324,10 +324,18 @@ class BackupController extends Notifier<BackupState> {
       files.fold<int>(0, (total, file) => total + file.size);
 
   Future<void> _recordHealthStart(VaultOperationKind kind, DateTime at) async {
-    await _db.runInternalWrite(() async {
-      await _db.setSetting(_healthAttemptKey, at.toUtc().toIso8601String());
-      await _db.setSetting(_healthOperationKey, kind.name);
-    });
+    try {
+      await _db.runInternalWrite(() async {
+        await _db.setSetting(_healthAttemptKey, at.toUtc().toIso8601String());
+        await _db.setSetting(_healthOperationKey, kind.name);
+      });
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'backup:health-start',
+        stackTrace: stackTrace,
+      );
+    }
     if (ref.mounted) {
       state = state.copyWith(
         lastAttemptAt: at,
@@ -341,11 +349,19 @@ class BackupController extends Notifier<BackupState> {
     VaultOperationKind kind,
     DateTime at,
   ) async {
-    await _db.runInternalWrite(() async {
-      await _db.setSetting(_healthSuccessKey, at.toUtc().toIso8601String());
-      await _db.setSetting(_healthErrorKey, '');
-      await _db.setSetting(_healthOperationKey, kind.name);
-    });
+    try {
+      await _db.runInternalWrite(() async {
+        await _db.setSetting(_healthSuccessKey, at.toUtc().toIso8601String());
+        await _db.setSetting(_healthErrorKey, '');
+        await _db.setSetting(_healthOperationKey, kind.name);
+      });
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'backup:health-success',
+        stackTrace: stackTrace,
+      );
+    }
     if (ref.mounted) {
       state = state.copyWith(
         lastSuccessAt: at,
@@ -359,10 +375,18 @@ class BackupController extends Notifier<BackupState> {
     VaultOperationKind kind,
     String message,
   ) async {
-    await _db.runInternalWrite(() async {
-      await _db.setSetting(_healthErrorKey, message);
-      await _db.setSetting(_healthOperationKey, kind.name);
-    });
+    try {
+      await _db.runInternalWrite(() async {
+        await _db.setSetting(_healthErrorKey, message);
+        await _db.setSetting(_healthOperationKey, kind.name);
+      });
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'backup:health-failure',
+        stackTrace: stackTrace,
+      );
+    }
     if (ref.mounted) {
       state = state.copyWith(
         lastHealthError: message,
@@ -1734,8 +1758,8 @@ class BackupController extends Notifier<BackupState> {
         );
         final operation = ref.read(operationInProgressProvider.notifier);
         operation.set(true);
-        await _recordHealthStart(VaultOperationKind.restore, DateTime.now());
         try {
+          await _recordHealthStart(VaultOperationKind.restore, DateTime.now());
           final result = await _db.runInternalWrite(() => action(token));
           await _recordHealthSuccess(
             VaultOperationKind.restore,
@@ -1991,8 +2015,8 @@ class BackupController extends Notifier<BackupState> {
     state = state.copyWith(busy: true, clearError: true, clearMessage: true);
     final operation = ref.read(operationInProgressProvider.notifier);
     operation.set(true);
-    await _recordHealthStart(kind, DateTime.now());
     try {
+      await _recordHealthStart(kind, DateTime.now());
       await coordinator.runExclusive(
         kind: kind,
         action: (token) => _db.runInternalWrite(() => action(token)),

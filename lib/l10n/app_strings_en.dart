@@ -411,13 +411,7 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Conecte a conta que vai guardar os backups. Nada é enviado antes de ser criptografado.': 'Connect the account that will store the backups. Nothing is uploaded before it is encrypted.',
 
-  'Continuar com Google': 'Continue with Google',
-
-  'Autorizar Drive': 'Authorize Drive',
-
   'Conectar Google Drive': 'Connect Google Drive',
-
-  'No navegador, entre pelo botão do Google e depois autorize o acesso ao Drive.': 'In the browser, sign in with the Google button and then authorize Drive access.',
 
   'Só enviar backup': 'Upload backup only',
 
@@ -851,8 +845,6 @@ const Map<String, String> englishStrings = <String, String>{
   'Restaurando…': 'Restoring…',
 
   'Restaurar este backup': 'Restore this backup',
-
-  'Já entrei — autorizar Drive': 'Already signed in — authorize Drive',
 
   'Ainda não há pontos de recuperação. Eles são criados automaticamente antes de sincronizações e restaurações que podem alterar muitas notas.': 'There are no recovery points yet. They are created automatically before syncs and restores that may change many notes.',
 

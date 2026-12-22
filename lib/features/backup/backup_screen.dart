@@ -581,7 +581,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final state = ref.watch(backupControllerProvider);
-    final drive = ref.watch(googleDriveServiceProvider);
     final session = ref.watch(vaultControllerProvider).session;
     final fileSettings =
         ref.watch(fileBackupSettingsProvider).value ??
@@ -773,52 +772,17 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        if (drive.requiresWebButton)
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              googleSignInButton(
-                                onPressed: () {},
-                                label: context.tr('Continuar com Google'),
-                              ),
-                              OutlinedButton(
-                                onPressed: state.busy
-                                    ? null
-                                    : () => ref
-                                          .read(
-                                            backupControllerProvider.notifier,
-                                          )
-                                          .connect(),
-                                child: Text(context.tr('Autorizar Drive')),
-                              ),
-                            ],
-                          )
-                        else
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: googleSignInButton(
-                              onPressed: state.busy
-                                  ? () {}
-                                  : () => ref
-                                        .read(backupControllerProvider.notifier)
-                                        .connect(),
-                              label: context.tr('Conectar Google Drive'),
-                            ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: googleSignInButton(
+                            onPressed: state.busy
+                                ? () {}
+                                : () => ref
+                                      .read(backupControllerProvider.notifier)
+                                      .connect(),
+                            label: context.tr('Conectar Google Drive'),
                           ),
-                        if (drive.requiresWebButton) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            context.tr(
-                              'No navegador, entre pelo botão do Google e depois autorize o acesso ao Drive.',
-                            ),
-                            style: context.texts.bodySmall?.copyWith(
-                              fontSize: 11,
-                              color: palette.inkMuted,
-                            ),
-                          ),
-                        ],
+                        ),
                       ],
                       if (state.connected) ...[
                         const SizedBox(height: 16),

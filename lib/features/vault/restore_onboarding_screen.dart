@@ -326,9 +326,13 @@ class _RestoreOnboardingScreenState
                             ),
                             if (!backup.connected)
                               googleSignInButton(
-                                onPressed: () => ref
-                                    .read(backupControllerProvider.notifier)
-                                    .connect(),
+                                onPressed: backup.busy
+                                    ? () {}
+                                    : () => ref
+                                          .read(
+                                            backupControllerProvider.notifier,
+                                          )
+                                          .connect(),
                                 label: context.tr('Conectar'),
                               )
                             else
@@ -344,22 +348,6 @@ class _RestoreOnboardingScreenState
                               ),
                           ],
                         ),
-                        if (!backup.connected && drive.requiresWebButton) ...[
-                          const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: OutlinedButton(
-                              onPressed: backup.busy
-                                  ? null
-                                  : () => ref
-                                        .read(backupControllerProvider.notifier)
-                                        .connect(),
-                              child: Text(
-                                context.tr('Já entrei — autorizar Drive'),
-                              ),
-                            ),
-                          ),
-                        ],
                         if (backup.busy)
                           const Padding(
                             padding: EdgeInsets.only(top: 10),

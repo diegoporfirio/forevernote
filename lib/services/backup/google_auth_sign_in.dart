@@ -58,6 +58,11 @@ class GoogleSignInAuthService implements GoogleAuthService {
     if (_usesAccountlessAuthorization) {
       return _authorization != null;
     }
+    if (kIsWeb) {
+      // Web uses the OAuth token client directly; there is no separate
+      // GoogleSignInAccount that must exist first.
+      return await _webAuthorization() != null;
+    }
     final account = _account;
     if (account == null) {
       return false;
@@ -68,6 +73,16 @@ class GoogleSignInAuthService implements GoogleAuthService {
   @override
   Future<void> restoreSession() async {
     await _ensureInitialized();
+    if (kIsWeb) {
+      if (!_linked || _authorization != null) {
+        return;
+      }
+      final authorization = await _silentAuthorization();
+      if (authorization != null) {
+        _authorization = authorization;
+      }
+      return;
+    }
     if (!_linked || _account != null || _authorization != null) {
       return;
     }
@@ -161,6 +176,28 @@ class GoogleSignInAuthService implements GoogleAuthService {
     }
 
     await restoreSession();
+    if (kIsWeb) {
+      // On the web, request the Drive scope directly through the GIS token
+      // client. This is one explicit popup from the connect button (login +
+      // consent) and works without waiting for a separate GIS button sign-in.
+      final existing = await _webAuthorization();
+      if (existing != null) {
+        if (interactive) {
+          await _rememberConnected(_account?.email ?? _accountEmail);
+        }
+        return existing.authClient(scopes: _scopes);
+      }
+      if (!interactive) {
+        throw GoogleAuthException(
+          AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
+        );
+      }
+      final authorization = await _authorizeWithoutAccount();
+      _authorization = authorization;
+      await _rememberConnected(_account?.email ?? _accountEmail);
+      return authorization.authClient(scopes: _scopes);
+    }
+
     var account = _account;
     if (account == null) {
       if (!interactive) {
@@ -168,7 +205,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
           AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
         );
       }
-      if (kIsWeb || !GoogleSignIn.instance.supportsAuthenticate()) {
+      if (!GoogleSignIn.instance.supportsAuthenticate()) {
         throw GoogleAuthException(
           AppStrings.tr('Use o botão do Google para entrar na conta.'),
         );
@@ -181,6 +218,33 @@ class GoogleSignInAuthService implements GoogleAuthService {
       await _rememberConnected(account.email);
     }
     return authorization.authClient(scopes: _scopes);
+  }
+
+  Future<GoogleSignInClientAuthorization?> _webAuthorization() async {
+    final cached = _authorization;
+    if (cached != null) {
+      return cached;
+    }
+    final silent = await _silentAuthorization();
+    if (silent != null) {
+      _authorization = silent;
+    }
+    return silent;
+  }
+
+  Future<GoogleSignInClientAuthorization> _authorizeWithoutAccount() async {
+    try {
+      return await GoogleSignIn.instance.authorizationClient.authorizeScopes(
+        _scopes,
+      );
+    } on Exception catch (error) {
+      throw GoogleAuthException(
+        AppStrings.tr(
+          'Autorização do Google Drive negada ou indisponível: {error}',
+          args: {'error': error},
+        ),
+      );
+    }
   }
 
   Future<http.Client> _accountlessClient({required bool interactive}) async {
