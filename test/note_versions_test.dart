@@ -240,6 +240,73 @@ void main() {
     },
   );
 
+  test('restore sanitizes note versions and recomputes plainText', () async {
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    final snapshot = SnapshotDocument(
+      schemaVersion: 7,
+      createdAt: DateTime.utc(2026, 1, 1),
+      deviceId: 'forjado',
+      appVersion: '0.22.12',
+      notebooks: const [],
+      notes: const [
+        {
+          'id': 1,
+          'title': 'Real',
+          'content': '[{"insert":"texto real\\n"}]',
+          'plainText': 'texto falso para busca',
+        },
+      ],
+      tags: const [],
+      noteTags: const [],
+      attachments: const [],
+      settings: const [],
+      syncIds: const [],
+      tombstones: const [],
+      noteVersions: const [
+        {
+          'id': 1,
+          'noteId': 1,
+          'title': 'Real',
+          'content': '[{"insert":"perigo","attributes":{"link":"javascript:alert(1)"}},{"insert":"\\n"}]',
+          'plainText': 'texto falso na versão',
+          'createdAt': '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    );
+
+    await snapshot.restoreInto(target);
+
+    final note = await target.getNote(1);
+    expect(note?.plainText, 'texto real\n');
+    expect(note?.plainText, isNot(contains('falso')));
+    final version = (await target.allNoteVersions()).single;
+    expect(version.content, isNot(contains('javascript:')));
+    expect(version.plainText, isNot(contains('falso')));
+
+    final corrupt = SnapshotDocument(
+      schemaVersion: 7,
+      createdAt: DateTime.utc(2026, 1, 1),
+      deviceId: 'forjado',
+      appVersion: '0.22.12',
+      notebooks: const [],
+      notes: const [],
+      tags: const [],
+      noteTags: const [],
+      attachments: const [],
+      settings: const [],
+      syncIds: const [],
+      tombstones: const [],
+      noteVersions: const [
+        {'noteId': 1, 'title': 'Quebrada', 'content': 'não é delta'},
+      ],
+    );
+    await expectLater(
+      corrupt.restoreInto(target),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
   test('delta media only includes images used by changed notes', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

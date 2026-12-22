@@ -52,6 +52,7 @@ const Set<String> nonPortableSettings = {
   'noteSyncBaselines',
   'noteSyncBaselinesUpdatedAt',
   'noteSyncBaselinesRevision',
+  'syncRestoreWatermarkAt',
   'backupHealthLastAttemptAt',
   'backupHealthLastSuccessAt',
   'backupHealthLastError',
@@ -707,7 +708,7 @@ class SnapshotDocument {
       }
       // Media blob IDs are the hash of the image data URI (see
       // inlineImageHash), not of the raw bytes.
-      if (inlineImageHash(buildImageDataUri(mime, bytes)) != hash) {
+      if (mediaDataUriHash(mime, bytes) != hash) {
         throw corrupt('imagem incorporada com hash divergente');
       }
       final size = row['size'];
@@ -771,6 +772,21 @@ class SnapshotDocument {
           AppStrings.tr(
             'modelo {name} com conteúdo inválido',
             args: {'name': '${row['name'] ?? '?'}'},
+          ),
+        );
+      }
+    }
+
+    for (final row in noteVersions) {
+      final rawContent = row['content'] as String?;
+      final content = rawContent == null
+          ? null
+          : hydrateMediaReferences(rawContent, mediaUris);
+      if (content == null || !isValidDeltaJson(content)) {
+        throw corrupt(
+          AppStrings.tr(
+            'versão da nota {id} com conteúdo inválido',
+            args: {'id': '${row['noteId'] ?? '?'}'},
           ),
         );
       }
@@ -872,10 +888,7 @@ class SnapshotDocument {
                 notebookId: Value(row['notebookId'] as int?),
                 title: Value(row['title'] as String? ?? ''),
                 content: Value(safeContent),
-                plainText: Value(
-                  row['plainText'] as String? ??
-                      plainTextFromDeltaJson(safeContent),
-                ),
+                plainText: Value(plainTextFromDeltaJson(safeContent)),
                 isPinned: Value(row['isPinned'] as bool? ?? false),
                 isTrashed: Value(row['isTrashed'] as bool? ?? false),
                 createdAt: Value(_date(row['createdAt'])),
@@ -1021,7 +1034,10 @@ class SnapshotDocument {
         if (noteId == null || content == null) {
           continue;
         }
-        final storedContent = await database.dehydrateContentMedia(content);
+        final safeContent = sanitizeDeltaLinks(
+          isValidDeltaJson(content) ? content : emptyDeltaJson,
+        );
+        final storedContent = await database.dehydrateContentMedia(safeContent);
         await database
             .into(database.noteVersions)
             .insert(
@@ -1029,9 +1045,7 @@ class SnapshotDocument {
                 noteId: noteId,
                 title: row['title'] as String? ?? '',
                 content: storedContent,
-                plainText:
-                    row['plainText'] as String? ??
-                    plainTextFromDeltaJson(storedContent),
+                plainText: plainTextFromDeltaJson(storedContent),
                 label: Value(row['label'] as String?),
                 isCheckpoint: Value(row['isCheckpoint'] as bool? ?? false),
                 createdAt: Value(_date(row['createdAt'])),
@@ -1111,10 +1125,7 @@ class SnapshotDocument {
                 name: name,
                 title: Value(row['title'] as String? ?? ''),
                 content: content,
-                plainText: Value(
-                  row['plainText'] as String? ??
-                      plainTextFromDeltaJson(content),
-                ),
+                plainText: Value(plainTextFromDeltaJson(content)),
                 createdAt: Value(_date(row['createdAt'])),
                 updatedAt: Value(
                   row['updatedAt'] is String

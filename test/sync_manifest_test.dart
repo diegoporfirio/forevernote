@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/security/vault_crypto.dart';
 import 'package:forevernote/security/vault_models.dart';
+import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/sync/sync_integrity_policy.dart';
 import 'package:forevernote/services/sync/sync_manifest.dart';
 
@@ -152,6 +153,37 @@ void main() {
     await expectLater(
       SyncManifestFile.parse(tampered).open(masterKey),
       throwsA(isA<VaultUnlockException>()),
+    );
+  });
+
+  test('refuses to seal a manifest above the readable size limit', () async {
+    final tooBig = SyncManifest(
+      vaultId: 'vault-1',
+      sequence: 10,
+      updatedAt: DateTime.utc(2026, 1, 1),
+      deviceId: 'device-1',
+      snapshotCount: 0,
+      deltaCount: 2000,
+      artifacts: [
+        for (var i = 0; i < 2000; i++)
+          SyncManifestArtifact(
+            id: 'delta-$i',
+            name: 'delta_$i.fncd',
+            kind: SnapshotDocumentKind.delta,
+            sha256: 'a' * 64,
+            sequence: 10,
+          ),
+      ],
+    );
+    await expectLater(
+      SyncManifestFile.seal(manifest: tooBig, masterKey: masterKey),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          SyncManifestFile.tooLargeMessage,
+        ),
+      ),
     );
   });
 

@@ -36,6 +36,8 @@ class NoteEditingController extends ChangeNotifier {
   bool _pendingSave = false;
   Future<void>? _activeSave;
   bool _disposed = false;
+  String? _disposedContent;
+  String? _disposedTitle;
   bool _saving = false;
   String? _saveError;
   DateTime? _savedAt;
@@ -101,18 +103,40 @@ class NoteEditingController extends ChangeNotifier {
       }
       return;
     }
+    await _runSaveLoop();
+  }
+
+  Future<void> _runSaveLoop() async {
     _saveInFlight = true;
     final done = Completer<void>();
     _activeSave = done.future;
     try {
-      while (_pendingSave || editorDiffersFromSaved()) {
-        _pendingSave = false;
-        final content = readContent();
-        final title = readTitle();
-        if (content == _lastSavedContent && title == _lastSavedTitle) {
-          break;
-        }
-        if (!_disposed) {
+      while (true) {
+        final String content;
+        final String title;
+        if (_disposed) {
+          final pendingContent = _disposedContent;
+          final pendingTitle = _disposedTitle;
+          if (pendingContent == null ||
+              pendingTitle == null ||
+              (pendingContent == _lastSavedContent &&
+                  pendingTitle == _lastSavedTitle)) {
+            break;
+          }
+          content = pendingContent;
+          title = pendingTitle;
+          _disposedContent = null;
+          _disposedTitle = null;
+        } else {
+          if (!_pendingSave && !editorDiffersFromSaved()) {
+            break;
+          }
+          _pendingSave = false;
+          content = readContent();
+          title = readTitle();
+          if (content == _lastSavedContent && title == _lastSavedTitle) {
+            break;
+          }
           _saving = true;
           _saveError = null;
           notifyListeners();
@@ -191,9 +215,25 @@ class NoteEditingController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _disposed = true;
+    if (_disposed) {
+      return;
+    }
     _saveTimer?.cancel();
     _saveTimer = null;
+    // Snapshot the latest edit before the widget disposes its text/quill
+    // controllers. A save already in flight picks this snapshot up after the
+    // active write finishes; otherwise a fire-and-forget drain persists it.
+    final content = readContent();
+    final title = readTitle();
+    final hasPending = content != _lastSavedContent || title != _lastSavedTitle;
+    _disposed = true;
+    if (hasPending) {
+      _disposedContent = content;
+      _disposedTitle = title;
+      if (!_saveInFlight) {
+        unawaited(_runSaveLoop());
+      }
+    }
     super.dispose();
   }
 }

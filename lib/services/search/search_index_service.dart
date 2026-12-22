@@ -383,15 +383,5 @@ class SearchIndexService {
 
   Set<String> _imageHashes(String content) => inlineImageHashes(content);
 
-  Uint8List? _decodeDataUri(String uri) {
-    final comma = uri.indexOf(',');
-    if (comma < 0) {
-      return null;
-    }
-    try {
-      return Uint8List.fromList(base64Decode(uri.substring(comma + 1)));
-    } on FormatException {
-      return null;
-    }
-  }
+  Uint8List? _decodeDataUri(String uri) => decodeDataUriBytes(uri);
 }

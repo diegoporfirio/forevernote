@@ -148,4 +148,54 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));
   });
+
+  testWidgets('resolving a conflict works when the note has wiki links', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    await database.createNote(
+      title: 'Destino',
+      content: '[{"insert":"nota destino\\n"}]',
+    );
+    final source = await database.createNote(
+      title: 'Fonte',
+      content: '[{"insert":"Veja [[Destino]] agora\\n"}]',
+    );
+    await database.recordNoteConflict(
+      noteId: source,
+      localTitle: 'Fonte',
+      localContent: '[{"insert":"local\\n"}]',
+      remoteTitle: 'Fonte',
+      remoteContent: '[{"insert":"remoto\\n"}]',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(database)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            FlutterQuillLocalizations.delegate,
+          ],
+          home: NoteEditorPage(noteId: source),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Manter atual'), findsOneWidget);
+
+    await tester.tap(find.text('Manter atual'));
+    await tester.pumpAndSettle();
+
+    expect(await database.unresolvedConflictCount(), 0);
+    expect(find.text('Conflito de sincronização'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
 }

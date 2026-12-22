@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:path/path.dart' as p;
@@ -231,7 +233,7 @@ void main() {
     final version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.data.values.first, 15);
+    expect(version.data.values.first, 16);
 
     final duplicates = await upgraded
         .customSelect(
@@ -266,5 +268,76 @@ void main() {
       "INSERT INTO sync_id_aliases (entity, retired_sync_id, canonical_sync_id) "
       "VALUES ('tag', 'old-id', 'new-id')",
     );
+  });
+
+  test('upgrades v15 media hashes to canonical data URIs', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'forevernote_migration_v15_',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'legacy_v15.sqlite'));
+
+    final seed = AppDatabase(NativeDatabase(file));
+    final noteId = await seed.createNote(
+      title: 'Nota v15',
+      content: '[{"insert":"texto\\n"}]',
+    );
+    const rawUri = 'data:image/png;base64,iVBORw0KGgo=\n';
+    final bytes = decodeDataUriBytes(rawUri)!;
+    final oldHash = sha256.convert(utf8.encode(rawUri)).toString();
+    final canonicalHash = mediaDataUriHash('image/png', bytes);
+    expect(canonicalHash, isNot(oldHash));
+    await seed
+        .into(seed.mediaBlobs)
+        .insert(
+          MediaBlobsCompanion.insert(
+            sha256: oldHash,
+            mimeType: 'image/png',
+            size: bytes.length,
+            bytes: bytes,
+          ),
+        );
+    await seed
+        .into(seed.noteVersions)
+        .insert(
+          NoteVersionsCompanion.insert(
+            noteId: noteId,
+            title: 'Nota v15',
+            content: jsonEncode([
+              {
+                'insert': {'image': 'fnmedia:$oldHash'},
+              },
+              {'insert': '\n'},
+            ]),
+            plainText: '',
+          ),
+        );
+    await seed
+        .into(seed.noteImageTexts)
+        .insert(
+          NoteImageTextsCompanion.insert(
+            noteId: noteId,
+            imageHash: oldHash,
+            status: const Value('done'),
+            content: const Value('legado'),
+          ),
+        );
+    await seed.customStatement('PRAGMA user_version = 15');
+    await seed.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final versionRow = await upgraded
+        .customSelect('PRAGMA user_version')
+        .getSingle();
+    expect(versionRow.data.values.first, 16);
+    final blobs = await upgraded.allMediaBlobs();
+    expect(blobs, hasLength(1));
+    expect(blobs.single.sha256, canonicalHash);
+    expect(blobs.single.bytes, orderedEquals(bytes));
+    final version = (await upgraded.allNoteVersions()).single;
+    expect(version.content, contains(mediaReference(canonicalHash)));
+    expect(version.content, isNot(contains(oldHash)));
+    expect(await upgraded.allNoteImageTexts(), isEmpty);
   });
 }

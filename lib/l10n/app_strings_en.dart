@@ -1622,4 +1622,6 @@ const Map<String, String> englishStrings = <String, String>{
   'O vault.json remoto não corresponde ao manifesto de sincronização. Nada foi enviado.': 'The remote vault.json does not match the sync manifest. Nothing was sent.',
   'Dígito verificador da chave de recuperação inválido.':
       'Invalid recovery key check character.',
+  'versão da nota {id} com conteúdo inválido':
+      'note version {id} with invalid content',
 };

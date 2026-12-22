@@ -148,6 +148,52 @@ void main() {
     expect(note.revision, 3);
   });
 
+  test(
+    'scrubs secrets with quotes/backslashes from recovery points and conflicts',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      const secret = 'segredo "aspas" e \\barra\\';
+      final pointService = RecoveryPointService(database);
+      final cleanPoint = await pointService.capture('Limpo');
+      final noteId = await database.createNote(
+        title: 'Nota',
+        content: _delta('texto $secret fim'),
+      );
+      final affectedPoint = await pointService.capture('Com segredo');
+      final conflictId = await database.recordNoteConflict(
+        noteId: noteId,
+        localTitle: 'Local',
+        localContent: _delta('local $secret fim'),
+        remoteTitle: 'Remota',
+        remoteContent: _delta('remota'),
+      );
+
+      final encryptedContent = jsonEncode([
+        {
+          'insert': {encryptedTextEmbedType: '{"v":1}'},
+        },
+        {'insert': '\n'},
+      ]);
+      await SnippetPrivacyService(database).persistEncryptedSnippet(
+        noteId: noteId,
+        title: 'Nota',
+        content: encryptedContent,
+        encryptedTexts: const [secret],
+      );
+
+      final points = await database.allRecoveryPoints();
+      expect(points.map((point) => point.id), [cleanPoint.id]);
+      expect(points.any((point) => point.id == affectedPoint.id), isFalse);
+      final conflicts = await database.allNoteConflicts();
+      expect(conflicts.any((conflict) => conflict.id == conflictId), isFalse);
+      final versions = await database.noteVersionsForNotes([noteId]);
+      for (final version in versions) {
+        expect(version.content, isNot(contains(secret)));
+      }
+    },
+  );
+
   testWidgets(
     'real editor encryption keeps the secret out of history and backups',
     (tester) async {

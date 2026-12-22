@@ -254,7 +254,11 @@ class SyncManifestFile {
   static const List<int> magic = [0x46, 0x4E, 0x4D, 0x4E]; // FNMN
   static const int legacyVersion = 1;
   static const int currentVersion = 2;
-  static const int _maxBytes = 256 * 1024;
+  static const int maxSealedPayloadBytes = 256 * 1024;
+
+  /// Message used when a sealed manifest would exceed the readable limit.
+  static String get tooLargeMessage =>
+      AppStrings.tr('Manifesto de sincronização muito grande.');
   static final List<int> _aadV1 = utf8.encode('forevernote:sync-manifest:v1');
 
   final Uint8List sealedPayload;
@@ -283,6 +287,9 @@ class SyncManifestFile {
       clearBytes: clear,
       aad: _aad(manifest.vaultId),
     );
+    if (sealed.length > maxSealedPayloadBytes) {
+      throw FormatException(tooLargeMessage);
+    }
     final vaultIdBytes = utf8.encode(manifest.vaultId);
     if (vaultIdBytes.isEmpty || vaultIdBytes.length > 0xFFFF) {
       throw FormatException(
@@ -344,10 +351,8 @@ class SyncManifestFile {
   }
 
   Future<SyncManifest> open(Uint8List masterKey) async {
-    if (sealedPayload.length > _maxBytes) {
-      throw FormatException(
-        AppStrings.tr('Manifesto de sincronização muito grande.'),
-      );
+    if (sealedPayload.length > maxSealedPayloadBytes) {
+      throw FormatException(tooLargeMessage);
     }
     final headerVaultId = vaultId;
     final aad = formatVersion >= currentVersion && headerVaultId != null

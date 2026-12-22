@@ -271,6 +271,38 @@ void main() {
         ]);
       },
     );
+
+    test(
+      'publishAfterRestore advances past the remote manifest sequence',
+      () async {
+        drive.snapshots['valid.fnec'] = await sealWith(
+          creation.metadata,
+          creation.masterKey,
+        );
+        drive.manifestBytes = await SyncManifestFile.seal(
+          manifest: SyncManifest(
+            vaultId: creation.metadata.vaultId,
+            sequence: 7,
+            updatedAt: DateTime.utc(2026, 1, 1),
+            deviceId: 'other-device',
+            snapshotCount: 1,
+            deltaCount: 0,
+          ),
+          masterKey: creation.masterKey,
+        );
+
+        await service.publishAfterRestore(
+          masterKey: creation.masterKey,
+          vaultId: creation.metadata.vaultId,
+          token: VaultOperationToken(),
+        );
+
+        final published = await SyncManifestFile.parse(drive.manifestBytes!)
+            .open(creation.masterKey);
+        expect(published.sequence, greaterThan(7));
+        expect(published.sequence, 8);
+      },
+    );
   });
 
   group('assertRemoteVaultMatches with unreadable manifests', () {

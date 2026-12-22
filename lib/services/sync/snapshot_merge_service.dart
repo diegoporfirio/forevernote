@@ -458,9 +458,8 @@ class SnapshotMergeService {
             AppStrings.tr('O backup remoto está corrompido: imagem inválida.'),
           );
         }
-        // Media blob IDs are the hash of the image data URI (see
-        // inlineImageHash), not of the raw bytes.
-        if (inlineImageHash(buildImageDataUri(mime, bytes)) != hash) {
+        // Media blob IDs are the hash of the canonical image data URI.
+        if (mediaDataUriHash(mime, bytes) != hash) {
           throw SnapshotMergeException(
             AppStrings.tr(
               'O backup remoto está corrompido: imagem com hash divergente.',

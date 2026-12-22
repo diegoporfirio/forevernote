@@ -142,10 +142,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                       notebookId: Value(row['notebookId'] as int?),
                       title: Value(row['title'] as String? ?? ''),
                       content: Value(content),
-                      plainText: Value(
-                        row['plainText'] as String? ??
-                            plainTextFromDeltaJson(content),
-                      ),
+                      plainText: Value(plainTextFromDeltaJson(content)),
                       isPinned: Value(row['isPinned'] as bool? ?? false),
                       isTrashed: Value(row['isTrashed'] as bool? ?? false),
                       createdAt: Value(_date(row['createdAt'])),
@@ -300,10 +297,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                       name: name,
                       title: Value(row['title'] as String? ?? ''),
                       content: content,
-                      plainText: Value(
-                        row['plainText'] as String? ??
-                            plainTextFromDeltaJson(content),
-                      ),
+                      plainText: Value(plainTextFromDeltaJson(content)),
                       createdAt: Value(_date(row['createdAt'])),
                       updatedAt: Value(
                         row['updatedAt'] is String
@@ -318,8 +312,16 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
               if (noteId == null || content == null) {
                 continue;
               }
+              if (!isValidDeltaJson(content)) {
+                throw _corrupt(
+                  AppStrings.tr(
+                    'versão da nota {id} com conteúdo inválido',
+                    args: {'id': '$noteId'},
+                  ),
+                );
+              }
               final storedContent = await database.dehydrateContentMedia(
-                content,
+                sanitizeDeltaLinks(content),
               );
               await database
                   .into(database.noteVersions)
@@ -328,9 +330,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                       noteId: noteId,
                       title: row['title'] as String? ?? '',
                       content: storedContent,
-                      plainText:
-                          row['plainText'] as String? ??
-                          plainTextFromDeltaJson(storedContent),
+                      plainText: plainTextFromDeltaJson(storedContent),
                       label: Value(row['label'] as String?),
                       isCheckpoint: Value(
                         row['isCheckpoint'] as bool? ?? false,
@@ -375,7 +375,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                   bytes == null) {
                 throw _corrupt(AppStrings.tr('imagem incorporada inválida'));
               }
-              if (inlineImageHash(buildImageDataUri(mime, bytes)) != hash) {
+              if (mediaDataUriHash(mime, bytes) != hash) {
                 throw _corrupt(
                   AppStrings.tr('imagem incorporada com hash divergente'),
                 );

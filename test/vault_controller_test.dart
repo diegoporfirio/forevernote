@@ -1024,6 +1024,75 @@ void main() {
     expect(container.read(vaultControllerProvider).biometricsEnabled, isFalse);
   });
 
+  test(
+    'failed DB reopen rolls back adopted vault metadata and cache',
+    () async {
+      final lifecycle = DatabaseLifecycle.instance;
+      lifecycle.resetForTest();
+      addTearDown(lifecycle.resetForTest);
+      var failReopen = true;
+      lifecycle.register(
+        close: () async {},
+        reopen: () async {
+          if (failReopen) {
+            throw StateError('reopen falhou');
+          }
+        },
+      );
+      await lifecycle.suspend();
+
+      final storage = _FakeVaultStorage();
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final vaultA = await crypto.createVault(password: 'senha-cofre-a');
+      final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+      storage
+        ..metadata = vaultA.metadata
+        ..cachedKey = vaultA.masterKey
+        ..biometrics = true;
+      final biometrics = _FakeBiometricAuth()
+        ..supported = true
+        ..types = const [BiometricType.fingerprint];
+      final container = _container(storage, biometrics: biometrics);
+      addTearDown(container.dispose);
+      await _waitFor(container, (state) => state.status == VaultStatus.locked);
+
+      final controller = container.read(vaultControllerProvider.notifier);
+      await expectLater(
+        controller.adoptVault(
+          metadata: vaultB.metadata,
+          masterKey: vaultB.masterKey,
+        ),
+        throwsA(isA<VaultUnlockException>()),
+      );
+
+      // Previous vault metadata, cached key and biometric state are intact.
+      expect(storage.metadata?.vaultId, vaultA.metadata.vaultId);
+      expect(storage.cachedKey, vaultA.masterKey);
+      expect(storage.biometrics, isTrue);
+      final afterFailure = container.read(vaultControllerProvider);
+      expect(afterFailure.status, VaultStatus.locked);
+      expect(afterFailure.metadata?.vaultId, vaultA.metadata.vaultId);
+      expect(afterFailure.hasCachedKey, isTrue);
+
+      failReopen = false;
+      await controller.adoptVault(
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+      expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
+      expect(storage.cachedKey, isNull);
+      expect(storage.biometrics, isFalse);
+      expect(
+        container.read(vaultControllerProvider).metadata?.vaultId,
+        vaultB.metadata.vaultId,
+      );
+    },
+  );
+
   test('distinguishes a metadata read error from an absent vault', () async {
     final storage = _FakeVaultStorage()
       ..metadataReadError = StateError('keychain denied');

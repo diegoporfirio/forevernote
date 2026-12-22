@@ -188,7 +188,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   @override
   void dispose() {
     _disposed = true;
-    _editing.flushSave();
+    // Snapshot and persist while the title/quill controllers are still alive.
     _editing.removeListener(_onEditingChanged);
     _editing.dispose();
     _titleController.removeListener(_scheduleSave);
@@ -336,8 +336,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   bool _editorDiffersFromSaved(QuillController controller) {
-    return jsonEncode(controller.document.toDelta().toJson()) !=
-            _editing.lastSavedContent ||
+    // Internal links are annotated in memory and stripped before saving, so
+    // compare the same normalized representation stored in lastSavedContent.
+    final content = stripInternalLinks(
+      jsonEncode(controller.document.toDelta().toJson()),
+    );
+    return content != _editing.lastSavedContent ||
         _titleController.text != _editing.lastSavedTitle;
   }
 

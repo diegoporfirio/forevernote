@@ -645,6 +645,82 @@ void main() {
     expect(points.first.reason, 'Antes de restaurar backup');
   });
 
+  test('a sync after restoring an older backup does not reapply pre-restore '
+      'remote state', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-restore-sync');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    // Older remote state that must not come back after the restore.
+    await remote.createNote(
+      title: 'Antigo',
+      content: '[{"insert":"antigo\\n"}]',
+    );
+    final oldSnapshot = await SnapshotFile.seal(
+      document: await SnapshotDocument.capture(remote),
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    drive.snapshots['old_snapshot.fnec'] = oldSnapshot;
+    drive.snapshotDates['old_snapshot.fnec'] = DateTime.utc(2025, 1, 2);
+    final oldDeltaDoc = await SnapshotDocument.captureDelta(remote);
+    if (oldDeltaDoc != null) {
+      drive.deltas['outro_old_delta.fnec'] = await SnapshotFile.seal(
+        document: oldDeltaDoc,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.deltaDates['outro_old_delta.fnec'] = DateTime.utc(2025, 1, 3);
+    }
+
+    final backupDb = AppDatabase(NativeDatabase.memory());
+    addTearDown(backupDb.close);
+    await backupDb.createNote(
+      title: 'Restaurado',
+      content: '[{"insert":"restaurado\\n"}]',
+    );
+    final backupBytes = await SnapshotFile.seal(
+      document: await SnapshotDocument.capture(backupDb),
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    await controller.restoreBytes(bytes: backupBytes, session: session);
+    expect(await database.getSetting('syncRestoreWatermarkAt'), isNotNull);
+
+    final synced = await controller.syncNow(session);
+    expect(synced, isTrue);
+    final titles = (await database.allNotes()).map((note) => note.title);
+    expect(titles, contains('Restaurado'));
+    expect(titles, isNot(contains('Antigo')));
+    expect(
+      (await database.getSetting('lastCloudSnapshotAt')) ?? '',
+      isNotEmpty,
+    );
+  });
+
   test('restoring another vault into a separate database never touches the open vault database', () async {
     final database = AppDatabase(NativeDatabase.memory());
     final remote = AppDatabase(NativeDatabase.memory());

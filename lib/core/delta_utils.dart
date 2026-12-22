@@ -102,8 +102,17 @@ bool isValidDeltaJson(String content) {
   }
 }
 
-String inlineImageHash(String dataUri) =>
-    sha256.convert(utf8.encode(dataUri)).toString();
+String inlineImageHash(String dataUri) {
+  final canonical = canonicalImageDataUri(dataUri);
+  return sha256.convert(utf8.encode(canonical ?? dataUri)).toString();
+}
+
+/// Canonical identifier of a media blob: SHA-256 of its canonical data URI.
+///
+/// The same bytes/mime always produce the same hash regardless of how the
+/// original data URI was formatted (whitespace, padding, base64 variants).
+String mediaDataUriHash(String mimeType, Uint8List bytes) =>
+    sha256.convert(utf8.encode(buildImageDataUri(mimeType, bytes))).toString();
 
 const String mediaReferencePrefix = 'fnmedia:';
 
@@ -139,8 +148,14 @@ Uint8List? decodeDataUriBytes(String value) {
     return null;
   }
   final comma = value.indexOf(',');
+  if (comma < 0) {
+    return null;
+  }
+  // Accept the same whitespace-tolerant base64 accepted by the image embed
+  // validator, then canonicalize when hashing/storing.
+  final cleaned = value.substring(comma + 1).replaceAll(RegExp(r'\s+'), '');
   try {
-    return Uint8List.fromList(base64Decode(value.substring(comma + 1)));
+    return Uint8List.fromList(base64Decode(cleaned));
   } on FormatException {
     return null;
   }
@@ -148,6 +163,58 @@ Uint8List? decodeDataUriBytes(String value) {
 
 String buildImageDataUri(String mimeType, Uint8List bytes) =>
     'data:$mimeType;base64,${base64Encode(bytes)}';
+
+/// Canonical form of an embedded image data URI, or null when malformed.
+String? canonicalImageDataUri(String dataUri) {
+  final mimeType = dataUriMimeType(dataUri);
+  if (mimeType == null) {
+    return null;
+  }
+  final bytes = decodeDataUriBytes(dataUri);
+  if (bytes == null) {
+    return null;
+  }
+  return buildImageDataUri(mimeType, bytes);
+}
+
+/// Rewrites `fnmedia:<old>` references using [renames].
+String replaceMediaReferenceHashes(
+  String content,
+  Map<String, String> renames,
+) {
+  if (renames.isEmpty || !content.contains(mediaReferencePrefix)) {
+    return content;
+  }
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return content;
+    }
+    var changed = false;
+    final ops = <dynamic>[];
+    for (final raw in decoded) {
+      if (raw is Map) {
+        final insert = raw['insert'];
+        if (insert is Map && insert['image'] is String) {
+          final image = insert['image'] as String;
+          final oldHash = mediaReferenceHash(image);
+          final replacement = oldHash == null ? null : renames[oldHash];
+          if (oldHash != null && replacement != null) {
+            final nextInsert = Map<String, dynamic>.from(insert)
+              ..['image'] = mediaReference(replacement);
+            ops.add({...raw.cast<String, dynamic>(), 'insert': nextInsert});
+            changed = true;
+            continue;
+          }
+        }
+      }
+      ops.add(raw);
+    }
+    return changed ? jsonEncode(ops) : content;
+  } catch (_) {
+    return content;
+  }
+}
 
 /// Replaces `fnmedia:<hash>` image references using [dataUrisByHash].
 String hydrateMediaReferences(

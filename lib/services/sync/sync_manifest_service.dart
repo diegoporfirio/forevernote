@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../core/non_fatal_errors.dart';
@@ -407,23 +408,40 @@ class SyncManifestService {
       for (final file in deltas) {
         await collect(file, SnapshotDocumentKind.delta);
       }
-      final manifest = SyncManifest(
-        vaultId: session.metadata.vaultId,
-        sequence: sequence,
-        updatedAt: now,
-        deviceId: deviceId,
-        snapshotCount: snapshots.length,
-        deltaCount: deltas.length,
-        latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
-        formatVersion: SyncManifest.currentFormatVersion,
-        artifacts: artifacts,
-        vaultMetadataSha256: vaultMetadataSha256(session.metadata),
-        vaultMetadataVersion: session.metadata.metadataVersion,
+      final consolidated = _consolidateCoverage(
+        artifacts,
+        newestSnapshotId: snapshots.isEmpty ? null : snapshots.first.id,
       );
-      final bytes = await SyncManifestFile.seal(
-        manifest: manifest,
+      final deltaTimes = <String, DateTime>{
+        for (final file in deltas)
+          file.id: file.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+      };
+      SyncManifest buildManifest(List<SyncManifestArtifact> list) {
+        return SyncManifest(
+          vaultId: session.metadata.vaultId,
+          sequence: sequence,
+          updatedAt: now,
+          deviceId: deviceId,
+          snapshotCount: snapshots.length,
+          deltaCount: deltas.length,
+          latestSnapshotAt: snapshots.isEmpty
+              ? null
+              : snapshots.first.createdAt,
+          formatVersion: SyncManifest.currentFormatVersion,
+          artifacts: list,
+          vaultMetadataSha256: vaultMetadataSha256(session.metadata),
+          vaultMetadataVersion: session.metadata.metadataVersion,
+        );
+      }
+
+      final fitted = await _sealManifestWithinLimit(
+        artifacts: consolidated,
+        deltaTimes: deltaTimes,
+        buildManifest: buildManifest,
         masterKey: session.masterKey,
       );
+      final manifest = fitted.manifest;
+      final bytes = fitted.bytes;
       token.throwIfCancelled();
       await _drive.uploadSyncManifest(bytes);
       token.throwIfCancelled();
@@ -451,6 +469,7 @@ class SyncManifestService {
     required VaultOperationToken token,
   }) async {
     try {
+      final localSequence = await _localManifestSequence();
       // A restore is an explicit user action; accept the remote manifest on
       // the next sync even if it has a lower sequence.
       await _db.setSetting('syncManifestSequence', '0');
@@ -461,6 +480,7 @@ class SyncManifestService {
       token.throwIfCancelled();
       final remoteManifestBytes = await _drive.downloadSyncManifest();
       token.throwIfCancelled();
+      var remoteSequence = 0;
       if (remoteManifestBytes != null) {
         try {
           final remoteManifest = await SyncManifestFile.parse(
@@ -469,6 +489,7 @@ class SyncManifestService {
           if (remoteManifest.vaultId != vaultId) {
             return;
           }
+          remoteSequence = remoteManifest.sequence;
         } catch (_) {
           // A manifest that cannot be opened with this vault's key belongs to
           // another vault or was tampered with. Never overwrite it.
@@ -484,9 +505,8 @@ class SyncManifestService {
       token.throwIfCancelled();
       final deltas = await _drive.listDeltas();
       token.throwIfCancelled();
-      const localSequence = 0;
       final sequence = SyncIntegrityPolicy.nextSequence(
-        remoteSequence: 0,
+        remoteSequence: remoteSequence,
         localSequence: localSequence,
       );
       final artifacts = <SyncManifestArtifact>[];
@@ -558,28 +578,39 @@ class SyncManifestService {
       if (foreignVault) {
         return;
       }
-      final manifest = SyncManifest(
-        vaultId: vaultId,
-        sequence: sequence,
-        updatedAt: DateTime.now(),
-        deviceId: await _db.getOrCreateDeviceId(),
-        snapshotCount: snapshots.length,
-        deltaCount: deltas.length,
-        latestSnapshotAt: snapshots.isEmpty ? null : snapshots.first.createdAt,
-        formatVersion: SyncManifest.currentFormatVersion,
-        artifacts: artifacts,
-        // Record the metadata this restore is publishing (the remote
-        // vault.json just verified to belong to this vault), falling
-        // back to no binding when there is none.
-        vaultMetadataSha256: remoteMetadata == null
-            ? null
-            : vaultMetadataSha256(remoteMetadata),
-        vaultMetadataVersion: remoteMetadata?.metadataVersion,
+      final consolidated = _consolidateCoverage(
+        artifacts,
+        newestSnapshotId: snapshots.isEmpty ? null : snapshots.first.id,
       );
-      final bytes = await SyncManifestFile.seal(
-        manifest: manifest,
+      final deltaTimes = <String, DateTime>{
+        for (final file in deltas)
+          file.id: file.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+      };
+
+      final deviceId = await _db.getOrCreateDeviceId();
+      final fitted = await _sealManifestWithinLimit(
+        artifacts: consolidated,
+        deltaTimes: deltaTimes,
+        buildManifest: (list) => SyncManifest(
+          vaultId: vaultId,
+          sequence: sequence,
+          updatedAt: DateTime.now(),
+          deviceId: deviceId,
+          snapshotCount: snapshots.length,
+          deltaCount: deltas.length,
+          latestSnapshotAt: snapshots.isEmpty
+              ? null
+              : snapshots.first.createdAt,
+          formatVersion: SyncManifest.currentFormatVersion,
+          artifacts: list,
+          vaultMetadataSha256: remoteMetadata == null
+              ? null
+              : vaultMetadataSha256(remoteMetadata),
+          vaultMetadataVersion: remoteMetadata?.metadataVersion,
+        ),
         masterKey: masterKey,
       );
+      final bytes = fitted.bytes;
       token.throwIfCancelled();
       await _drive.uploadSyncManifest(bytes);
       token.throwIfCancelled();
@@ -589,6 +620,118 @@ class SyncManifestService {
     } catch (error) {
       // A restore already succeeded; the next sync will refresh the manifest.
       NonFatalErrors.report(error, context: 'backup:publish-manifest');
+    }
+  }
+
+  Future<int> _localManifestSequence() async {
+    return int.tryParse(await _db.getSetting('syncManifestSequence') ?? '') ??
+        0;
+  }
+
+  /// Keeps the manifest under the sealed-size limit every device can read.
+  ///
+  /// Coverage lists only live on the newest snapshot (the union of all
+  /// snapshots' coverage, capped), and if the artifact list itself is still
+  /// too large the oldest delta entries are dropped from the manifest (never
+  /// snapshots). Unlisted old deltas are simply skipped by readers instead of
+  /// making every device reject the manifest forever.
+  List<SyncManifestArtifact> _consolidateCoverage(
+    List<SyncManifestArtifact> artifacts, {
+    required String? newestSnapshotId,
+    int maxCoverageIds = 512,
+  }) {
+    final coverage = <String>{};
+    for (final artifact in artifacts) {
+      if (artifact.kind == SnapshotDocumentKind.snapshot) {
+        coverage.addAll(artifact.coversDeltaIds);
+      }
+    }
+    final sortedCoverage = coverage.toList()..sort();
+    final keptCoverage = sortedCoverage.length > maxCoverageIds
+        ? sortedCoverage.sublist(sortedCoverage.length - maxCoverageIds)
+        : sortedCoverage;
+    var attached = false;
+    final result = <SyncManifestArtifact>[];
+    for (final artifact in artifacts) {
+      final isNewest =
+          artifact.kind == SnapshotDocumentKind.snapshot &&
+          artifact.id == newestSnapshotId;
+      if (isNewest && !attached) {
+        attached = true;
+        result.add(artifact.copyWith(coversDeltaIds: keptCoverage));
+      } else if (artifact.coversDeltaIds.isNotEmpty) {
+        result.add(artifact.copyWith(coversDeltaIds: const []));
+      } else {
+        result.add(artifact);
+      }
+    }
+    if (!attached && keptCoverage.isNotEmpty) {
+      final index = result.indexWhere(
+        (artifact) => artifact.kind == SnapshotDocumentKind.snapshot,
+      );
+      if (index >= 0) {
+        result[index] = result[index].copyWith(coversDeltaIds: keptCoverage);
+      }
+    }
+    return result;
+  }
+
+  Future<({Uint8List bytes, SyncManifest manifest})> _sealManifestWithinLimit({
+    required List<SyncManifestArtifact> artifacts,
+    required Map<String, DateTime> deltaTimes,
+    required SyncManifest Function(List<SyncManifestArtifact> artifacts)
+    buildManifest,
+    required Uint8List masterKey,
+  }) async {
+    var current = artifacts;
+    while (true) {
+      final candidate = buildManifest(current);
+      // Exact-size check before sealing: AES-GCM/VaultCrypto adds a small
+      // constant overhead plus the header length.
+      final clearBytes = utf8.encode(jsonEncode(candidate.toJson())).length;
+      final allowedClear =
+          SyncManifestFile.maxSealedPayloadBytes -
+          utf8.encode(candidate.vaultId).length -
+          64;
+      if (clearBytes > allowedClear) {
+        final removable = current
+            .where((artifact) => artifact.kind == SnapshotDocumentKind.delta)
+            .toList();
+        if (removable.isEmpty) {
+          throw FormatException(SyncManifestFile.tooLargeMessage);
+        }
+        removable.sort(
+          (a, b) => (deltaTimes[a.id] ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(
+                deltaTimes[b.id] ?? DateTime.fromMillisecondsSinceEpoch(0),
+              ),
+        );
+        // Drop the oldest deltas in a proportional batch (average entry is
+        // ~200 bytes) instead of retrying one artifact at a time.
+        final estimatedDrop = ((clearBytes - allowedClear) / 180).ceil();
+        final dropCount = estimatedDrop < 1
+            ? 1
+            : (estimatedDrop > removable.length
+                  ? removable.length
+                  : estimatedDrop);
+        final dropIds = removable
+            .take(dropCount)
+            .map((artifact) => artifact.id)
+            .toSet();
+        current = current
+            .where(
+              (artifact) =>
+                  !(artifact.kind == SnapshotDocumentKind.delta &&
+                      dropIds.contains(artifact.id)),
+            )
+            .toList();
+        continue;
+      }
+      final bytes = await SyncManifestFile.seal(
+        manifest: candidate,
+        masterKey: masterKey,
+      );
+      return (bytes: bytes, manifest: candidate);
     }
   }
 }

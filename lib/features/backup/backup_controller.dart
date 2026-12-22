@@ -485,6 +485,9 @@ class BackupController extends Notifier<BackupState> {
       final lastSyncAt = DateTime.tryParse(
         await _db.getSetting('lastSyncAt') ?? '',
       );
+      final restoreWatermark = DateTime.tryParse(
+        await _db.getSetting('syncRestoreWatermarkAt') ?? '',
+      );
       final applied = await _readAppliedDeltas();
       token.throwIfCancelled();
       final backups = await _drive.listSnapshots();
@@ -522,7 +525,9 @@ class BackupController extends Notifier<BackupState> {
                 (delta) =>
                     !applied.isApplied(delta) &&
                     !delta.name.startsWith('${deviceId}_') &&
-                    isListed(delta, SnapshotDocumentKind.delta),
+                    isListed(delta, SnapshotDocumentKind.delta) &&
+                    (restoreWatermark == null ||
+                        (delta.createdAt?.isAfter(restoreWatermark) ?? true)),
               )
               .toList()
             ..sort(_compareDeltas);
@@ -535,8 +540,12 @@ class BackupController extends Notifier<BackupState> {
           latestSnapshot?.createdAt != null &&
           (lastSyncAt == null ||
               latestSnapshot!.createdAt!.isAfter(lastSyncAt));
+      final snapshotAfterRestore =
+          restoreWatermark == null ||
+          (latestSnapshot?.createdAt?.isAfter(restoreWatermark) ?? true);
       final shouldApplySnapshot =
           latestSnapshot != null &&
+          snapshotAfterRestore &&
           latestSnapshot.id != lastOwnSnapshotId &&
           (lastSyncAt == null || snapshotIsNewer);
 
@@ -1533,6 +1542,16 @@ class BackupController extends Notifier<BackupState> {
       NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
     }
     token.throwIfCancelled();
+    // The restored state is the new local truth: pre-restore cloud snapshots
+    // and deltas must not be merged back on the next sync.
+    final restoredAt = DateTime.now().toUtc();
+    await _db.setSetting(
+      'syncRestoreWatermarkAt',
+      restoredAt.toIso8601String(),
+    );
+    await _db.setSetting('lastSyncAt', restoredAt.toIso8601String());
+    // Force the next sync to upload a fresh snapshot of the restored state.
+    await _db.setSetting('lastCloudSnapshotAt', '');
     await _manifestService.publishAfterRestore(
       masterKey: masterKey,
       vaultId: metadata.vaultId,

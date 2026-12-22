@@ -165,7 +165,7 @@ void main() {
     expect(controller.editorDiffersFromSaved(), isTrue);
   });
 
-  test('cancels a pending debounce when disposed', () async {
+  test('flushes pending debounced edits when disposed', () async {
     final database = _ControllableDatabase();
     addTearDown(database.close);
     final initialContent = _delta('inicial');
@@ -179,14 +179,53 @@ void main() {
       noteId: noteId,
       readContent: () => initialContent,
       readTitle: () => title,
-      saveDebounce: const Duration(milliseconds: 5),
+      saveDebounce: const Duration(milliseconds: 50),
     );
     controller.loadSaved(content: initialContent, title: 'Original');
-    title = 'Não deve salvar';
+    title = 'Salvar ao sair';
     controller.scheduleSave();
     controller.dispose();
     await Future<void>.delayed(const Duration(milliseconds: 30));
-    expect(database.updateAttempts, 0);
-    expect((await database.getNote(noteId))?.title, 'Original');
+    expect(database.updateAttempts, 1);
+    expect((await database.getNote(noteId))?.title, 'Salvar ao sair');
+  });
+
+  test('flushes edits made while a save is in flight before dispose', () async {
+    final database = _ControllableDatabase();
+    addTearDown(database.close);
+    final initialContent = _delta('inicial');
+    final noteId = await database.createNote(
+      title: 'Original',
+      content: initialContent,
+    );
+    var content = initialContent;
+    var title = 'Primeira';
+    final controller = NoteEditingController(
+      database: database,
+      noteId: noteId,
+      readContent: () => content,
+      readTitle: () => title,
+    );
+    controller.loadSaved(content: initialContent, title: 'Original');
+
+    final pause = Completer<void>();
+    database.pauseUpdate = pause;
+    final inFlight = controller.save();
+    await Future<void>.delayed(Duration.zero);
+    expect(database.updateAttempts, 1);
+
+    // User keeps typing while the first save is still running, then leaves.
+    content = _delta('digitado durante save');
+    title = 'Última edição';
+    controller.dispose();
+    pause.complete();
+    await inFlight;
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    database.pauseUpdate = null;
+
+    expect(database.updateAttempts, 2);
+    final persisted = await database.getNote(noteId);
+    expect(persisted?.title, 'Última edição');
+    expect(persisted?.content, _delta('digitado durante save'));
   });
 }

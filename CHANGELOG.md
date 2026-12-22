@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.13] - 2026-12-21
+
+### Fixed
+
+- Restoring an older backup is no longer undone by the next sync: the restore
+  now records a restore watermark, resets the cloud snapshot timer so a fresh
+  snapshot is uploaded, and skips pre-restore remote snapshots/deltas. A failed
+  vault adoption rolls back metadata/key-gate state to the previous vault.
+- Inline image media hashes are canonical (data-URI whitespace/base64 variants
+  normalize before hashing, with a v16 migration re-keying legacy blobs and
+  version references), so a backup created on one device validates on restore.
+- Editor disposal flushes the latest edits even when a save is in flight, and
+  internal-link annotations no longer make the editor look permanently dirty
+  (conflict resolution/sync reload work on notes containing `[[links]]`).
+- Sync manifest publishing stays within the readable size limit (coverage is
+  consolidated onto the newest snapshot and oversized old delta entries are
+  dropped), and `publishAfterRestore` preserves/advances the remote sequence
+  instead of resetting it to 1.
+- Note versions restored from backups are validated and link-sanitized, and
+  plain text previews are recomputed instead of trusted from the backup.
+- Encrypted-snippet scrubbing also removes affected note conflicts and
+  detects secrets with quotes/backslashes inside recovery points.
+- Version bumped to `0.22.13+39`.
+
 ## [0.22.12] - 2026-12-21
 
 ### Fixed

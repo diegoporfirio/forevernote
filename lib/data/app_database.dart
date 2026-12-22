@@ -79,7 +79,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -217,6 +217,9 @@ class AppDatabase extends _$AppDatabase {
           'ON sync_ids (entity, sync_id)',
         );
       }
+      if (from < 16) {
+        await _canonicalizeMediaHashes();
+      }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations
       // (such as reminders in v6), which would fail on a v1 -> current upgrade.
@@ -238,6 +241,61 @@ class AppDatabase extends _$AppDatabase {
       );
     },
   );
+
+  /// v16: media blob IDs used to be SHA-256 of the raw data URI string. A
+  /// non-canonical URI (whitespace/padding variants) produced a hash that the
+  /// restore validation (hash of the canonical data URI) rejected. Re-key any
+  /// legacy blob by its canonical hash and rewrite version references.
+  Future<void> _canonicalizeMediaHashes() async {
+    final blobs = await select(mediaBlobs).get();
+    final renames = <String, String>{};
+    for (final blob in blobs) {
+      final canonical = mediaDataUriHash(blob.mimeType, blob.bytes);
+      if (canonical == blob.sha256) {
+        continue;
+      }
+      renames[blob.sha256] = canonical;
+      await into(mediaBlobs).insert(
+        MediaBlobsCompanion.insert(
+          sha256: canonical,
+          mimeType: blob.mimeType,
+          size: blob.size,
+          bytes: blob.bytes,
+          createdAt: Value(blob.createdAt),
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+      await (delete(
+        mediaBlobs,
+      )..where((row) => row.sha256.equals(blob.sha256))).go();
+    }
+    if (renames.isEmpty) {
+      return;
+    }
+    final versionRows = await select(noteVersions).get();
+    for (final version in versionRows) {
+      final updated = replaceMediaReferenceHashes(version.content, renames);
+      if (updated != version.content) {
+        await (update(noteVersions)..where((row) => row.id.equals(version.id)))
+            .write(NoteVersionsCompanion(content: Value(updated)));
+      }
+    }
+    final noteRows = await select(notes).get();
+    for (final note in noteRows) {
+      final updated = replaceMediaReferenceHashes(note.content, renames);
+      if (updated != note.content) {
+        await (update(notes)..where((row) => row.id.equals(note.id))).write(
+          NotesCompanion(content: Value(updated)),
+        );
+      }
+    }
+    // Inline OCR rows for legacy hashes are rebuilt on the next index sweep.
+    for (final oldHash in renames.keys) {
+      await (delete(
+        noteImageTexts,
+      )..where((row) => row.imageHash.equals(oldHash))).go();
+    }
+  }
 
   Future<bool> _tableExists(String name) async {
     final row = await customSelect(
@@ -1051,17 +1109,19 @@ class AppDatabase extends _$AppDatabase {
   // ---------------------------------------------------------------------------
 
   Future<String> storeMediaDataUri(String dataUri) async {
-    final hash = inlineImageHash(dataUri);
+    final mimeType = dataUriMimeType(dataUri);
+    final bytes = decodeDataUriBytes(dataUri);
+    if (mimeType == null || bytes == null) {
+      throw const FormatException('Imagem embutida inválida.');
+    }
+    // Identity is the canonical data URI so non-canonical inputs (whitespace,
+    // padding variants) still dedupe and match what restores validate.
+    final hash = mediaDataUriHash(mimeType, bytes);
     final existing = await (select(
       mediaBlobs,
     )..where((row) => row.sha256.equals(hash))).getSingleOrNull();
     if (existing != null) {
       return hash;
-    }
-    final mimeType = dataUriMimeType(dataUri);
-    final bytes = decodeDataUriBytes(dataUri);
-    if (mimeType == null || bytes == null) {
-      throw const FormatException('Imagem embutida inválida.');
     }
     await into(mediaBlobs).insert(
       MediaBlobsCompanion.insert(
@@ -1688,6 +1748,12 @@ class AppDatabase extends _$AppDatabase {
     return (select(noteConflicts)
           ..where((row) => row.noteId.equals(noteId) & row.resolvedAt.isNull()))
         .get();
+  }
+
+  Future<List<NoteConflict>> allNoteConflicts() => select(noteConflicts).get();
+
+  Future<void> deleteNoteConflict(int id) {
+    return (delete(noteConflicts)..where((row) => row.id.equals(id))).go();
   }
 
   Future<int> unresolvedConflictCount() async {

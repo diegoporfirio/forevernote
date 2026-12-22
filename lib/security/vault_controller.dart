@@ -669,14 +669,43 @@ class VaultController extends Notifier<VaultState> {
     required VaultMetadata metadata,
     required Uint8List masterKey,
   }) async {
+    final previousMetadata = state.metadata;
+    final previousMasterKey = state.masterKey;
     unlockThrottle.reset();
     await _storage.writeMetadata(metadata);
+    try {
+      await DatabaseKeyGate.instance.unlock(masterKey);
+      await _resumeDatabase();
+    } catch (_) {
+      // Roll back the metadata (and web DB key gate) so a failed database
+      // reopen never leaves the device pointing at the new vault while the
+      // caller rolls the database contents back to the previous vault.
+      try {
+        if (previousMetadata != null) {
+          await _storage.writeMetadata(previousMetadata);
+        } else {
+          await _storage.clearMetadata();
+        }
+      } catch (_) {
+        // Best effort; preserve the original adoption failure.
+      }
+      try {
+        if (previousMasterKey != null) {
+          await DatabaseKeyGate.instance.unlock(previousMasterKey);
+        } else {
+          DatabaseKeyGate.instance.lock();
+        }
+      } catch (_) {
+        // Best effort; native key gate is a no-op.
+      }
+      rethrow;
+    }
     // A restored vault can have a different master key. Never keep a cached
-    // key or biometric flag from the previous vault on this device.
+    // key or biometric flag from the previous vault on this device. This runs
+    // only after the database reopen succeeded so a rollback keeps the old
+    // vault's cached key intact.
     await _storage.clearCachedMasterKey();
     await _storage.setBiometricsEnabled(false);
-    await DatabaseKeyGate.instance.unlock(masterKey);
-    await _resumeDatabase();
     state = VaultState(
       status: VaultStatus.unlocked,
       metadata: metadata,
