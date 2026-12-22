@@ -376,6 +376,64 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   });
 
+  testWidgets(
+    'typing several characters stays in the focused cell and tables fill width',
+    (tester) async {
+      final controller = _noteAroundTable(_sampleTable());
+      await _pumpTableEditor(tester, controller);
+
+      final cell = find.byKey(const ValueKey('table-cell-1-0'));
+      final cellWidth = tester.getSize(cell).width;
+      // Two columns should use the full editor width instead of leaving a
+      // blank strip inside the card (the old 260px cap).
+      expect(cellWidth, greaterThan(260));
+
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      for (final text in ['x', 'xy', 'xyz']) {
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+        await tester.pump();
+        expect(_cellEditable(tester, 1, 0).focusNode.hasFocus, isTrue);
+      }
+      expect(_tablesIn(controller).single.rows[1][0], 'xyz');
+      expect(
+        controller.document.toPlainText(),
+        'Antes da tabela\n\uFFFC\nDepois da tabela\n',
+      );
+    },
+  );
+
+  testWidgets('Enter/next advances down and stays inside the table', (
+    tester,
+  ) async {
+    final controller = _noteAroundTable(_sampleTable());
+    await _pumpTableEditor(tester, controller);
+
+    await tester.tap(find.byKey(const ValueKey('table-cell-1-0')));
+    await tester.pumpAndSettle();
+    // Bottom row wraps to the top row in the same column.
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(_cellEditable(tester, 0, 0).focusNode.hasFocus, isTrue);
+    expect(
+      _cellEditable(tester, 0, 0).controller.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 4),
+    );
+
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(_cellEditable(tester, 1, 0).focusNode.hasFocus, isTrue);
+    expect(
+      controller.document.toPlainText(),
+      'Antes da tabela\n\uFFFC\nDepois da tabela\n',
+    );
+  });
+
   testWidgets('deleting text in a cell stays inside the cell', (tester) async {
     final controller = _noteAroundTable(_sampleTable());
     await _pumpTableEditor(tester, controller);

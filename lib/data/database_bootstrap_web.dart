@@ -117,9 +117,9 @@ Future<QueryExecutor> _openEncrypted(
   ];
   Object? lastError;
   for (final key in candidates) {
-    final raw = openEncryptedWebDatabase(sqlite3, fs, key);
+    CommonDatabase? raw;
     try {
-      await verifyEncryptedWebDatabase(raw);
+      raw = await openVerifiedEncryptedWebDatabase(sqlite3, fs, key);
       if (keys.rekeyTo != null && key == keys.openKey) {
         await rekeyEncryptedWebDatabase(raw, keys.rekeyTo!);
       }
@@ -130,7 +130,7 @@ Future<QueryExecutor> _openEncrypted(
       }
       return WasmDatabase.opened(raw);
     } catch (error) {
-      raw.close();
+      raw?.close();
       lastError = error;
     }
   }

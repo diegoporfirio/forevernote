@@ -168,8 +168,59 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
           column >= _focusNodes[row].length) {
         return;
       }
-      _focusNodes[row][column].requestFocus();
+      final node = _focusNodes[row][column];
+      if (!node.hasFocus) {
+        node.requestFocus();
+      }
     });
+  }
+
+  void _selectCell(int row, int column) {
+    if (!mounted || row < 0 || row >= _focusNodes.length) {
+      return;
+    }
+    final rowNodes = _focusNodes[row];
+    if (column < 0 || column >= rowNodes.length) {
+      return;
+    }
+    rowNodes[column].requestFocus();
+    final controller = _controllers[row][column];
+    controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: controller.text.length,
+    );
+  }
+
+  /// Moves focus to the cell [step] positions away in reading order (Tab),
+  /// wrapping inside the table instead of letting focus jump out to the
+  /// surrounding note toolbar.
+  void _moveCell(int row, int column, int step) {
+    final table = _table;
+    if (table == null) {
+      return;
+    }
+    final total = table.rowCount * table.columnCount;
+    if (total <= 0) {
+      return;
+    }
+    final currentIndex = row * table.columnCount + column;
+    final nextIndex = (currentIndex + step + total) % total;
+    _selectCell(nextIndex ~/ table.columnCount, nextIndex % table.columnCount);
+  }
+
+  /// Moves focus to the cell directly below (Enter/next on mobile keyboards),
+  /// wrapping to the first row and staying inside the table. A single-row
+  /// table advances to the next cell like Tab.
+  void _moveCellDown(int row, int column) {
+    final table = _table;
+    if (table == null) {
+      return;
+    }
+    if (table.rowCount <= 1) {
+      _moveCell(row, column, 1);
+      return;
+    }
+    _selectCell((row + 1) % table.rowCount, column);
   }
 
   KeyEventResult _handleCellKey(int row, int column, KeyEvent event) {
@@ -177,23 +228,7 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
       return KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.tab) {
-      final table = _table;
-      if (table == null) {
-        return KeyEventResult.ignored;
-      }
-      final currentIndex = row * table.columnCount + column;
-      final total = table.rowCount * table.columnCount;
-      final step = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
-      final nextIndex = (currentIndex + step + total) % total;
-      final nextRow = nextIndex ~/ table.columnCount;
-      final nextColumn = nextIndex % table.columnCount;
-      final nextNode = _focusNodes[nextRow][nextColumn];
-      nextNode.requestFocus();
-      final text = _controllers[nextRow][nextColumn].text;
-      _controllers[nextRow][nextColumn].selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: text.length,
-      );
+      _moveCell(row, column, HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
       return KeyEventResult.handled;
     }
     if (_blocksEditorShortcut(event)) {
@@ -242,12 +277,42 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
     if (offset < 0 || offset >= controller.document.length) {
       return;
     }
-    controller.replaceText(
+    _replaceTextKeepingCellFocus(
+      controller,
       offset,
       1,
       BlockEmbed(tableEmbedType, encoded),
       null,
     );
+  }
+
+  /// Replaces the embed while keeping focus in the table cell.
+  ///
+  /// On the web, Quill's raw editor requests keyboard focus on every
+  /// controller notification. Without this suppression, editing a cell moves
+  /// focus back to the note editor after the first keystroke and the
+  /// following characters are typed into the note, outside the table. The
+  /// notification still rebuilds the editor (so the embed receives its new
+  /// document node), unlike `ignoreFocus: true`, which skips that rebuild and
+  /// leaves a stale node offset.
+  void _replaceTextKeepingCellFocus(
+    QuillController controller,
+    int index,
+    int length,
+    Object? data,
+    TextSelection? selection,
+  ) {
+    final previous = controller.skipRequestKeyboard;
+    controller.skipRequestKeyboard = true;
+    try {
+      controller.replaceText(index, length, data, selection);
+    } finally {
+      // Some platforms/paths (keyboard already considered visible) never
+      // consume the flag; don't leave it armed for the next focus request.
+      if (controller.skipRequestKeyboard) {
+        controller.skipRequestKeyboard = previous;
+      }
+    }
   }
 
   void _onCellChanged(int row, int column, String value) {
@@ -334,7 +399,8 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
         offset + 1 < plain.length && plain[offset + 1] == '\n';
     final deleteLength = hasFollowingNewline && documentLength > 2 ? 2 : 1;
     final newMaxOffset = math.max(0, documentLength - deleteLength - 1);
-    controller.replaceText(
+    _replaceTextKeepingCellFocus(
+      controller,
       offset,
       deleteLength,
       '',
@@ -400,10 +466,13 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
                     final available = constraints.maxWidth.isFinite
                         ? constraints.maxWidth
                         : 520.0;
-                    final cellWidth =
-                        ((available - actionWidth) / table.columnCount)
-                            .clamp(120.0, 260.0)
-                            .toDouble();
+                    // Fill the available width: the old 260px cap left a
+                    // large empty strip inside the card on the right. Only
+                    // tables with many columns need horizontal scrolling.
+                    final cellWidth = math.max(
+                      96.0,
+                      (available - actionWidth) / table.columnCount,
+                    );
                     final gridWidth =
                         cellWidth * table.columnCount + actionWidth;
                     return SingleChildScrollView(
@@ -458,12 +527,18 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
     final palette = context.palette;
     return Container(
       height: 44,
-      color: palette.surfaceMuted.withValues(alpha: 0.45),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted.withValues(alpha: 0.45),
+        border: Border(bottom: BorderSide(color: palette.divider)),
+      ),
       child: Row(
         children: [
           for (var column = 0; column < table.columnCount; column++)
-            SizedBox(
+            Container(
               width: cellWidth,
+              decoration: BoxDecoration(
+                border: Border(right: BorderSide(color: palette.divider)),
+              ),
               child: Center(
                 child: IconButton(
                   key: ValueKey('table-remove-column-$column'),
@@ -509,49 +584,80 @@ class _TableEmbedWidgetState extends State<TableEmbedWidget> {
             Listener(
               behavior: HitTestBehavior.translucent,
               onPointerUp: (_) => _focusCell(rowIndex, column),
-              child: Container(
-                width: cellWidth,
-                decoration: BoxDecoration(
-                  color: isHeader ? palette.surfaceMuted : palette.surface,
-                  border: Border(
-                    right: BorderSide(color: palette.divider),
-                    bottom: BorderSide(color: palette.divider),
+              child: ListenableBuilder(
+                listenable: _focusNodes[rowIndex][column],
+                builder: (context, child) {
+                  final focused = _focusNodes[rowIndex][column].hasFocus;
+                  return Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      child!,
+                      if (focused)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+                child: Container(
+                  width: cellWidth,
+                  constraints: const BoxConstraints(minHeight: 44),
+                  decoration: BoxDecoration(
+                    color: isHeader ? palette.surfaceMuted : palette.surface,
+                    border: Border(
+                      right: BorderSide(color: palette.divider),
+                      bottom: BorderSide(color: palette.divider),
+                    ),
                   ),
-                ),
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: (node, event) =>
-                      _handleCellKey(rowIndex, column, event),
-                  child: TextField(
-                    key: ValueKey('table-cell-$rowIndex-$column'),
-                    controller: _controllers[rowIndex][column],
-                    focusNode: _focusNodes[rowIndex][column],
-                    readOnly: readOnly,
-                    maxLines: null,
-                    minLines: 1,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: TextInputAction.next,
-                    style: context.texts.bodySmall?.copyWith(
-                      fontSize: 13,
-                      height: 1.35,
-                      fontWeight: isHeader ? FontWeight.w600 : FontWeight.w400,
-                      color: palette.ink,
-                    ),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 9,
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: (node, event) =>
+                        _handleCellKey(rowIndex, column, event),
+                    child: TextField(
+                      key: ValueKey('table-cell-$rowIndex-$column'),
+                      controller: _controllers[rowIndex][column],
+                      focusNode: _focusNodes[rowIndex][column],
+                      readOnly: readOnly,
+                      maxLines: null,
+                      minLines: 1,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.next,
+                      onEditingComplete: readOnly
+                          ? null
+                          : () => _moveCellDown(rowIndex, column),
+                      style: context.texts.bodySmall?.copyWith(
+                        fontSize: 13.5,
+                        height: 1.35,
+                        fontWeight: isHeader
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: palette.ink,
                       ),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
+                      onChanged: readOnly
+                          ? null
+                          : (value) => _onCellChanged(rowIndex, column, value),
                     ),
-                    onChanged: readOnly
-                        ? null
-                        : (value) => _onCellChanged(rowIndex, column, value),
                   ),
                 ),
               ),

@@ -397,10 +397,16 @@ class _FakeVaultStorage extends VaultStorage {
 }
 
 class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
-  _FakeVaultDatabaseInstaller({required this.requiresSeparateDatabase});
+  _FakeVaultDatabaseInstaller({
+    required this.requiresSeparateDatabase,
+    this.canInstallSeparateDatabase = false,
+  });
 
   @override
   final bool requiresSeparateDatabase;
+
+  @override
+  final bool canInstallSeparateDatabase;
 
   int installCalls = 0;
   int reloadCalls = 0;
@@ -800,6 +806,70 @@ void main() {
     expect(titles, contains('Nota do cofre A'));
     expect(titles, isNot(contains('Nota do cofre B')));
     expect(await database.allRecoveryPoints(), isEmpty);
+  });
+
+  test('onboarding restore with a closed current database installs separately instead of touching it', () async {
+    // Regression: on the web, first-run restore runs while the current
+    // database is suspended (its lazy opener waits for the vault key
+    // that only adoption supplies). Reading it before installing would
+    // spin forever; the restore must go through the separate-database
+    // installer without touching the closed database.
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    final storage = _FakeVaultStorage();
+    final installer = _FakeVaultDatabaseInstaller(
+      requiresSeparateDatabase: false,
+      canInstallSeparateDatabase: true,
+    );
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+        vaultStorageProvider.overrideWithValue(storage),
+        vaultDatabaseInstallerProvider.overrideWithValue(installer),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final vaultB = await crypto.createVault(password: 'senha-cofre-b');
+
+    await remote.createNote(
+      title: 'Nota restaurada no onboarding',
+      content: '[{"insert":"restaurada\\n"}]',
+    );
+    final bytes = await SnapshotFile.seal(
+      document: await SnapshotDocument.capture(remote),
+      metadata: vaultB.metadata,
+      masterKey: vaultB.masterKey,
+    );
+
+    // Suspended like VaultController does when no vault exists yet.
+    await database.close();
+    expect(database.isClosed, isTrue);
+    await Future<void>.delayed(Duration.zero);
+
+    final controller = container.read(backupControllerProvider.notifier);
+    final outcome = await controller
+        .restoreBytes(bytes: bytes, password: 'senha-cofre-b')
+        .timeout(const Duration(seconds: 20));
+
+    expect(outcome.adoptedVault, isTrue);
+    expect(outcome.metadata.vaultId, vaultB.metadata.vaultId);
+    expect(installer.installCalls, 1);
+    expect(installer.reloadCalls, 1);
+    expect(installer.installedMetadata?.vaultId, vaultB.metadata.vaultId);
+    expect(
+      installer.installedDocument!.notes.map((row) => row['title']),
+      contains('Nota restaurada no onboarding'),
+    );
+    expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
   });
 
   test(

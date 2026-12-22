@@ -57,7 +57,7 @@ is in [AUDIT_PACKAGE.md](AUDIT_PACKAGE.md).
 | Primitive vectors | AAD tampering rejected | Done |
 | Nonce/salt | Formal uniqueness argument documented in `docs/SECURITY.md` | Done |
 | Web XSS | CSP allowlist without CDN, no inline scripts, self-hosted Tesseract.js runtime, and SRI-pinned loader | Done |
-| Web XSS | Trusted Types (`require-trusted-types-for 'script'`) with policy allowlist (`flutter-js`, `flutter-engine`, `gis-dart`, `flutter-tesseract`, `flutter-tesseract-worker`) | Done |
+| Web XSS | Trusted Types (`require-trusted-types-for 'script'`) with policy allowlist (`flutter-js`, `flutter-engine`, `gis-dart`, `goog#html`, `flutter-tesseract`, `flutter-tesseract-worker`) | Done |
 | Biometric cache | MK bound to OS biometric access control (Android Keystore strong biometric per operation; Apple Keychain `biometryCurrentSet`, device-only) | Done |
 | External audit | Independent review of the design and implementation | **Pending** |
 | Side channels | Argon2/AES timing and memory review | Documented; external review pending |

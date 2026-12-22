@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/app_config.dart';
 
 void main() {
   String webIndexCsp() {
@@ -27,6 +28,12 @@ void main() {
     expect(csp, contains("base-uri 'self'"));
     expect(csp, contains('https://accounts.google.com'));
     expect(csp, contains("'wasm-unsafe-eval'"));
+    // The file picker reads the picked file back through a same-origin
+    // blob: URL (cross_file XHR); without blob: in connect-src the web
+    // restore/import pickers fail with "Could not load Blob from its URL".
+    final connectSrc =
+        RegExp(r'connect-src[^;]*').firstMatch(csp)?.group(0) ?? '';
+    expect(connectSrc, contains('blob:'));
     expect(csp, isNot(contains('cdn.jsdelivr.net')));
   });
 
@@ -38,11 +45,16 @@ void main() {
       'flutter-js',
       'flutter-engine',
       'gis-dart',
+      'goog#html',
       'flutter-tesseract',
       'flutter-tesseract-worker',
     ]) {
       expect(csp, contains(policy));
     }
+    // The Google Identity Services client injects its own stylesheet and
+    // otherwise fails to initialize (blocking Drive sign-in on web).
+    final styleSrc = RegExp(r'style-src[^;]*').firstMatch(csp)?.group(0) ?? '';
+    expect(styleSrc, contains('https://accounts.google.com'));
     final scriptSrc =
         RegExp(r'script-src[^;]*').firstMatch(csp)?.group(0) ?? '';
     expect(scriptSrc, isNot(contains("'unsafe-inline'")));
@@ -89,6 +101,56 @@ void main() {
     expect(browserCheck, contains('tesseract-core-simd.wasm.js'));
     expect(browserCheck, contains('assets/assets/tessdata'));
     expect(browserCheck, isNot(contains('cdn.jsdelivr.net')));
+  });
+
+  test('stale service workers are cleaned up before the Flutter bootstrap', () {
+    // Older builds registered a Flutter service worker whose activation
+    // force-navigates every client; served with changing bytes that loops
+    // page reloads forever. sw_cleanup.js runs before flutter_bootstrap.js,
+    // unregisters any root-scope worker, and hides getRegistration() so the
+    // bootstrap never re-registers one.
+    final html = File('web/index.html').readAsStringSync();
+    final cleanup = html.indexOf('<script src="sw_cleanup.js');
+    final bootstrap = html.indexOf('<script src="flutter_bootstrap.js');
+    expect(cleanup, isNonNegative);
+    expect(bootstrap, isNonNegative);
+    expect(cleanup, lessThan(bootstrap));
+
+    final script = File('web/sw_cleanup.js');
+    expect(script.existsSync(), isTrue);
+    final source = script.readAsStringSync();
+    expect(source, contains('getRegistration'));
+    expect(source, contains('unregister'));
+    expect(source, contains('rootScope'));
+    expect(source, contains('caches.delete'));
+  });
+
+  test('entrypoint and helpers are cache-busted by app version', () {
+    // A new index.html must never run a stale main.dart.js left in the
+    // browser cache (that kept the old restore deadlock alive after a CSS/CSP
+    // fix): the bootstrap appends the version to main.dart.js, and both web
+    // scripts carry the version so the deployment refreshes them together.
+    final html = File('web/index.html').readAsStringSync();
+    final version = AppConfig.appVersion;
+    expect(html, contains('<script src="sw_cleanup.js?v=$version"></script>'));
+    expect(
+      html,
+      contains(
+        '<script src="flutter_bootstrap.js?v=$version" async=""></script>',
+      ),
+    );
+
+    final bootstrap = File('web/flutter_bootstrap.js');
+    expect(bootstrap.existsSync(), isTrue);
+    final source = bootstrap.readAsStringSync();
+    expect(source, contains('{{flutter_js}}'));
+    expect(source, contains('{{flutter_build_config}}'));
+    expect(source, contains('version.json'));
+    expect(source, contains("cache: 'no-store'"));
+    expect(source, contains("build.mainJsPath + '?v=' + version"));
+    // The custom bootstrap must not register/reload any service worker.
+    expect(source, isNot(contains('serviceWorkerSettings')));
+    expect(source, isNot(contains('serviceWorkerUrl')));
   });
 
   test('hosting layer denies framing via HTTP headers', () {

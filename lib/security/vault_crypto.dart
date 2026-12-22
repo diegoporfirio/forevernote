@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:cryptography/dart.dart' show DartArgon2id;
 
 import '../l10n/app_strings.dart';
 
@@ -288,15 +289,25 @@ class VaultCrypto {
     return bytes;
   }
 
+  /// Blocks processed between event-loop yields during password key
+  /// derivation. The package default (500) yields hundreds of times per
+  /// derivation; on the web each yield costs a timer tick (clamped to ~4ms in
+  /// the foreground and ~1s in background tabs), which made a slow machine's
+  /// restore/unlock spinner look frozen for minutes. 4096 keeps the UI
+  /// responsive with an order of magnitude fewer timer waits. Output is
+  /// identical regardless of this scheduling value.
+  static const int _argon2BlocksPerChunk = 4096;
+
   Future<SecretKey> _derivePasswordKey(
     String password,
     KdfParams params,
   ) async {
-    final algorithm = Argon2id(
+    final algorithm = DartArgon2id(
       memory: params.memoryKib,
       iterations: params.iterations,
       parallelism: params.parallelism,
       hashLength: params.hashLength,
+      blocksPerProcessingChunk: _argon2BlocksPerChunk,
     );
     final passwordBytes = utf8.encode(password);
     final passwordKey = SecretKey(passwordBytes);

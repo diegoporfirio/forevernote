@@ -31,6 +31,13 @@ class GoogleSignInAuthService implements GoogleAuthService {
   StreamSubscription<GoogleSignInAuthenticationEvent>? _events;
   bool _webSdkTimedOut = false;
 
+  /// Upper bound for a silent (non-interactive) authorization lookup. The
+  /// web GIS token client has no error path when its iframe/callback never
+  /// answers, so without a bound every silent Drive call (startup restore,
+  /// refresh, download) would spin forever. A timeout is treated as "no
+  /// silent session", which surfaces the normal reconnect flow instead.
+  Duration silentAuthorizationTimeout = const Duration(seconds: 30);
+
   static const List<String> _scopes = [AppConfig.driveScope];
 
   bool get _usesAccountlessAuthorization =>
@@ -327,7 +334,10 @@ class GoogleSignInAuthService implements GoogleAuthService {
   Future<GoogleSignInClientAuthorization?> _silentAuthorization() async {
     try {
       return await GoogleSignIn.instance.authorizationClient
-          .authorizationForScopes(_scopes);
+          .authorizationForScopes(_scopes)
+          .timeout(silentAuthorizationTimeout);
+    } on TimeoutException {
+      return null;
     } on Exception {
       return null;
     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/services/backup/google_auth_base.dart';
@@ -10,6 +12,7 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   AuthenticationResults? authenticateResult;
   ClientAuthorizationTokenData? authorization;
   bool authorizationLookupThrows = false;
+  bool authorizationLookupHangs = false;
   bool authorizeScopesThrows = false;
   int initCalls = 0;
   int initFailures = 0;
@@ -80,6 +83,9 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
       );
     }
     nonInteractiveAuthorizationCalls++;
+    if (authorizationLookupHangs) {
+      return Completer<ClientAuthorizationTokenData?>().future;
+    }
     if (authorizationLookupThrows) {
       throw const GoogleSignInException(
         code: GoogleSignInExceptionCode.unknownError,
@@ -183,6 +189,25 @@ void main() {
 
       expect(await service.hasSavedSession(), isTrue);
       expect(platform.lightweightCalls, 0);
+      expect(platform.nonInteractiveAuthorizationCalls, 1);
+      expect(platform.interactiveAuthorizationCalls, 0);
+    },
+  );
+
+  test(
+    'silent authorization that never answers times out as no session',
+    () async {
+      // Regression: the web GIS silent token request has no error path
+      // when its callback never fires; without a bound, startup/refresh
+      // Drive calls spin forever instead of reporting no saved session.
+      platform.lightweightResult = _account;
+      platform.authorizationLookupHangs = true;
+      service.silentAuthorizationTimeout = const Duration(milliseconds: 100);
+
+      expect(
+        await service.hasSavedSession().timeout(const Duration(seconds: 5)),
+        isFalse,
+      );
       expect(platform.nonInteractiveAuthorizationCalls, 1);
       expect(platform.interactiveAuthorizationCalls, 0);
     },

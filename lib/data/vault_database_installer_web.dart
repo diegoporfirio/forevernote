@@ -8,7 +8,6 @@ import '../security/vault_models.dart';
 import '../services/backup/snapshot_document.dart';
 import 'app_database.dart';
 import 'database_key_derivation.dart';
-import 'database_key_gate_web.dart';
 import 'database_key_store.dart';
 import 'vault_database_installer_base.dart';
 import 'web_database_name.dart';
@@ -19,17 +18,23 @@ VaultDatabaseInstaller createVaultDatabaseInstaller() =>
 
 /// Installs a restored vault into its own scoped IndexedDB database.
 ///
-/// On the web the database connection is already open and bound to the key of
-/// the vault that was unlocked. Writing a restored document from another vault
-/// through that connection would store vault B's data inside vault A's
-/// database. Instead, the restored document is sealed into vault B's scoped
-/// database with B's derived key and the app is reloaded so the bootstrap
-/// opens it.
+/// On the web each vault lives in its own scoped database, so an adopted
+/// restore can never be written through the current connection: when a vault
+/// is unlocked that connection is bound to vault A's key and writing vault
+/// B's document through it would store B's data inside A's database, and
+/// while the vault is locked or absent (onboarding) the connection is
+/// suspended and its lazy opener waits for database keys that only the
+/// adoption itself can supply, so reading it first would spin forever.
+/// Instead, the restored document is sealed into vault B's scoped database
+/// with B's derived key and the app is reloaded so the bootstrap opens it.
 class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
   const WebVaultDatabaseInstaller();
 
   @override
-  bool get requiresSeparateDatabase => DatabaseKeyGate.instance.isUnlocked;
+  bool get requiresSeparateDatabase => true;
+
+  @override
+  bool get canInstallSeparateDatabase => true;
 
   @override
   Future<void> installRestoredVault({
@@ -48,12 +53,13 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
     try {
       fileSystem = await IndexedDbFileSystem.open(dbName: target);
       sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
-      raw = openEncryptedWebDatabase(sqlite3, fileSystem, key);
-      await verifyEncryptedWebDatabase(raw);
+      raw = await openVerifiedEncryptedWebDatabase(sqlite3, fileSystem, key);
     } catch (_) {
       raw?.close();
+      raw = null;
       if (fileSystem != null) {
         await fileSystem.close();
+        fileSystem = null;
       }
       if (!existed) {
         rethrow;
@@ -72,18 +78,21 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
         try {
           fileSystem = await IndexedDbFileSystem.open(dbName: target);
           sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
-          raw = openEncryptedWebDatabase(sqlite3, fileSystem, legacyHex);
-          await verifyEncryptedWebDatabase(raw);
+          raw = await openVerifiedEncryptedWebDatabase(
+            sqlite3,
+            fileSystem,
+            legacyHex,
+          );
           await rekeyEncryptedWebDatabase(raw, key);
           await const DatabaseKeyStore().deleteStoredKey();
           preserved = true;
         } catch (_) {
           raw?.close();
+          raw = null;
           if (fileSystem != null) {
             await fileSystem.close();
+            fileSystem = null;
           }
-          raw = null;
-          fileSystem = null;
         }
       }
       if (!preserved) {
@@ -96,8 +105,7 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
         await IndexedDbFileSystem.deleteDatabase(target);
         fileSystem = await IndexedDbFileSystem.open(dbName: target);
         sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
-        raw = openEncryptedWebDatabase(sqlite3, fileSystem, key);
-        await verifyEncryptedWebDatabase(raw);
+        raw = await openVerifiedEncryptedWebDatabase(sqlite3, fileSystem, key);
       }
     }
 

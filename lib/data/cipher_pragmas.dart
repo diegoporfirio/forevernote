@@ -1,3 +1,5 @@
+import 'dart:async';
+
 /// Pinned SQLCipher / SQLite3MultipleCiphers codec parameters.
 ///
 /// The codec strength of an existing database depends on these settings
@@ -22,9 +24,48 @@ const List<String> pinnedCipherPragmas = [
   "PRAGMA cipher_kdf_algorithm = 'PBKDF2_HMAC_SHA512';",
 ];
 
+/// Cipher configurations tried, in order, when opening an existing web
+/// database.
+///
+/// New databases use the pinned SQLCipher 4 parameters above. Databases created
+/// on the web before those parameters were pinned (0.22.9 and earlier) used
+/// SQLite3MultipleCiphers' compile-time defaults instead, so opening them with
+/// the pinned pragmas fails with "file is not a database". They must keep
+/// opening with the legacy defaults (no pragmas) instead of locking the user
+/// out of their vault.
+const List<List<String>> webCipherOpenPragmas = [
+  pinnedCipherPragmas,
+  <String>[],
+];
+
 /// Applies [pinnedCipherPragmas] through [execute], in order.
 void applyPinnedCipherPragmas(void Function(String sql) execute) {
   for (final pragma in pinnedCipherPragmas) {
     execute(pragma);
   }
+}
+
+/// Tries [tryOpen] with each configuration in [webCipherOpenPragmas] and
+/// returns the first success, or rethrows the last error when all fail.
+Future<T> openWithWebCipherFallback<T>(
+  Future<T> Function(List<String> pragmas) tryOpen,
+) async {
+  Object? lastError;
+  StackTrace? lastStackTrace;
+  for (final pragmas in webCipherOpenPragmas) {
+    try {
+      return await tryOpen(pragmas);
+    } catch (error, stackTrace) {
+      lastError = error;
+      lastStackTrace = stackTrace;
+    }
+  }
+  final error = lastError;
+  final stackTrace = lastStackTrace;
+  if (error != null && stackTrace != null) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+  throw StateError(
+    'Não foi possível abrir o banco criptografado do navegador.',
+  );
 }

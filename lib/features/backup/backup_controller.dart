@@ -8,6 +8,7 @@ import '../../core/formatting.dart';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
 import '../../data/restore_staging.dart';
+import '../../data/vault_database_installer.dart';
 import '../../l10n/app_strings.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_crypto.dart';
@@ -1456,7 +1457,7 @@ class BackupController extends Notifier<BackupState> {
     final adopted =
         session == null || session.metadata.vaultId != file.metadata.vaultId;
     final installer = ref.read(vaultDatabaseInstallerProvider);
-    if (adopted && installer.requiresSeparateDatabase) {
+    if (_adoptedRestoreUsesSeparateInstaller(adopted, installer)) {
       // The open database belongs to the previous vault (with its own key on
       // the web). The restored vault must be installed into its own scoped
       // database; never write it through the current connection.
@@ -1550,6 +1551,22 @@ class BackupController extends Notifier<BackupState> {
       attachmentCount: document.attachmentCount,
       token: token,
     );
+  }
+
+  /// Whether an adopted restore must go through the separate-database
+  /// installer instead of the currently open database. Besides the
+  /// installer's own requirement, a closed/suspended current database can
+  /// never receive the restored document first: on the web its lazy opener
+  /// waits for the vault key that only adoption supplies, so touching it
+  /// before adopting would hang forever. Platforms whose installer cannot
+  /// write a separate database (native) keep the current-database path.
+  bool _adoptedRestoreUsesSeparateInstaller(
+    bool adopted,
+    VaultDatabaseInstaller installer,
+  ) {
+    return adopted &&
+        (installer.requiresSeparateDatabase ||
+            (_db.isClosed && installer.canInstallSeparateDatabase));
   }
 
   Future<Uint8List?> _resolveRestoreMasterKey({
@@ -1669,7 +1686,7 @@ class BackupController extends Notifier<BackupState> {
         final installer = ref.read(vaultDatabaseInstallerProvider);
         final canStream =
             file.formatVersion == SnapshotFile.currentVersion &&
-            !(adopted && installer.requiresSeparateDatabase);
+            !_adoptedRestoreUsesSeparateInstaller(adopted, installer);
         if (!canStream) {
           // Legacy v1 files and web adopted-vault installs keep the
           // in-memory path (the installer API takes a decoded document).

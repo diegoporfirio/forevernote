@@ -16,6 +16,9 @@ class NativeVaultDatabaseInstaller implements VaultDatabaseInstaller {
   bool get requiresSeparateDatabase => false;
 
   @override
+  bool get canInstallSeparateDatabase => false;
+
+  @override
   Future<void> installRestoredVault({
     required SnapshotDocument document,
     required VaultMetadata metadata,

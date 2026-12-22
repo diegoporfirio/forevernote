@@ -4,6 +4,102 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.30] - 2026-12-22
+
+### Fixed
+
+- Web vaults created before the SQLCipher codec parameters were pinned
+  (0.22.9 and earlier) can be unlocked again. Opening an existing database
+  now tries the pinned SQLCipher 4 parameters first and then falls back to
+  SQLite3MultipleCiphers' legacy compile-time defaults, instead of failing
+  with “file is not a database” after locking or reloading. New databases
+  keep the pinned parameters; legacy-key migration and adopted-restore paths
+  also open old databases.
+- Version bumped to `0.22.30+56`.
+
+## [0.22.29] - 2026-12-22
+
+### Fixed
+
+- Table cells are editable on the web again: Quill's raw editor requests
+  keyboard focus on every controller notification, so after the first
+  keystroke in a cell focus jumped back to the note editor and the remaining
+  characters were typed outside the table. Embed updates now suppress that
+  request (`skipRequestKeyboard`) while still rebuilding the editor so the
+  embed receives its new document node/offset.
+- Table editing UX: cells fill the available width (no empty strip on the
+  right), the focused cell gets a visible outline, rows keep a 44dp touch
+  height, and Tab / Enter (`TextInputAction.next`) move focus between cells
+  inside the table (Enter moves down a row and wraps) instead of escaping to
+  the toolbar or leaving the note editor take focus.
+- Version bumped to `0.22.29+55`.
+
+## [0.22.28] - 2026-12-22
+
+### Fixed
+
+- Google Drive sign-in on web no longer has its Google Identity Services
+  client blocked by the app's CSP: the Trusted Types allowlist now includes
+  the policy GIS creates (`goog#html`) and `style-src` allows
+  `https://accounts.google.com` for the stylesheet GIS injects
+  (`/gsi/style`). Without these, the console logged
+  `Creating a TrustedTypePolicy named 'goog#html' violates ...` and
+  `Loading the stylesheet 'https://accounts.google.com/gsi/style' violates
+  ...`, and Drive could not connect.
+- Version bumped to `0.22.28+54`.
+
+## [0.22.27] - 2026-12-22
+
+### Fixed
+
+- Deploys no longer run a stale `main.dart.js`: a custom
+  `web/flutter_bootstrap.js` appends the build version from `version.json` to
+  the entrypoint URL (`main.dart.js?v=0.22.27+53`) and never registers a
+  service worker. Previously a new `index.html` (with the CSP fix that lets
+  “Escolher .fnec” work) could load an old cached `main.dart.js` whose restore
+  path still deadlocked on the suspended web database, leaving “Restaurando…”
+  spinning forever.
+- `sw_cleanup.js` also clears the old Flutter service-worker Cache Storage.
+- `index.html` cache-busts `sw_cleanup.js` and `flutter_bootstrap.js` with the
+  app version.
+- Password key derivation (Argon2id) yields every 4096 blocks instead of the
+  package default 500: identical output, about half the wall-clock time on
+  web (4.0s → 2.0s in a desktop browser benchmark) and far fewer timer waits
+  when the tab is backgrounded.
+- Version bumped to `0.22.27+53`.
+
+## [0.22.26] - 2026-12-22
+
+### Fixed
+
+- Web page reload loop after deploying a new build: browsers that still had
+  a service worker registered by older Flutter builds kept being
+  force-navigated on every load when the worker activated. `sw_cleanup.js`
+  now runs before the Flutter bootstrap, unregisters any leftover
+  root-scope service worker, and hides `getRegistration()` so the bootstrap
+  never re-registers one (the app does not use a service worker for its own
+  assets; sub-path registrations such as notifications are untouched).
+- Web local `.fnec` file picker (“Escolher .fnec”) now works: the CSP
+  `connect-src` allows `blob:`, which the file picker needs to read the
+  picked file back in the same origin.
+- Version bumped to `0.22.26+52`.
+
+## [0.22.25] - 2026-12-22
+
+### Fixed
+
+- Web first-run restore (“Traga seu cofre de volta”) no longer spins forever:
+  while no vault exists the current database is suspended and its lazy opener
+  waits for the vault key that only adoption can supply, so the previous code
+  deadlocked trying to capture/restore through it before adopting. Adopted
+  restores on the web now always install into the restored vault’s own scoped
+  database, and the backup controller also routes closed-database adopted
+  restores through the separate installer when the platform supports it.
+- Silent Google authorization lookups are bounded (30s): a GIS token request
+  that never answers now surfaces as “no saved session” instead of leaving
+  startup/refresh/download spinning forever.
+- Version bumped to `0.22.25+51`.
+
 ## [0.22.24] - 2026-12-22
 
 ### Fixed
