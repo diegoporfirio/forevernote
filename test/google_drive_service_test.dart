@@ -9,6 +9,8 @@ import 'package:forevernote/services/backup/google_drive_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
 import 'package:forevernote/services/sync/sync_manifest.dart';
+import 'package:googleapis_auth/googleapis_auth.dart'
+    show AccessDeniedException;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -491,6 +493,54 @@ void main() {
 
     await expectLater(service.listSnapshots(), throwsA(isA<DriveException>()));
     expect(server.transientFailures, 4);
+  });
+
+  test('maps a 401 Drive response to an expired Google session', () async {
+    final auth = _FakeAuth(
+      MockClient((request) async {
+        return http.Response(
+          '{"error":{"code":401,"message":"invalid_token"}}',
+          401,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final service = GoogleDriveService(
+      auth,
+      retryDelays: const [Duration.zero, Duration.zero],
+    );
+
+    await expectLater(
+      service.listSnapshots(),
+      throwsA(
+        isA<GoogleAuthException>().having(
+          (error) => error.message,
+          'message',
+          anyOf(contains('expirou'), contains('expired')),
+        ),
+      ),
+    );
+  });
+
+  test('maps an AccessDeniedException to an expired Google session', () async {
+    final auth = _FakeAuth(
+      MockClient((request) async {
+        throw AccessDeniedException(
+          'Access was denied (www-authenticate header was: '
+          'Bearer realm="https://accounts.google.com/", '
+          'error="invalid_token").',
+        );
+      }),
+    );
+    final service = GoogleDriveService(
+      auth,
+      retryDelays: const [Duration.zero, Duration.zero],
+    );
+
+    await expectLater(
+      service.listSnapshots(),
+      throwsA(isA<GoogleAuthException>()),
+    );
   });
 
   test('paginates through all snapshots and deltas', () async {

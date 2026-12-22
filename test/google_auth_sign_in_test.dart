@@ -5,6 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/services/backup/google_auth_base.dart';
 import 'package:forevernote/services/backup/google_auth_sign_in.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
+import 'package:googleapis_auth/googleapis_auth.dart'
+    show AccessDeniedException;
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
@@ -21,6 +25,7 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   int nonInteractiveAuthorizationCalls = 0;
   int interactiveAuthorizationCalls = 0;
   int signOutCalls = 0;
+  final List<String> clearedTokens = [];
   final List<ClientAuthorizationTokensForScopesParameters>
   clientAuthorizationRequests = [];
 
@@ -105,7 +110,12 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   @override
   Future<void> clearAuthorizationToken(
     ClearAuthorizationTokenParams params,
-  ) async {}
+  ) async {
+    clearedTokens.add(params.accessToken);
+    if (authorization?.accessToken == params.accessToken) {
+      authorization = null;
+    }
+  }
 
   @override
   Future<void> signOut(SignOutParams params) async {
@@ -117,8 +127,21 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
 }
 
 class _TestGoogleSignInAuthService extends GoogleSignInAuthService {
+  _TestGoogleSignInAuthService({super.isWeb, super.httpClientFactory});
+
   @override
   bool get isConfigured => true;
+}
+
+class _ThrowingHttpClient extends http.BaseClient {
+  _ThrowingHttpClient(this.error);
+
+  final Object error;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    return Future<http.StreamedResponse>.error(error);
+  }
 }
 
 const _account = AuthenticationResults(
@@ -370,5 +393,111 @@ void main() {
     expect(platform.lightweightCalls, 1);
     expect(platform.nonInteractiveAuthorizationCalls, 1);
     expect(platform.interactiveAuthorizationCalls, 0);
+  });
+
+  test(
+    'web reads the current plugin token instead of reusing an expired one',
+    () async {
+      final web = _TestGoogleSignInAuthService(isWeb: true);
+      addTearDown(web.dispose);
+      platform.authorization = const ClientAuthorizationTokenData(
+        accessToken: 'expiring-token',
+      );
+
+      expect(await web.hasSavedSession(), isTrue);
+      final first = await web.client();
+      first.close();
+
+      // Once the GIS token expires, the web plugin reports no silent token.
+      platform.authorization = null;
+
+      expect(await web.hasSavedSession(), isFalse);
+      await expectLater(
+        web.client(),
+        throwsA(
+          isA<GoogleAuthException>().having(
+            (error) => error.message,
+            'message',
+            anyOf(contains('expirou'), contains('expired')),
+          ),
+        ),
+      );
+      expect(platform.interactiveAuthorizationCalls, 0);
+    },
+  );
+
+  test(
+    'web interactive reconnect asks GIS for a fresh token after expiry',
+    () async {
+      final web = _TestGoogleSignInAuthService(isWeb: true);
+      addTearDown(web.dispose);
+      platform.authorization = const ClientAuthorizationTokenData(
+        accessToken: 'old-token',
+      );
+      expect(await web.hasSavedSession(), isTrue);
+      platform.authorization = null;
+
+      final client = await web.client(interactive: true);
+      client.close();
+
+      expect(platform.interactiveAuthorizationCalls, 1);
+      expect(await web.hasSavedSession(), isTrue);
+    },
+  );
+
+  test(
+    'web rejected access token is cleared and surfaces an expired session',
+    () async {
+      final web = _TestGoogleSignInAuthService(
+        isWeb: true,
+        httpClientFactory: () => MockClient((request) async {
+          return http.Response(
+            '',
+            401,
+            headers: {
+              'www-authenticate':
+                  'Bearer realm="https://accounts.google.com/", '
+                  'error="invalid_token"',
+            },
+          );
+        }),
+      );
+      addTearDown(web.dispose);
+      platform.authorization = const ClientAuthorizationTokenData(
+        accessToken: 'rejected-token',
+      );
+      final client = await web.client();
+      addTearDown(client.close);
+
+      await expectLater(
+        client.get(Uri.parse('https://www.googleapis.com/drive/v3/files')),
+        throwsA(
+          isA<GoogleAuthException>().having(
+            (error) => error.message,
+            'message',
+            anyOf(contains('expirou'), contains('expired')),
+          ),
+        ),
+      );
+
+      expect(platform.clearedTokens, contains('rejected-token'));
+      expect(platform.authorization, isNull);
+      expect(await web.hasSavedSession(), isFalse);
+    },
+  );
+
+  test('SignInAuthClient maps googleapis AccessDeniedException', () async {
+    var rejected = 0;
+    final client = SignInAuthClient(
+      _ThrowingHttpClient(AccessDeniedException('invalid_token')),
+      onAccessDenied: () async => rejected++,
+    );
+    addTearDown(client.close);
+
+    await expectLater(
+      client.get(Uri.parse('https://www.googleapis.com/drive/v3/files')),
+      throwsA(isA<GoogleAuthException>()),
+    );
+    expect(rejected, 1);
   });
 }

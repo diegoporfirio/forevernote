@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.31] - 2026-12-22
+
+### Fixed
+
+- Google Drive on the web no longer reuses an expired GIS access token from
+  memory: each check reads the plugin's expiry-aware token, so an hour-old
+  token is no longer sent until the API rejects it with `invalid_token`.
+  Reconnecting (or clicking Conectar) requests a fresh token.
+- A rejected Drive token (`AccessDeniedException` / HTTP 401, including
+  `www-authenticate: ... error="invalid_token"`) now clears the cached token
+  in the Google Sign-In plugin and shows “A sessão do Google expirou. Entre
+  novamente.”, returning the backup screen to the disconnected state instead
+  of repeating the raw Drive error banner.
+- Version bumped to `0.22.31+57`.
+
 ## [0.22.30] - 2026-12-22
 
 ### Fixed

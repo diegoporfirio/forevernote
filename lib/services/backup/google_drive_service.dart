@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:googleapis_auth/googleapis_auth.dart'
+    show AccessDeniedException;
 import 'package:http/http.dart' as http;
 
 import '../../core/app_config.dart';
@@ -49,6 +51,10 @@ DriveException _driveError(
   String message, [
   Map<String, Object?> args = const <String, Object?>{},
 ]) => DriveException(AppStrings.tr(message, args: args));
+
+GoogleAuthException _sessionExpired() => GoogleAuthException(
+  AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
+);
 
 /// Canonical `vault.json` bytes for [metadata]: the exact encoding
 /// [GoogleDriveService.uploadVaultMetadata] writes, derived from the
@@ -120,11 +126,16 @@ class GoogleDriveService {
         final api = drive.DriveApi(client);
         return await action(api);
       } on drive.DetailedApiRequestError catch (error) {
+        if (error.status == 401) {
+          throw _sessionExpired();
+        }
         if (_isRetryableStatus(error.status) && attempt < retryDelays.length) {
           retryDelay = retryDelays[attempt];
         } else {
           throw _driveError(_describe(error));
         }
+      } on AccessDeniedException {
+        throw _sessionExpired();
       } on GoogleAuthException {
         rethrow;
       } on DriveException {
@@ -890,6 +901,9 @@ class GoogleDriveService {
         }
         return;
       } on drive.DetailedApiRequestError catch (error) {
+        if (error.status == 401) {
+          throw _sessionExpired();
+        }
         if (!yielded &&
             _isRetryableStatus(error.status) &&
             attempt < retryDelays.length) {
@@ -897,6 +911,8 @@ class GoogleDriveService {
         } else {
           throw _driveError(_describe(error));
         }
+      } on AccessDeniedException {
+        throw _sessionExpired();
       } on GoogleAuthException {
         rethrow;
       } on DriveException {

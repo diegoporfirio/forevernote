@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:googleapis_auth/googleapis_auth.dart' as gapis;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,14 +13,21 @@ import 'google_auth_base.dart';
 /// Google login on platforms with support for the `google_sign_in` plugin:
 /// Android, iOS, macOS, and web.
 class GoogleSignInAuthService implements GoogleAuthService {
-  GoogleSignInAuthService({Future<SharedPreferences> Function()? preferences})
-    : _preferences = preferences ?? SharedPreferences.getInstance;
+  GoogleSignInAuthService({
+    Future<SharedPreferences> Function()? preferences,
+    @visibleForTesting bool? isWeb,
+    @visibleForTesting http.Client Function()? httpClientFactory,
+  }) : _preferences = preferences ?? SharedPreferences.getInstance,
+       _isWeb = isWeb ?? kIsWeb,
+       _httpClientFactory = httpClientFactory ?? http.Client.new;
 
   static const String _linkedKey = 'forevernote.google.drive.linked.v1';
   static const String _accountEmailKey =
       'forevernote.google.drive.account_email.v1';
 
   final Future<SharedPreferences> Function() _preferences;
+  final bool _isWeb;
+  final http.Client Function() _httpClientFactory;
 
   Future<void>? _initializing;
   SharedPreferences? _store;
@@ -41,11 +48,11 @@ class GoogleSignInAuthService implements GoogleAuthService {
   static const List<String> _scopes = [AppConfig.driveScope];
 
   bool get _usesAccountlessAuthorization =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !_isWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   bool get isConfigured => isGoogleAuthConfiguredForPlatform(
-    isWeb: kIsWeb,
+    isWeb: _isWeb,
     platform: defaultTargetPlatform,
     webClientId: AppConfig.googleWebClientId,
     androidClientId: AppConfig.googleAndroidClientId,
@@ -54,7 +61,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
   );
 
   @override
-  bool get requiresWebButton => kIsWeb;
+  bool get requiresWebButton => _isWeb;
 
   @override
   String? get accountEmail =>
@@ -63,13 +70,8 @@ class GoogleSignInAuthService implements GoogleAuthService {
   @override
   Future<bool> hasSavedSession() async {
     await restoreSession();
-    if (_usesAccountlessAuthorization) {
+    if (_usesAccountlessAuthorization || _isWeb) {
       return _authorization != null;
-    }
-    if (kIsWeb) {
-      // Web uses the OAuth token client directly; there is no separate
-      // GoogleSignInAccount that must exist first.
-      return await _webAuthorization() != null;
     }
     final account = _account;
     if (account == null) {
@@ -80,21 +82,20 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   @override
   Future<void> restoreSession() async {
-    if (kIsWeb) {
+    if (_isWeb) {
       await _ensureInitializedWithTimeout();
-    } else {
-      await _ensureInitialized();
-    }
-    if (kIsWeb) {
-      if (!_linked || _authorization != null) {
+      if (!_linked) {
+        _authorization = null;
         return;
       }
-      final authorization = await _silentAuthorization();
-      if (authorization != null) {
-        _authorization = authorization;
-      }
+      // The plugin keeps its own expiry-aware token cache. Re-read it on every
+      // check instead of trusting the last authorization held here: GIS access
+      // tokens expire after about an hour, and reusing the stale object sends
+      // invalid_token to Drive until the user reconnects.
+      _authorization = await _silentAuthorization();
       return;
     }
+    await _ensureInitialized();
     if (!_linked || _account != null || _authorization != null) {
       return;
     }
@@ -166,7 +167,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   String _clientIdForCurrentPlatform() {
     return googleClientIdForPlatform(
-      isWeb: kIsWeb,
+      isWeb: _isWeb,
       platform: defaultTargetPlatform,
       webClientId: AppConfig.googleWebClientId,
       androidClientId: AppConfig.googleAndroidClientId,
@@ -188,16 +189,16 @@ class GoogleSignInAuthService implements GoogleAuthService {
     }
 
     await restoreSession();
-    if (kIsWeb) {
+    if (_isWeb) {
       // On the web, request the Drive scope directly through the GIS token
       // client. This is one explicit popup from the connect button (login +
       // consent) and works without waiting for a separate GIS button sign-in.
-      final existing = await _webAuthorization();
+      final existing = _linked ? _authorization : null;
       if (existing != null) {
         if (interactive) {
           await _rememberConnected(_account?.email ?? _accountEmail);
         }
-        return existing.authClient(scopes: _scopes);
+        return _authorizedClient(existing);
       }
       if (!interactive) {
         throw GoogleAuthException(
@@ -207,7 +208,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
       final authorization = await _authorizeWithoutAccount();
       _authorization = authorization;
       await _rememberConnected(_account?.email ?? _accountEmail);
-      return authorization.authClient(scopes: _scopes);
+      return _authorizedClient(authorization);
     }
 
     var account = _account;
@@ -229,7 +230,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
     if (interactive) {
       await _rememberConnected(account.email);
     }
-    return authorization.authClient(scopes: _scopes);
+    return _authorizedClient(authorization);
   }
 
   /// The GIS web SDK loader has no error path: if the script is blocked or
@@ -246,18 +247,6 @@ class GoogleSignInAuthService implements GoogleAuthService {
       _webSdkTimedOut = true;
       throw GoogleAuthException(AppStrings.tr(message));
     }
-  }
-
-  Future<GoogleSignInClientAuthorization?> _webAuthorization() async {
-    final cached = _authorization;
-    if (cached != null) {
-      return cached;
-    }
-    final silent = await _silentAuthorization();
-    if (silent != null) {
-      _authorization = silent;
-    }
-    return silent;
   }
 
   Future<GoogleSignInClientAuthorization> _authorizeWithoutAccount() async {
@@ -296,7 +285,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
       if (interactive) {
         await _rememberConnected(_account?.email ?? _accountEmail);
       }
-      return silent.authClient(scopes: _scopes);
+      return _authorizedClient(silent);
     }
     _authorization = null;
 
@@ -315,7 +304,42 @@ class GoogleSignInAuthService implements GoogleAuthService {
     final authorization = await _authorize(account, interactive: true);
     _authorization = authorization;
     await _rememberConnected(account.email);
-    return authorization.authClient(scopes: _scopes);
+    return _authorizedClient(authorization);
+  }
+
+  http.Client _authorizedClient(GoogleSignInClientAuthorization authorization) {
+    final client = gapis.authenticatedClient(
+      _httpClientFactory(),
+      gapis.AccessCredentials(
+        gapis.AccessToken(
+          'Bearer',
+          authorization.accessToken,
+          DateTime.now().toUtc().add(const Duration(hours: 1)),
+        ),
+        null,
+        _scopes,
+      ),
+      closeUnderlyingClient: true,
+    );
+    return SignInAuthClient(
+      client,
+      onAccessDenied: () =>
+          _handleRejectedAuthorization(authorization.accessToken),
+    );
+  }
+
+  Future<void> _handleRejectedAuthorization(String accessToken) async {
+    if (_authorization?.accessToken == accessToken) {
+      _authorization = null;
+    }
+    try {
+      await GoogleSignIn.instance.authorizationClient.clearAuthorizationToken(
+        accessToken: accessToken,
+      );
+    } catch (_) {
+      // Evicting the plugin cache is best effort; the service already stopped
+      // using the rejected token and the caller marks the session expired.
+    }
   }
 
   Future<GoogleSignInAccount> _authenticate() async {
@@ -422,5 +446,47 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   void dispose() {
     _events?.cancel();
+  }
+}
+
+/// HTTP client for Drive that turns an expired/rejected Google access token
+/// into a [GoogleAuthException], clearing the cached token first so the next
+/// interactive connect obtains a new one instead of retrying the same invalid
+/// bearer token.
+class SignInAuthClient extends http.BaseClient {
+  SignInAuthClient(this._inner, {required this.onAccessDenied});
+
+  final http.Client _inner;
+  final Future<void> Function() onAccessDenied;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    http.StreamedResponse response;
+    try {
+      response = await _inner.send(request);
+    } on gapis.AccessDeniedException {
+      await _reject();
+    }
+    if (response.statusCode == 401) {
+      try {
+        await response.stream.drain<void>();
+      } catch (_) {
+        // The status is authoritative; ignore a broken error stream.
+      }
+      await _reject();
+    }
+    return response;
+  }
+
+  Future<Never> _reject() async {
+    await onAccessDenied();
+    throw GoogleAuthException(
+      AppStrings.tr('A sessão do Google expirou. Entre novamente.'),
+    );
+  }
+
+  @override
+  void close() {
+    _inner.close();
   }
 }
