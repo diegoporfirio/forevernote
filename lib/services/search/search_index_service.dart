@@ -17,6 +17,8 @@ class SearchIndexService {
   bool _initialized = false;
   Future<void>? _pendingRun;
   Future<void>? _inlineRun;
+  bool _pendingRequested = false;
+  bool _inlineRequested = false;
 
   Future<void> initialize() async {
     if (_initialized) {
@@ -202,21 +204,29 @@ class SearchIndexService {
     await processPendingInlineImages();
   }
 
-  Future<void> processPending() async {
+  Future<void> processPending() {
     final active = _pendingRun;
     if (active != null) {
-      await active;
+      _pendingRequested = true;
+      return active;
     }
-    final run = _drainPendingAttachments();
-    _pendingRun = run;
-    try {
-      await run;
-    } finally {
-      if (identical(_pendingRun, run)) {
+    late final Future<void> tracked;
+    final run = _runPendingLoop();
+    tracked = run.whenComplete(() {
+      if (identical(_pendingRun, tracked)) {
         _pendingRun = null;
       }
-    }
-    await processPendingInlineImages();
+    });
+    _pendingRun = tracked;
+    return tracked;
+  }
+
+  Future<void> _runPendingLoop() async {
+    do {
+      _pendingRequested = false;
+      await _drainPendingAttachments();
+      await processPendingInlineImages();
+    } while (_pendingRequested);
   }
 
   Future<void> _drainPendingAttachments() async {
@@ -227,17 +237,36 @@ class SearchIndexService {
   }
 
   Future<void> indexAttachment(Attachment attachment) async {
-    final result = await extractor.extract(attachment);
-    await database.upsertAttachmentText(
-      attachmentId: attachment.id,
-      noteId: attachment.noteId,
-      text: result.text,
-      status: result.status,
-      source: result.source,
-      pageStarts: jsonEncode(
-        result.pageStarts.map((start) => start.toJson()).toList(),
-      ),
-    );
+    try {
+      final result = await extractor.extract(attachment);
+      await database.upsertAttachmentText(
+        attachmentId: attachment.id,
+        noteId: attachment.noteId,
+        text: result.text,
+        status: result.status,
+        source: result.source,
+        pageStarts: jsonEncode(
+          result.pageStarts.map((start) => start.toJson()).toList(),
+        ),
+      );
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'search-index:attachment',
+        stackTrace: stackTrace,
+      );
+      try {
+        await database.upsertAttachmentText(
+          attachmentId: attachment.id,
+          noteId: attachment.noteId,
+          text: '',
+          status: 'failed',
+          source: '',
+        );
+      } catch (_) {
+        // The attachment row may have been deleted in the meantime.
+      }
+    }
   }
 
   /// Queues and indexes inline images for imported notes immediately, then
@@ -258,8 +287,10 @@ class SearchIndexService {
     if (note == null) {
       return;
     }
-    await _syncInlineImagesForNote(note);
-    await processPendingInlineImages();
+    final changed = await _syncInlineImagesForNote(note);
+    if (changed) {
+      await processPendingInlineImages();
+    }
   }
 
   Future<void> _ensureInlineImageRows() async {
@@ -269,12 +300,13 @@ class SearchIndexService {
     }
   }
 
-  Future<void> _syncInlineImagesForNote(Note note) async {
+  Future<bool> _syncInlineImagesForNote(Note note) async {
     final hashes = _imageHashes(note.content);
     final existing = await (database.select(
       database.noteImageTexts,
     )..where((row) => row.noteId.equals(note.id))).get();
     final known = {for (final row in existing) row.imageHash};
+    var changed = false;
     for (final hash in hashes) {
       if (!known.contains(hash)) {
         await database.upsertNoteImageText(
@@ -283,64 +315,113 @@ class SearchIndexService {
           content: '',
           status: 'pending',
         );
+        changed = true;
       }
     }
+    var removed = false;
     for (final row in existing) {
       if (!hashes.contains(row.imageHash)) {
         await database.deleteNoteImageText(note.id, row.imageHash);
-        await _refreshImageSearch(note.id);
+        removed = true;
+        changed = true;
       }
     }
+    if (removed) {
+      await _refreshImageSearch(note.id);
+    }
+    return changed;
   }
 
-  Future<void> processPendingInlineImages() async {
+  Future<void> processPendingInlineImages() {
     final active = _inlineRun;
     if (active != null) {
-      await active;
+      _inlineRequested = true;
+      return active;
     }
-    final run = _drainPendingInlineImages();
-    _inlineRun = run;
-    try {
-      await run;
-    } finally {
-      if (identical(_inlineRun, run)) {
+    late final Future<void> tracked;
+    final run = _runInlineLoop();
+    tracked = run.whenComplete(() {
+      if (identical(_inlineRun, tracked)) {
         _inlineRun = null;
       }
-    }
+    });
+    _inlineRun = tracked;
+    return tracked;
+  }
+
+  Future<void> _runInlineLoop() async {
+    do {
+      _inlineRequested = false;
+      await _drainPendingInlineImages();
+    } while (_inlineRequested);
   }
 
   Future<void> _drainPendingInlineImages() async {
     final pending = await database.pendingNoteImageTexts();
+    final byNote = <int, List<NoteImageText>>{};
     for (final row in pending) {
-      final note = await database.getNote(row.noteId);
-      if (note == null) {
-        await database.deleteNoteImageText(row.noteId, row.imageHash);
-        continue;
+      byNote.putIfAbsent(row.noteId, () => []).add(row);
+    }
+    for (final entry in byNote.entries) {
+      final noteId = entry.key;
+      final note = await database.getNote(noteId);
+      final uris = note == null
+          ? const <String, String>{}
+          : inlineImageDataUrisByHash(note.content);
+      var searchDirty = false;
+      for (final row in entry.value) {
+        if (note == null) {
+          await database.deleteNoteImageText(row.noteId, row.imageHash);
+          searchDirty = true;
+          continue;
+        }
+        final uri = uris[row.imageHash];
+        if (uri == null) {
+          await database.deleteNoteImageText(row.noteId, row.imageHash);
+          searchDirty = true;
+          continue;
+        }
+        final bytes = _decodeDataUri(uri);
+        if (bytes == null) {
+          await database.upsertNoteImageText(
+            noteId: row.noteId,
+            imageHash: row.imageHash,
+            content: '',
+            status: 'failed',
+          );
+          searchDirty = true;
+          continue;
+        }
+        try {
+          final result = await extractor.extractImage(bytes);
+          await database.upsertNoteImageText(
+            noteId: row.noteId,
+            imageHash: row.imageHash,
+            content: result.text,
+            status: result.status,
+          );
+        } catch (error, stackTrace) {
+          NonFatalErrors.report(
+            error,
+            context: 'search-index:inline-image',
+            stackTrace: stackTrace,
+          );
+          try {
+            await database.upsertNoteImageText(
+              noteId: row.noteId,
+              imageHash: row.imageHash,
+              content: '',
+              status: 'failed',
+            );
+          } catch (_) {
+            // The note or image row may have been deleted in the meantime.
+          }
+        }
+        searchDirty = true;
       }
-      final uri = inlineImageDataUri(note.content, row.imageHash);
-      if (uri == null) {
-        await database.deleteNoteImageText(row.noteId, row.imageHash);
-        await _refreshImageSearch(row.noteId);
-        continue;
+      if (searchDirty) {
+        await _refreshImageSearch(noteId);
       }
-      final bytes = _decodeDataUri(uri);
-      if (bytes == null) {
-        await database.upsertNoteImageText(
-          noteId: row.noteId,
-          imageHash: row.imageHash,
-          content: '',
-          status: 'failed',
-        );
-        continue;
-      }
-      final result = await extractor.extractImage(bytes);
-      await database.upsertNoteImageText(
-        noteId: row.noteId,
-        imageHash: row.imageHash,
-        content: result.text,
-        status: result.status,
-      );
-      await _refreshImageSearch(row.noteId);
     }
   }
 

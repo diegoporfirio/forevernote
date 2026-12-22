@@ -9,6 +9,7 @@ import 'l10n/app_strings.dart';
 import 'features/backup/auto_sync_scope.dart';
 import 'features/backup/file_backup_scope.dart';
 import 'features/vault/auto_lock_scope.dart';
+import 'features/vault/lock_overlay_dismisser.dart';
 import 'features/vault/privacy_shield.dart';
 import 'providers.dart';
 
@@ -21,6 +22,7 @@ class ForeverNoteApp extends ConsumerWidget {
     final localeMode =
         ref.watch(localeModeProvider).value ?? AppLocaleMode.system;
     final router = ref.watch(routerProvider);
+    final navigatorKey = ref.watch(routerNavigatorKeyProvider);
     return MaterialApp.router(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
@@ -51,13 +53,16 @@ class ForeverNoteApp extends ConsumerWidget {
             maxScaleFactor: 2.0,
           ),
         );
-        return PrivacyShield(
-          child: FileBackupScope(
-            child: AutoSyncScope(
-              child: AutoLockScope(
-                child: MediaQuery(
-                  data: clamped,
-                  child: child ?? const SizedBox.shrink(),
+        return LockOverlayDismisser(
+          navigatorKey: navigatorKey,
+          child: PrivacyShield(
+            child: FileBackupScope(
+              child: AutoSyncScope(
+                child: AutoLockScope(
+                  child: MediaQuery(
+                    data: clamped,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),

@@ -4,6 +4,54 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.14] - 2026-12-21
+
+### Security and privacy
+
+- `UrlPolicy` parses IPv4 (decimal/octal/hex/shortened) and full IPv6 literals
+  (expanded loopback, IPv4-mapped, zone IDs) so private/reserved targets can no
+  longer bypass the https/loopback policy via non-canonical spellings.
+- Vault storage cleans up orphaned cached-key generations, checks marker
+  writes, separates metadata write/fallback cleanup, and propagates secure
+  metadata delete failures in release builds. `DatabaseKeyStore` distinguishes
+  storage read errors from an absent key, and a failed web key-gate unlock no
+  longer poisons later unlock attempts.
+- Vault creation and password changes reject concurrent submissions and disable
+  their fields while busy; the recovery-key dialog clears the clipboard on close.
+- Auto-lock now dismisses root-navigator overlays/dialogs so they cannot remain
+  above the unlock screen.
+- Recovery point restore uses the operation coordinator and busy guards; point
+  deletion requires confirmation and listing no longer loads snapshot blobs.
+
+### Reliability
+
+- Backup/export actions share a combined busy gate; local/folder exports and
+  automatic folder backups run through the operation coordinator with the
+  operation-in-progress flag set.
+- Drive requests retry transient network exceptions (connection/timeout/
+  `ClientException`) with backoff; desktop OAuth keeps refresh tokens on
+  transient failures and only clears them on rejected grants; failed Google
+  Sign-In initialization can retry.
+- Reminder updates roll back the database row if rescheduling fails; recurrence
+  uses calendar-day arithmetic (DST-safe), supports far-past reminders, and
+  ignores unknown recurrence values.
+- Tag/template tombstones respect newer local edits and allow newer remote edits
+  to resurrect locally deleted items; deletion tombstones cover clock-skewed
+  future updates.
+- Trash failure no longer pops the note page; creating notes clears hiding
+  structural filters and honors “No notebook”.
+- Web clip/quick capture/reminder dialogs block dismissal while busy and guard
+  against duplicate submission.
+- Markdown tables round-trip backslashes/escaped pipes, table truncation
+  metadata survives encode/decode, and import placeholder tokens use a
+  collision-free per-import nonce.
+- Search indexing is single-flight (no concurrent duplicate OCR/PDF drains),
+  reports attachment failures without uncaught async errors, decodes inline
+  image JSON once per note, and supports non-Latin text/decomposed accents.
+  Editor saves no longer re-run image indexing for text-only notes.
+- Time-relative note filters refresh while active.
+- Version bumped to `0.22.14+40`.
+
 ## [0.22.13] - 2026-12-21
 
 ### Fixed

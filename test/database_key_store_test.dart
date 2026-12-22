@@ -175,6 +175,36 @@ void main() {
     },
   );
 
+  test(
+    'read failures are reported as storage errors, not as a missing key',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final secure = _FakeSecureStorage()..readError = StateError('keychain');
+      final store = DatabaseKeyStore(secureStorage: secure);
+
+      await expectLater(
+        store.readStoredHexKey(),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('armazenamento seguro'),
+          ),
+        ),
+      );
+      await expectLater(
+        store.requireStoredHexKey(),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            isNot(contains('não foi encontrada')),
+          ),
+        ),
+      );
+    },
+  );
+
   test('requireStoredHexKey returns the stored key when present', () async {
     SharedPreferences.setMockInitialValues({});
     final secure = _FakeSecureStorage()..value = _encodedKey(11);

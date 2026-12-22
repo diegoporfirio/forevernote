@@ -56,9 +56,16 @@ extension AppDatabaseTemplates on AppDatabase {
 
   Future<void> deleteTemplate(int id) async {
     await transaction(() async {
+      final row = await (select(
+        noteTemplates,
+      )..where((row) => row.id.equals(id))).getSingleOrNull();
       final syncId = await ensureSyncId('template', id);
       await (delete(noteTemplates)..where((row) => row.id.equals(id))).go();
-      await recordTombstone('template', syncId);
+      await recordTombstone(
+        'template',
+        syncId,
+        deletedAt: AppDatabase._deletionTombstoneTime(row?.updatedAt),
+      );
       await deleteSyncMapping('template', id);
     });
   }
@@ -247,6 +254,23 @@ extension AppDatabaseAppliedDeltas on AppDatabase {
   // ---------------------------------------------------------------------------
 }
 
+/// Lightweight recovery point row without its compressed snapshot BLOB.
+class RecoveryPointMetadata {
+  const RecoveryPointMetadata({
+    required this.id,
+    required this.createdAt,
+    required this.reason,
+    required this.noteCount,
+    required this.attachmentCount,
+  });
+
+  final int id;
+  final DateTime createdAt;
+  final String reason;
+  final int noteCount;
+  final int attachmentCount;
+}
+
 extension AppDatabaseRecoveryPoints on AppDatabase {
   // Recovery points
   // ---------------------------------------------------------------------------
@@ -259,12 +283,49 @@ extension AppDatabaseRecoveryPoints on AppDatabase {
         .watch();
   }
 
+  Stream<List<RecoveryPointMetadata>> watchRecoveryPointMetadata() {
+    final query = selectOnly(recoveryPoints)
+      ..addColumns([
+        recoveryPoints.id,
+        recoveryPoints.createdAt,
+        recoveryPoints.reason,
+        recoveryPoints.noteCount,
+        recoveryPoints.attachmentCount,
+      ])
+      ..orderBy([
+        OrderingTerm(
+          expression: recoveryPoints.createdAt,
+          mode: OrderingMode.desc,
+        ),
+        OrderingTerm(expression: recoveryPoints.id, mode: OrderingMode.desc),
+      ]);
+    return query.watch().map(
+      (rows) => rows
+          .map(
+            (row) => RecoveryPointMetadata(
+              id: row.read(recoveryPoints.id)!,
+              createdAt: row.read(recoveryPoints.createdAt)!,
+              reason: row.read(recoveryPoints.reason) ?? '',
+              noteCount: row.read(recoveryPoints.noteCount) ?? 0,
+              attachmentCount: row.read(recoveryPoints.attachmentCount) ?? 0,
+            ),
+          )
+          .toList(),
+    );
+  }
+
   Future<List<RecoveryPoint>> allRecoveryPoints() {
     return (select(recoveryPoints)..orderBy([
           (row) =>
               OrderingTerm(expression: row.createdAt, mode: OrderingMode.desc),
         ]))
         .get();
+  }
+
+  Future<RecoveryPoint?> getRecoveryPoint(int id) {
+    return (select(
+      recoveryPoints,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
   }
 
   Future<RecoveryPoint> addRecoveryPoint({
@@ -283,19 +344,32 @@ extension AppDatabaseRecoveryPoints on AppDatabase {
       ),
     );
     final rows =
-        await (select(recoveryPoints)..orderBy([
-              (row) => OrderingTerm(
-                expression: row.createdAt,
-                mode: OrderingMode.desc,
-              ),
-              (row) =>
-                  OrderingTerm(expression: row.id, mode: OrderingMode.desc),
-            ]))
+        await (selectOnly(recoveryPoints)
+              ..addColumns([recoveryPoints.id])
+              ..orderBy([
+                OrderingTerm(
+                  expression: recoveryPoints.createdAt,
+                  mode: OrderingMode.desc,
+                ),
+                OrderingTerm(
+                  expression: recoveryPoints.id,
+                  mode: OrderingMode.desc,
+                ),
+              ]))
             .get();
-    for (final old in rows.skip(keep)) {
+    final keepIds = <int>[];
+    for (final row in rows.take(keep < 0 ? 0 : keep)) {
+      final rowId = row.read(recoveryPoints.id);
+      if (rowId != null) {
+        keepIds.add(rowId);
+      }
+    }
+    if (keep <= 0) {
+      await delete(recoveryPoints).go();
+    } else if (keepIds.isNotEmpty) {
       await (delete(
         recoveryPoints,
-      )..where((row) => row.id.equals(old.id))).go();
+      )..where((row) => row.id.isNotIn(keepIds))).go();
     }
     return (select(
       recoveryPoints,

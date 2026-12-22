@@ -12,14 +12,22 @@ import '../../widgets/dialogs.dart';
 Future<int?> createNewNote(WidgetRef ref, BuildContext context) async {
   final database = ref.read(databaseProvider);
   final filter = ref.read(notesFilterProvider);
-  var notebookId = filter.notebookId;
-  if (notebookId == null) {
+  var notebookId = filter.noNotebook ? null : filter.notebookId;
+  if (notebookId == null && !filter.noNotebook) {
     final notebooks = await database.allNotebooks();
     if (notebooks.isNotEmpty) {
       notebookId = notebooks.first.id;
     }
   }
-  if (filter.view != NotesView.all || filter.tagId != null) {
+  final hiddenByStructuralFilter =
+      filter.noNotebook ||
+      filter.noTag ||
+      filter.hasAttachments ||
+      filter.overdueReminder ||
+      filter.updatedWithinDays != null;
+  if (filter.view != NotesView.all ||
+      filter.tagId != null ||
+      hiddenByStructuralFilter) {
     ref.read(notesFilterProvider.notifier).showAll();
   }
   final int id;
@@ -49,14 +57,22 @@ Future<int?> createNoteFromTemplate(
 ) async {
   final database = ref.read(databaseProvider);
   final filter = ref.read(notesFilterProvider);
-  var notebookId = filter.notebookId;
-  if (notebookId == null) {
+  var notebookId = filter.noNotebook ? null : filter.notebookId;
+  if (notebookId == null && !filter.noNotebook) {
     final notebooks = await database.allNotebooks();
     if (notebooks.isNotEmpty) {
       notebookId = notebooks.first.id;
     }
   }
-  if (filter.view != NotesView.all || filter.tagId != null) {
+  final hiddenByStructuralFilter =
+      filter.noNotebook ||
+      filter.noTag ||
+      filter.hasAttachments ||
+      filter.overdueReminder ||
+      filter.updatedWithinDays != null;
+  if (filter.view != NotesView.all ||
+      filter.tagId != null ||
+      hiddenByStructuralFilter) {
     ref.read(notesFilterProvider.notifier).showAll();
   }
   final int id;
@@ -162,7 +178,7 @@ Future<void> moveNoteToNotebook(
   }
 }
 
-Future<void> toggleNoteTrash(
+Future<bool> toggleNoteTrash(
   WidgetRef ref,
   BuildContext context,
   Note note,
@@ -179,17 +195,17 @@ Future<void> toggleNoteTrash(
         error: true,
       );
     }
-    return;
+    return false;
   }
   if (!trashing) {
-    return;
+    return true;
   }
   final selection = ref.read(selectedNoteIdProvider.notifier);
   if (ref.read(selectedNoteIdProvider) == note.id) {
     selection.clear();
   }
   if (!context.mounted) {
-    return;
+    return true;
   }
   showAppSnack(
     context,
@@ -211,6 +227,7 @@ Future<void> toggleNoteTrash(
       selection.select(note.id);
     },
   );
+  return true;
 }
 
 Future<bool> deleteNotePermanently(

@@ -747,6 +747,9 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
   }
 
   Future<void> _submit() async {
+    if (_busy) {
+      return;
+    }
     if (_next.text.length < 12) {
       setState(
         () => _error = AppStrings.tr(
@@ -795,66 +798,74 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(context.tr('Alterar senha')),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _current,
-                obscureText: true,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: context.tr('Senha atual'),
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(context.tr('Alterar senha')),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: _current,
+                  obscureText: true,
+                  enabled: !_busy,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Senha atual'),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _next,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: context.tr('Nova senha'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _confirm,
-                obscureText: true,
-                onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: context.tr('Confirmar nova senha'),
-                ),
-              ),
-              if (_error != null) ...[
                 const SizedBox(height: 12),
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                TextField(
+                  controller: _next,
+                  obscureText: true,
+                  enabled: !_busy,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Nova senha'),
+                  ),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _confirm,
+                  obscureText: true,
+                  enabled: !_busy,
+                  onSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Confirmar nova senha'),
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+            child: Text(context.tr('Cancelar')),
+          ),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(context.tr('Alterar')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: Text(context.tr('Cancelar')),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(context.tr('Alterar')),
-        ),
-      ],
     );
   }
 }

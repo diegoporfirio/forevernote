@@ -96,33 +96,49 @@ class ReminderService {
     required String noteTitle,
     String? recurrence,
   }) async {
-    await scheduler.cancel(reminder.id);
-    await database.updateReminder(
+    final showContent = await _showReminderContent();
+    final next = Reminder(
       id: reminder.id,
+      noteId: reminder.noteId,
       remindAt: remindAt,
       message: message,
-      recurrence: recurrence,
+      done: false,
+      recurrence: recurrence ?? reminder.recurrence,
+      createdAt: reminder.createdAt,
+      updatedAt: DateTime.now(),
     );
-    final showContent = await _showReminderContent();
+    var dbUpdated = false;
     try {
-      await scheduler.schedule(
-        Reminder(
-          id: reminder.id,
-          noteId: reminder.noteId,
-          remindAt: remindAt,
-          message: message,
-          done: false,
-          recurrence: recurrence ?? reminder.recurrence,
-          createdAt: reminder.createdAt,
-          updatedAt: DateTime.now(),
-        ),
-        noteTitle,
-        showContent: showContent,
+      await database.updateReminder(
+        id: reminder.id,
+        remindAt: remindAt,
+        message: message,
+        recurrence: recurrence,
       );
+      dbUpdated = true;
+      await scheduler.cancel(reminder.id);
+      await scheduler.schedule(next, noteTitle, showContent: showContent);
     } catch (_) {
-      await scheduler
-          .schedule(reminder, noteTitle, showContent: showContent)
-          .catchError((_) {});
+      if (dbUpdated) {
+        // Keep database and notification in sync: restore the previous row
+        // if the new notification could not be scheduled.
+        try {
+          await database.updateReminder(
+            id: reminder.id,
+            remindAt: reminder.remindAt,
+            message: reminder.message,
+            recurrence: reminder.recurrence,
+          );
+        } catch (_) {
+          // Preserve the original scheduling error.
+        }
+      }
+      try {
+        await scheduler.cancel(reminder.id);
+        await scheduler.schedule(reminder, noteTitle, showContent: showContent);
+      } catch (_) {
+        // Best effort restoration of the previous notification.
+      }
       rethrow;
     }
   }

@@ -12,8 +12,13 @@ import 'features/shell/app_shell.dart';
 import 'features/vault/vault_gate.dart';
 import 'l10n/app_strings.dart';
 
+final routerNavigatorKeyProvider = Provider<GlobalKey<NavigatorState>>(
+  (ref) => GlobalKey<NavigatorState>(),
+);
+
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
+    navigatorKey: ref.watch(routerNavigatorKeyProvider),
     initialLocation: '/',
     routes: [
       ShellRoute(

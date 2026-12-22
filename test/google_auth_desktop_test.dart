@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/services/backup/google_auth_base.dart';
 import 'package:forevernote/services/backup/google_auth_desktop_io.dart';
+import 'package:googleapis_auth/auth_io.dart';
 
 /// In-memory stand-in for the platform secure-storage channel, keyed by the
 /// storage item names the desktop auth service uses.
@@ -53,6 +56,46 @@ void main() {
       service.client(interactive: true),
       throwsA(isA<GoogleAuthException>()),
     );
+  });
+
+  test('transient refresh failures keep the saved refresh token', () async {
+    final mock = _SecureStorageMock()
+      ..values[refreshTokenKey] = 'token-1'
+      ..install();
+    addTearDown(mock.uninstall);
+
+    final service = DesktopGoogleAuthService(
+      desktopClientId: 'client-id',
+      desktopClientSecret: 'client-secret',
+      refreshClient: (_, _, _) async {
+        throw const SocketException('offline');
+      },
+    );
+    await expectLater(service.client(), throwsA(isA<GoogleAuthException>()));
+    expect(mock.values[refreshTokenKey], 'token-1');
+    expect(await service.hasSavedSession(), isTrue);
+  });
+
+  test('rejected refresh tokens are cleared', () async {
+    final mock = _SecureStorageMock()
+      ..values[refreshTokenKey] = 'token-1'
+      ..install();
+    addTearDown(mock.uninstall);
+
+    final service = DesktopGoogleAuthService(
+      desktopClientId: 'client-id',
+      desktopClientSecret: 'client-secret',
+      refreshClient: (_, _, _) async {
+        throw ServerRequestFailedException(
+          'bad request',
+          statusCode: 400,
+          responseContent: {'error': 'invalid_grant'},
+        );
+      },
+    );
+    await expectLater(service.client(), throwsA(isA<GoogleAuthException>()));
+    expect(mock.values.containsKey(refreshTokenKey), isFalse);
+    expect(await service.hasSavedSession(), isFalse);
   });
 
   test(

@@ -15,6 +15,7 @@ import '../../security/vault_models.dart';
 import '../../services/backup/folder_bookmark_service.dart';
 import '../../services/backup/google_drive_service.dart';
 import '../../services/backup/snapshot_file.dart';
+import '../../services/maintenance/vault_operation_coordinator.dart';
 import '../../widgets/dialogs.dart';
 import 'widgets/google_sign_in_button.dart';
 
@@ -43,6 +44,25 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     return session;
   }
 
+  bool get _localBusy => _exporting || _restoring || _testingRestore;
+
+  Future<T> _runBackupExport<T>(Future<T> Function() action) {
+    final coordinator = ref.read(vaultOperationCoordinatorProvider);
+    return coordinator.runExclusive<T>(
+      kind: VaultOperationKind.backup,
+      action: (token) async {
+        token.throwIfCancelled();
+        final operation = ref.read(operationInProgressProvider.notifier);
+        operation.set(true);
+        try {
+          return await action();
+        } finally {
+          operation.set(false);
+        }
+      },
+    );
+  }
+
   Future<void> _createBackup() async {
     final session = _session();
     if (session == null) {
@@ -60,15 +80,20 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _exportLocal() async {
+    if (_localBusy || ref.read(backupControllerProvider).busy) {
+      return;
+    }
     final session = _session();
     if (session == null) {
       return;
     }
     setState(() => _exporting = true);
     try {
-      final bytes = await ref
-          .read(backupControllerProvider.notifier)
-          .buildBackupBytes(session);
+      final bytes = await _runBackupExport(
+        () => ref
+            .read(backupControllerProvider.notifier)
+            .buildBackupBytes(session),
+      );
       final location = await FileSaver.instance.saveAs(
         name:
             '${AppConfig.backupFilePrefix}-${timestampForFile(DateTime.now())}',
@@ -102,7 +127,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   Future<void> _testRestore() async {
     final session = _session();
-    if (session == null || _testingRestore) {
+    if (session == null ||
+        _testingRestore ||
+        _localBusy ||
+        ref.read(backupControllerProvider).busy) {
       return;
     }
     setState(() {
@@ -142,6 +170,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _exportToFolder() async {
+    if (_localBusy || ref.read(backupControllerProvider).busy) {
+      return;
+    }
     final session = _session();
     if (session == null) {
       return;
@@ -168,15 +199,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     }
     setState(() => _exporting = true);
     try {
-      final controller = ref.read(backupControllerProvider.notifier);
-      final bytes = controller.buildBackupStream(session);
       final now = DateTime.now();
-      final path = await service.saveStream(
-        folder: folder,
-        fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
-        bytes: bytes,
-        bookmark: settings.bookmark,
-      );
+      final path = await _runBackupExport(() async {
+        final controller = ref.read(backupControllerProvider.notifier);
+        final bytes = controller.buildBackupStream(session);
+        return service.saveStream(
+          folder: folder!,
+          fileName:
+              '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
+          bytes: bytes,
+          bookmark: settings.bookmark,
+        );
+      });
       await settingsController.markBackup(now);
       if (mounted) {
         showAppSnack(
@@ -209,6 +243,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _importLocal() async {
+    if (_localBusy || ref.read(backupControllerProvider).busy) {
+      return;
+    }
     final typeGroup = XTypeGroup(
       label: AppStrings.tr('Backup ForeverNote'),
       extensions: ['fnec'],
@@ -245,6 +282,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _restoreRemote(DriveBackupFile file) async {
+    if (_localBusy || ref.read(backupControllerProvider).busy) {
+      return;
+    }
     final confirmed = await showConfirmDialog(
       context,
       title: context.tr('Restaurar este backup?'),
@@ -768,7 +808,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         subtitle: _exporting
                             ? context.tr('Gerando arquivo…')
                             : context.tr('Extensão .fnec'),
-                        onTap: _exporting || session == null
+                        onTap:
+                            _exporting ||
+                                _restoring ||
+                                _testingRestore ||
+                                state.busy ||
+                                session == null
                             ? null
                             : _exportLocal,
                       ),
@@ -782,7 +827,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                               context.tr(
                                 'Escolha uma pasta (ex.: Google Drive)',
                               ),
-                          onTap: _exporting ? null : _chooseBackupFolder,
+                          onTap: _exporting || _restoring || state.busy
+                              ? null
+                              : _chooseBackupFolder,
                         ),
                         if (fileSettings.hasFolder) ...[
                           Divider(height: 1, color: palette.divider),
@@ -793,7 +840,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                               'Cópia cifrada em {path}',
                               args: {'path': fileSettings.folder!},
                             ),
-                            onTap: _exporting || session == null
+                            onTap:
+                                _exporting ||
+                                    _restoring ||
+                                    _testingRestore ||
+                                    state.busy ||
+                                    session == null
                                 ? null
                                 : _exportToFolder,
                           ),
@@ -877,7 +929,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         subtitle: context.tr(
                           'Substitui os dados deste aparelho',
                         ),
-                        onTap: _restoring ? null : _importLocal,
+                        onTap:
+                            _restoring ||
+                                _exporting ||
+                                _testingRestore ||
+                                state.busy
+                            ? null
+                            : _importLocal,
                       ),
                     ],
                   ),

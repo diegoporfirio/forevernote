@@ -2,7 +2,10 @@
 class SearchFtsQuery {
   const SearchFtsQuery._();
 
-  static final RegExp _tokenSplit = RegExp(r'[^0-9A-Za-zÀ-ÿ]+');
+  static final RegExp _tokenSplit = RegExp(
+    r'[^\p{L}\p{N}\p{M}]+',
+    unicode: true,
+  );
   static final RegExp _piecePattern = RegExp(r'"([^"]*)"|([^\s"]+)');
 
   static String? build(String raw) {

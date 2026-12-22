@@ -46,6 +46,9 @@ class _QuickCaptureDialogState extends ConsumerState<_QuickCaptureDialog> {
   }
 
   Future<void> _save() async {
+    if (_busy) {
+      return;
+    }
     if (_text.text.trim().isEmpty) {
       setState(() => _error = context.tr('Digite ou cole um texto.'));
       return;
@@ -89,102 +92,105 @@ class _QuickCaptureDialogState extends ConsumerState<_QuickCaptureDialog> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final notebooks = ref.watch(notebooksProvider).value ?? const [];
-    return AlertDialog(
-      title: Text(context.tr('Captura rápida')),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                context.tr(
-                  'Cole texto ou um link. Links do navegador podem vir da extensão ou de compartilhamento.',
-                ),
-                style: context.texts.bodySmall?.copyWith(
-                  color: palette.inkMuted,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('quick-capture-title'),
-                controller: _title,
-                enabled: !_busy,
-                maxLength: 120,
-                decoration: InputDecoration(
-                  labelText: context.tr('Título (opcional)'),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const ValueKey('quick-capture-text'),
-                controller: _text,
-                enabled: !_busy,
-                autofocus: true,
-                maxLines: 6,
-                minLines: 3,
-                decoration: InputDecoration(
-                  labelText: context.tr('Texto ou URL'),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                initialValue: _notebookId,
-                decoration: InputDecoration(
-                  labelText: context.tr('Caderno de destino'),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: -1,
-                    child: Text(context.tr('Sem caderno')),
-                  ),
-                  for (final notebook in notebooks)
-                    DropdownMenuItem(
-                      value: notebook.id,
-                      child: Text(notebook.name),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (!_busy) {
-                    setState(() => _notebookId = value ?? -1);
-                  }
-                },
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(context.tr('Captura rápida')),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Text(
-                  _error!,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    height: 1.4,
+                  context.tr(
+                    'Cole texto ou um link. Links do navegador podem vir da extensão ou de compartilhamento.',
+                  ),
+                  style: context.texts.bodySmall?.copyWith(
+                    color: palette.inkMuted,
+                    height: 1.45,
                   ),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('quick-capture-title'),
+                  controller: _title,
+                  enabled: !_busy,
+                  maxLength: 120,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Título (opcional)'),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('quick-capture-text'),
+                  controller: _text,
+                  enabled: !_busy,
+                  autofocus: true,
+                  maxLines: 6,
+                  minLines: 3,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Texto ou URL'),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: _notebookId,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Caderno de destino'),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: -1,
+                      child: Text(context.tr('Sem caderno')),
+                    ),
+                    for (final notebook in notebooks)
+                      DropdownMenuItem(
+                        value: notebook.id,
+                        child: Text(notebook.name),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (!_busy) {
+                      setState(() => _notebookId = value ?? -1);
+                    }
+                  },
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: Text(context.tr('Cancelar')),
+          ),
+          FilledButton.icon(
+            onPressed: _busy ? null : _save,
+            icon: _busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.bolt_outlined, size: 18),
+            label: Text(context.tr('Capturar')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(context.tr('Cancelar')),
-        ),
-        FilledButton.icon(
-          onPressed: _busy ? null : _save,
-          icon: _busy
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.bolt_outlined, size: 18),
-          label: Text(context.tr('Capturar')),
-        ),
-      ],
     );
   }
 }

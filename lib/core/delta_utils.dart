@@ -306,10 +306,17 @@ Set<String> inlineImageHashes(String content) {
 
 /// Finds the data URI of an inline image matching [imageHash].
 String? inlineImageDataUri(String content, String imageHash) {
+  return inlineImageDataUrisByHash(content)[imageHash];
+}
+
+/// Decodes [content] once and returns every inline image's canonical hash to
+/// its data URI. Avoids re-parsing and re-hashing a note per pending image.
+Map<String, String> inlineImageDataUrisByHash(String content) {
+  final result = <String, String>{};
   try {
     final decoded = jsonDecode(content);
     if (decoded is! List) {
-      return null;
+      return result;
     }
     for (final operation in decoded) {
       if (operation is! Map) {
@@ -318,15 +325,14 @@ String? inlineImageDataUri(String content, String imageHash) {
       final insert = operation['insert'];
       if (insert is Map && insert['image'] is String) {
         final uri = insert['image'] as String;
-        if (inlineImageHash(uri) == imageHash) {
-          return uri;
-        }
+        final hash = mediaReferenceHash(uri) ?? inlineImageHash(uri);
+        result.putIfAbsent(hash, () => uri);
       }
     }
   } catch (_) {
     // Ignore malformed content.
   }
-  return null;
+  return result;
 }
 
 /// Whether [content] already contains an inline PDF embed for [attachmentId].

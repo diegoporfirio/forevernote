@@ -223,7 +223,7 @@ class SnapshotMergeService {
         final tombstoneAt =
             local.tombstoneAt('tag', tag.syncId) ??
             local.tombstoneAt('tag', canonical);
-        if (tombstoneAt != null) {
+        if (tombstoneAt != null && !tag.updatedAt.isAfter(tombstoneAt)) {
           continue;
         }
         var localId = local.tagIdBySyncId[canonical];
@@ -901,6 +901,11 @@ class SnapshotMergeService {
           local.tombstones['tag:${tombstone.syncId}'] = tombstone.deletedAt;
           return false;
         }
+        final localTag = local.tags[localId];
+        if (localTag != null &&
+            localTag.updatedAt.isAfter(tombstone.deletedAt)) {
+          return false;
+        }
         await (_db.delete(
           _db.tags,
         )..where((row) => row.id.equals(localId))).go();
@@ -927,6 +932,11 @@ class SnapshotMergeService {
           );
           local.tombstones['template:${tombstone.syncId}'] =
               tombstone.deletedAt;
+          return false;
+        }
+        final localTemplate = local.templates[localId];
+        if (localTemplate != null &&
+            localTemplate.updatedAt.isAfter(tombstone.deletedAt)) {
           return false;
         }
         await (_db.delete(

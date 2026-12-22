@@ -15,7 +15,7 @@ class _FakeScheduler implements ReminderScheduler {
 
   @override
   final bool supportsBackgroundScheduling;
-  final bool failSchedule;
+  bool failSchedule;
 
   @override
   Stream<int> get noteTapNoteIds => const Stream<int>.empty();
@@ -301,6 +301,77 @@ void main() {
       expect(nextReminderOccurrence(DateTime(2026, 1, 1), 'none'), isNull);
     },
   );
+
+  test('failed reminder update rolls back the database row', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeScheduler();
+    final service = ReminderService(database: database, scheduler: scheduler);
+    final noteId = await database.createNote(
+      title: 'Lembrar',
+      content: '[{"insert":"texto\\n"}]',
+    );
+    final rawOriginal = DateTime.now().add(const Duration(hours: 2));
+    final original = DateTime(
+      rawOriginal.year,
+      rawOriginal.month,
+      rawOriginal.day,
+      rawOriginal.hour,
+      rawOriginal.minute,
+      rawOriginal.second,
+    );
+    final reminder = await service.create(
+      noteId: noteId,
+      remindAt: original,
+      noteTitle: 'Lembrar',
+      message: 'Original',
+    );
+    scheduler.failSchedule = true;
+    await expectLater(
+      service.update(
+        reminder: reminder,
+        remindAt: original.add(const Duration(days: 1)),
+        message: 'Alterado',
+        noteTitle: 'Lembrar',
+      ),
+      throwsA(isA<ReminderSchedulingException>()),
+    );
+    final stored = (await database.allReminders()).single;
+    expect(stored.remindAt, original);
+    expect(stored.message, 'Original');
+  });
+
+  test('recurrence preserves wall-clock time and handles far-past start', () {
+    final now = DateTime(2026, 12, 21, 10);
+    final nextDaily = nextReminderOccurrence(
+      DateTime(2024, 1, 1, 9),
+      'daily',
+      now: now,
+    );
+    expect(nextDaily, isNotNull);
+    expect(nextDaily!.isAfter(now), isTrue);
+    expect(nextDaily.hour, 9);
+    expect(nextDaily.minute, 0);
+
+    final nextWeekly = nextReminderOccurrence(
+      DateTime(2026, 12, 7, 8, 30),
+      'weekly',
+      now: now,
+    );
+    expect(nextWeekly, DateTime(2026, 12, 28, 8, 30));
+
+    final farMonthly = nextReminderOccurrence(
+      DateTime(2000, 1, 31, 9),
+      'monthly',
+      now: now,
+    );
+    expect(farMonthly, isNotNull);
+    expect(farMonthly!.isAfter(now), isTrue);
+    expect(farMonthly.hour, 9);
+
+    expect(nextReminderOccurrence(DateTime(2026, 1, 1), 'yearly'), isNull);
+    expect(nextReminderOccurrence(DateTime(2026, 1, 1), ''), isNull);
+  });
 
   test('snoozing and editing reminders updates time and recurrence', () async {
     final database = AppDatabase(NativeDatabase.memory());

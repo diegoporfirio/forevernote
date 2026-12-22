@@ -15,17 +15,38 @@ import 'google_auth_base.dart';
 /// The refresh token is kept in the system's secure storage. The browser is
 /// opened once and returns to `http://localhost:<port>`.
 class DesktopGoogleAuthService implements GoogleAuthService {
-  DesktopGoogleAuthService({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+  DesktopGoogleAuthService({
+    FlutterSecureStorage? storage,
+    String? desktopClientId,
+    String? desktopClientSecret,
+    Future<AutoRefreshingAuthClient> Function(
+      ClientId clientId,
+      String refreshToken,
+      List<String> scopes,
+    )?
+    refreshClient,
+  }) : _storage = storage ?? const FlutterSecureStorage(),
+       _clientId = desktopClientId ?? AppConfig.googleDesktopClientId,
+       _clientSecret =
+           desktopClientSecret ?? AppConfig.googleDesktopClientSecret,
+       _refreshClient = refreshClient ?? clientViaRefreshToken;
 
   static const String _refreshTokenKey = 'forevernote.google.refresh_token.v1';
   static const List<String> _scopes = [AppConfig.driveScope];
 
   final FlutterSecureStorage _storage;
+  final String _clientId;
+  final String _clientSecret;
+  final Future<AutoRefreshingAuthClient> Function(
+    ClientId clientId,
+    String refreshToken,
+    List<String> scopes,
+  )
+  _refreshClient;
   String? _refreshToken;
 
   @override
-  bool get isConfigured => AppConfig.hasDesktopClientId;
+  bool get isConfigured => _clientId.isNotEmpty && _clientSecret.isNotEmpty;
 
   @override
   bool get requiresWebButton => false;
@@ -54,18 +75,32 @@ class DesktopGoogleAuthService implements GoogleAuthService {
       );
     }
     await restoreSession();
-    final clientId = ClientId(
-      AppConfig.googleDesktopClientId,
-      AppConfig.googleDesktopClientSecret,
-    );
+    final clientId = ClientId(_clientId, _clientSecret);
 
     final token = _refreshToken;
     if (token != null && token.isNotEmpty) {
       try {
-        return await clientViaRefreshToken(clientId, token, _scopes);
+        return await _refreshClient(clientId, token, _scopes);
+      } on AccessDeniedException {
+        await _clearRefreshToken();
+      } on ServerRequestFailedException catch (error) {
+        if (_isPermanentRefreshFailure(error)) {
+          await _clearRefreshToken();
+        } else {
+          throw GoogleAuthException(
+            AppStrings.tr(
+              'Não foi possível conectar ao Google. Verifique sua conexão e tente novamente.',
+            ),
+          );
+        }
       } on Exception {
-        await _storage.delete(key: _refreshTokenKey);
-        _refreshToken = null;
+        // A network/timeout failure must not sign the user out: keep the
+        // refresh token so the next attempt can reuse it.
+        throw GoogleAuthException(
+          AppStrings.tr(
+            'Não foi possível conectar ao Google. Verifique sua conexão e tente novamente.',
+          ),
+        );
       }
     }
 
@@ -93,10 +128,25 @@ class DesktopGoogleAuthService implements GoogleAuthService {
     return autoRefreshingClient(clientId, credentials, http.Client());
   }
 
-  @override
-  Future<void> signOut() async {
+  Future<void> _clearRefreshToken() async {
     await _storage.delete(key: _refreshTokenKey);
     _refreshToken = null;
+  }
+
+  static bool _isPermanentRefreshFailure(ServerRequestFailedException error) {
+    final content = (error.responseContent?.toString() ?? '').toLowerCase();
+    if (content.contains('invalid_grant') ||
+        content.contains('invalid_client') ||
+        content.contains('unauthorized_client') ||
+        content.contains('invalid_token')) {
+      return true;
+    }
+    return error.statusCode == 400 || error.statusCode == 401;
+  }
+
+  @override
+  Future<void> signOut() async {
+    await _clearRefreshToken();
   }
 }
 

@@ -161,6 +161,9 @@ void main() {
 
     await _confirmDialog(tester);
     expect(completed, isTrue);
+    // Closing the dialog clears the key from the clipboard immediately.
+    expect(copied.last, '');
+    expect(copied, hasLength(2));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

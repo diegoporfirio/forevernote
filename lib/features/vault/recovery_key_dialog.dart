@@ -53,24 +53,32 @@ class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
   @override
   void dispose() {
     _clipboardClearTimer?.cancel();
+    // Closing the dialog must not leave the recovery key on the clipboard
+    // until the 30 second timer would have fired.
+    unawaited(_clearClipboardIfStillKey(widget.recoveryKey));
     super.dispose();
   }
 
+  Future<void> _clearClipboardIfStillKey(String recoveryKey) async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (data?.text == recoveryKey) {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    } catch (_) {
+      // Clipboard access is best effort.
+    }
+  }
+
   Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.recoveryKey));
+    final recoveryKey = widget.recoveryKey;
+    await Clipboard.setData(ClipboardData(text: recoveryKey));
     // The recovery key must not sit in the clipboard indefinitely (other
     // apps and clipboard history can read it). Clear it after a short
     // window, but only if nothing else has replaced it since.
     _clipboardClearTimer?.cancel();
     _clipboardClearTimer = Timer(const Duration(seconds: 30), () async {
-      try {
-        final data = await Clipboard.getData(Clipboard.kTextPlain);
-        if (data?.text == widget.recoveryKey) {
-          await Clipboard.setData(const ClipboardData(text: ''));
-        }
-      } catch (_) {
-        // Clipboard access is best effort.
-      }
+      await _clearClipboardIfStillKey(recoveryKey);
     });
     if (mounted) {
       showAppSnack(context, context.tr('Chave copiada.'));

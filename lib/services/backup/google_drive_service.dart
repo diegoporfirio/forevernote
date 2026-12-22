@@ -132,14 +132,34 @@ class GoogleDriveService {
       } on FormatException {
         rethrow;
       } on Exception catch (error) {
-        throw _driveError('Falha ao falar com o Google Drive: {error}', {
-          'error': error,
-        });
+        if (_isRetryableNetworkError(error) && attempt < retryDelays.length) {
+          retryDelay = retryDelays[attempt];
+        } else {
+          throw _driveError('Falha ao falar com o Google Drive: {error}', {
+            'error': error,
+          });
+        }
       } finally {
         client.close();
       }
       await Future<void>.delayed(retryDelay);
     }
+  }
+
+  static bool _isRetryableNetworkError(Object error) {
+    if (error is TimeoutException || error is http.ClientException) {
+      return true;
+    }
+    final message = error.toString().toLowerCase();
+    return message.contains('socketexception') ||
+        message.contains('handshakeexception') ||
+        message.contains('httpexception') ||
+        message.contains('failed host lookup') ||
+        message.contains('connection reset') ||
+        message.contains('connection closed') ||
+        message.contains('connection refused') ||
+        message.contains('network is unreachable') ||
+        message.contains('timed out');
   }
 
   static bool _isRetryableStatus(int? status) =>
@@ -882,9 +902,15 @@ class GoogleDriveService {
       } on DriveException {
         rethrow;
       } on Exception catch (error) {
-        throw _driveError('Falha ao falar com o Google Drive: {error}', {
-          'error': error,
-        });
+        if (!yielded &&
+            _isRetryableNetworkError(error) &&
+            attempt < retryDelays.length) {
+          retryDelay = retryDelays[attempt];
+        } else {
+          throw _driveError('Falha ao falar com o Google Drive: {error}', {
+            'error': error,
+          });
+        }
       } finally {
         client.close();
       }

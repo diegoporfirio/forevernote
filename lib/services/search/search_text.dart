@@ -3,11 +3,24 @@ String foldForSearch(String value) {
   final lower = value.toLowerCase();
   final buffer = StringBuffer();
   for (final rune in lower.runes) {
+    if (_isCombiningMark(rune)) {
+      // Decomposed accents (NFD) should not split words or block matches.
+      continue;
+    }
     final char = String.fromCharCode(rune);
     buffer.write(_folded[char] ?? char);
   }
   return buffer.toString();
 }
+
+bool _isCombiningMark(int rune) =>
+    (rune >= 0x0300 && rune <= 0x036F) ||
+    (rune >= 0x1AB0 && rune <= 0x1AFF) ||
+    (rune >= 0x1DC0 && rune <= 0x1DFF) ||
+    (rune >= 0x20D0 && rune <= 0x20FF) ||
+    (rune >= 0xFE20 && rune <= 0xFE2F);
+
+final RegExp _searchTokenSplit = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
 const Map<String, String> _folded = {
   'á': 'a',
@@ -111,7 +124,7 @@ SearchMatch? buildSearchMatch({
   var matchLength = foldedQuery.length;
   if (index < 0) {
     final token = foldedQuery
-        .split(RegExp(r'[^0-9a-z]+'))
+        .split(_searchTokenSplit)
         .firstWhere((part) => part.isNotEmpty, orElse: () => '');
     if (token.isEmpty) {
       return null;
@@ -154,7 +167,7 @@ SearchMatch? buildSearchMatch({
   var highlightLength = foldedQuery.length;
   if (highlightStart < 0) {
     final token = foldedQuery
-        .split(RegExp(r'[^0-9a-z]+'))
+        .split(_searchTokenSplit)
         .firstWhere((part) => part.isNotEmpty, orElse: () => '');
     highlightStart = foldedSnippet.indexOf(token);
     highlightLength = token.length;

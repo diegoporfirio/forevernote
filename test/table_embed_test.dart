@@ -224,6 +224,24 @@ void main() {
     expect(tableOnly[1]['insert'], '\n');
   });
 
+  test('persists table truncation metadata across encode/decode', () {
+    final truncated = NoteTable(
+      rows: List.generate(
+        250,
+        (row) => List.generate(25, (col) => '$row-$col'),
+      ),
+    );
+    final decoded = NoteTable.tryDecode(truncated.encode());
+    expect(decoded, isNotNull);
+    expect(decoded!.truncated, isTrue);
+    expect(decoded.originalRowCount, 250);
+    expect(decoded.originalColumnCount, 25);
+    final edited = decoded.withCell(0, 0, 'editado');
+    expect(edited.truncated, isTrue);
+    final redecoded = NoteTable.tryDecode(edited.encode());
+    expect(redecoded!.truncated, isTrue);
+  });
+
   test('old placeholder text is not treated as a table token', () {
     final table = _sampleTable();
     final ops = replaceTablePlaceholdersInDelta(

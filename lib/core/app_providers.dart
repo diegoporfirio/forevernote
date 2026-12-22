@@ -37,9 +37,10 @@ final databaseReadyProvider = FutureProvider<void>((ref) async {
 });
 
 /// Local recovery points (internal snapshots before sync/restore).
-final recoveryPointsProvider = StreamProvider<List<RecoveryPoint>>((ref) {
-  return ref.watch(databaseProvider).watchRecoveryPoints();
-});
+final recoveryPointsProvider =
+    StreamProvider.autoDispose<List<RecoveryPointMetadata>>((ref) {
+      return ref.watch(databaseProvider).watchRecoveryPointMetadata();
+    });
 
 class OperationFlagController extends Notifier<bool> {
   @override

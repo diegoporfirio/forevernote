@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -92,20 +93,32 @@ class DatabaseKeyStore {
   /// Used only to migrate web databases that still use the old random
   /// key. New installations do not store any key.
   Future<String?> readStoredEncoded() async {
+    Object? secureReadError;
     try {
       final secure = await secureStorage.read();
       if (secure != null && secure.isNotEmpty) {
         return secure;
       }
-    } catch (_) {
-      // No secure storage: try the legacy fallback below.
+    } on MissingPluginException {
+      // Platforms without the secure-storage plugin (tests/unsupported
+      // builds) simply have no legacy key copy.
+    } catch (error) {
+      // A failed read is not the same as an absent key: remember the error
+      // and only fall back to the legacy copy if one actually exists.
+      secureReadError = error;
     }
     final preferences = await SharedPreferences.getInstance();
     final fallback = preferences.getString(_fallbackKey);
-    if (fallback == null || fallback.isEmpty) {
-      return null;
+    if (fallback != null && fallback.isNotEmpty) {
+      return fallback;
     }
-    return fallback;
+    if (secureReadError != null) {
+      throw StateError(
+        'Não foi possível ler a chave do banco local no armazenamento seguro: '
+        '$secureReadError',
+      );
+    }
+    return null;
   }
 
   /// Removes the persisted key (used after re-encrypting the web database).

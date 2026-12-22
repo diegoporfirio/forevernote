@@ -36,9 +36,12 @@ class VaultStorage {
   VaultStorage({
     FlutterSecureStorage? storage,
     this.namespace = 'forevernote.vault',
+    this.biometricStorageFactory,
   }) : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
+  final FlutterSecureStorage Function(String namespace)?
+  biometricStorageFactory;
   final String namespace;
 
   static const String _biometricNamespacePrefix = 'forevernote_vault_biometric';
@@ -84,8 +87,13 @@ class VaultStorage {
   }
 
   Future<FlutterSecureStorage> _biometricStorage(int generation) async {
+    final storageNamespace = '$_biometricNamespacePrefix.$generation';
+    final factory = biometricStorageFactory;
+    if (factory != null) {
+      return factory(storageNamespace);
+    }
     return createBiometricStorage(
-      namespace: '$_biometricNamespacePrefix.$generation',
+      namespace: storageNamespace,
       promptTitle: 'ForeverNote',
       promptSubtitle: AppStrings.tr('Desbloqueio rápido'),
       promptNegativeButton: AppStrings.tr('Cancelar'),
@@ -109,15 +117,16 @@ class VaultStorage {
     }
   }
 
-  Future<void> _writeMarker(bool present) async {
+  Future<bool> _writeMarker(bool present) async {
     try {
       if (present) {
         await _storage.write(key: _cachedKeyMarker, value: 'true');
       } else {
         await _storage.delete(key: _cachedKeyMarker);
       }
+      return true;
     } catch (_) {
-      // Best effort; the marker is a prompt-free existence hint.
+      return false;
     }
   }
 
@@ -169,17 +178,22 @@ class VaultStorage {
 
   Future<void> writeMetadata(VaultMetadata metadata) async {
     final encoded = jsonEncode(metadata.toJson());
+    var secureWriteFailed = false;
+    Object? writeError;
     try {
       await _storage.write(key: _metadataKey, value: encoded);
-      await _removeFallbackMetadata();
     } catch (error) {
+      secureWriteFailed = true;
+      writeError = error;
+    }
+    if (secureWriteFailed) {
       if (!kDebugMode) {
         // Release builds fail closed instead of silently widening the
         // offline-guessing surface to a plaintext preferences file.
         throw VaultStorageException(
           AppStrings.tr(
             'Não foi possível acessar o armazenamento seguro do cofre: {error}',
-            args: {'error': error},
+            args: {'error': writeError},
           ),
         );
       }
@@ -188,15 +202,33 @@ class VaultStorage {
       final preferences = await SharedPreferences.getInstance();
       await preferences.setString(_metadataFallbackKey, encoded);
     }
+    // The metadata is safely stored; removing a stale fallback copy is
+    // best-effort and must never turn a successful update into an error.
+    try {
+      await _removeFallbackMetadata();
+    } catch (_) {
+      // Best effort cleanup only.
+    }
   }
 
   Future<void> clearMetadata() async {
+    Object? deleteError;
     try {
       await _storage.delete(key: _metadataKey);
-    } catch (_) {
-      // Ignore: the fallback will be cleared below.
+    } catch (error) {
+      deleteError = error;
     }
     await _removeFallbackMetadata();
+    if (deleteError != null && !kDebugMode) {
+      // A failed secure delete must not let a delete-all/delete-vault pretend
+      // to have removed metadata that will resurrect the vault on next launch.
+      throw VaultStorageException(
+        AppStrings.tr(
+          'Não foi possível remover os metadados do cofre: {error}',
+          args: {'error': deleteError},
+        ),
+      );
+    }
   }
 
   /// Deletes the old unprotected cached key written by versions before
@@ -255,10 +287,20 @@ class VaultStorage {
         key: _biometricKeyName(generation),
         value: base64Encode(masterKey),
       );
-      await _writeMarker(true);
+      final markerWritten = await _writeMarker(true);
+      if (!markerWritten) {
+        throw StateError('Não foi possível registrar a chave em cache.');
+      }
       return true;
     } catch (_) {
       await _writeMarker(false);
+      // Never leave the key that was just written (or a previous key under
+      // this generation) orphaned in secure storage without a marker.
+      try {
+        await storage.delete(key: _biometricKeyName(generation));
+      } catch (_) {
+        // Best effort cleanup of this generation.
+      }
       await _writeBiometricGeneration(generation + 1);
       return false;
     }
@@ -269,13 +311,7 @@ class VaultStorage {
   Future<void> clearCachedMasterKey() async {
     await _writeMarker(false);
     final generation = await _readBiometricGeneration();
-    try {
-      final storage = await _biometricStorage(generation);
-      await storage.delete(key: _biometricKeyName(generation));
-    } catch (_) {
-      // The marker is cleared; if this device key is unusable the next write
-      // advances the generation.
-    }
+    await _deleteKeysForRecentGenerations(generation);
     await clearLegacyCachedMasterKey();
   }
 
@@ -288,13 +324,26 @@ class VaultStorage {
     await _writeMarker(false);
     final generation = await _readBiometricGeneration();
     await _writeBiometricGeneration(generation + 1);
-    try {
-      final storage = await _biometricStorage(generation);
-      await storage.delete(key: _biometricKeyName(generation));
-    } catch (_) {
-      // Best effort cleanup of the old key item.
-    }
+    await _deleteKeysForRecentGenerations(generation);
     await clearLegacyCachedMasterKey();
+  }
+
+  Future<void> _deleteKeysForRecentGenerations(int newestGeneration) async {
+    // Older versions could leave keys from previous generations orphaned;
+    // clean a bounded window around the current generation.
+    final oldest = newestGeneration - 20 < 1 ? 1 : newestGeneration - 20;
+    for (
+      var generation = newestGeneration;
+      generation >= oldest;
+      generation--
+    ) {
+      try {
+        final storage = await _biometricStorage(generation);
+        await storage.delete(key: _biometricKeyName(generation));
+      } catch (_) {
+        // Best effort cleanup of an unusable generation.
+      }
+    }
   }
 
   Future<bool> isBiometricsEnabled() async {

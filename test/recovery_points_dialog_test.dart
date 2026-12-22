@@ -171,9 +171,7 @@ void main() {
     await _closeDialogTest(tester);
   });
 
-  testWidgets('deleting a point removes it without confirmation', (
-    tester,
-  ) async {
+  testWidgets('deleting a point asks for confirmation first', (tester) async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     await database.addRecoveryPoint(
@@ -189,6 +187,21 @@ void main() {
     expect(find.text('Ponto para apagar'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    expect(find.text('Apagar ponto de recuperação?'), findsOneWidget);
+    expect(find.text('Ponto para apagar'), findsOneWidget);
+
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Apagar ponto de recuperação?'), findsNothing);
+    final stillThere = await tester.runAsync(
+      () => database.allRecoveryPoints(),
+    );
+    expect(stillThere, hasLength(1));
+
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Apagar'));
     await _waitForCondition(
       tester,
       () async => (await database.allRecoveryPoints()).isEmpty,

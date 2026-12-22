@@ -27,7 +27,7 @@ class NoteEditingController extends ChangeNotifier {
   final int noteId;
   final String Function() readContent;
   final String Function() readTitle;
-  final void Function()? onSaved;
+  final void Function(String content)? onSaved;
   final Duration saveDebounce;
   final DateTime Function() _now;
 
@@ -146,7 +146,7 @@ class NoteEditingController extends ChangeNotifier {
           break;
         }
         if (!_disposed) {
-          onSaved?.call();
+          onSaved?.call(content);
         }
       }
     } finally {

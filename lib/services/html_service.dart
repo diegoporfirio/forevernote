@@ -113,12 +113,13 @@ $body
     final parsed = html_parser.parse(html);
     _sanitizeDocument(parsed);
     final tables = <String, NoteTable>{};
+    final nonce = newTableTokenNonce(html);
     for (final element in parsed.querySelectorAll('table')) {
       final table = _noteTableFromElement(element);
       if (table == null) {
         continue;
       }
-      final token = tableToken(tables.length);
+      final token = tableToken(tables.length, nonce: nonce);
       tables[token] = table;
       element.replaceWith(dom.Element.tag('p')..text = token);
     }

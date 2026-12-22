@@ -136,4 +136,34 @@ Depois
       ['c', 'd'],
     ]);
   });
+
+  test('round-trips Markdown cells containing backslashes and pipes', () {
+    final table = NoteTable(
+      rows: [
+        ['a\\|b', 'c\\d'],
+        ['x|y', 'z\\\\w'],
+      ],
+      headerRow: true,
+    );
+    final exported = service.exportDelta(
+      jsonEncode([
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    final imported = service.importMarkdown(exported);
+    final decoded = jsonDecode(imported) as List;
+    final embedOp = decoded.cast<Map>().firstWhere(
+      (op) =>
+          op['insert'] is Map &&
+          (op['insert'] as Map).containsKey(tableEmbedType),
+    );
+    final restored = NoteTable.tryDecode(
+      (embedOp['insert'] as Map)[tableEmbedType],
+    );
+    expect(restored, isNotNull);
+    expect(restored!.rows, table.rows);
+  });
 }

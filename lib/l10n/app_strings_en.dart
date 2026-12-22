@@ -1624,4 +1624,16 @@ const Map<String, String> englishStrings = <String, String>{
       'Invalid recovery key check character.',
   'versão da nota {id} com conteúdo inválido':
       'note version {id} with invalid content',
+  'Não foi possível registrar a chave em cache.':
+      'Could not record the cached key.',
+  'Não foi possível remover os metadados do cofre: {error}':
+      'Could not remove the vault metadata: {error}',
+  'Ponto de recuperação não encontrado.': 'Recovery point not found.',
+  'Apagar ponto de recuperação?': 'Delete recovery point?',
+  'O ponto será removido permanentemente.':
+      'The point will be permanently removed.',
+  'Não foi possível apagar o ponto: {error}':
+      'Could not delete the point: {error}',
+  'Não foi possível conectar ao Google. Verifique sua conexão e tente novamente.':
+      'Could not connect to Google. Check your connection and try again.',
 };

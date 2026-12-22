@@ -132,6 +132,9 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
   }
 
   Future<void> _save() async {
+    if (_busy) {
+      return;
+    }
     if (!_when.isAfter(DateTime.now())) {
       setState(() => _error = context.tr('Escolha uma data futura.'));
       return;
@@ -189,129 +192,135 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
     final supportsBackground = ref
         .watch(reminderServiceProvider)
         .supportsBackgroundScheduling;
-    return AlertDialog(
-      title: Text(context.tr('Adicionar lembrete')),
-      content: SizedBox(
-        width: 440,
-        // Scrollable so an inline error message can never overflow the
-        // dialog on short screens.
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                supportsBackground
-                    ? context.tr(
-                        'O aviso aparece no aparelho mesmo com o app fechado, quando as notificações estiverem permitidas.',
-                      )
-                    : context.tr(
-                        'No navegador, os lembretes aparecem apenas enquanto o app estiver aberto. Notificações com o app fechado não são suportadas.',
-                      ),
-                style: context.texts.bodySmall?.copyWith(
-                  color: palette.inkMuted,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _busy ? null : _pickDate,
-                      icon: const Icon(Icons.calendar_today_outlined, size: 17),
-                      label: Text(formatFullDate(_when)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: _busy ? null : _pickTime,
-                    child: Text(
-                      '${_when.hour.toString().padLeft(2, '0')}:'
-                      '${_when.minute.toString().padLeft(2, '0')}',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _message,
-                enabled: !_busy,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  labelText: context.tr('Mensagem (opcional)'),
-                  hintText: context.tr('Ex.: revisar antes da reunião'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                context.tr('Repetição'),
-                style: context.texts.labelMedium?.copyWith(
-                  color: palette.inkMuted,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final option in const [
-                    'none',
-                    'daily',
-                    'weekly',
-                    'monthly',
-                  ])
-                    ChoiceChip(
-                      label: Text(reminderRecurrenceLabel(context, option)),
-                      selected: _recurrence == option,
-                      onSelected: _busy
-                          ? null
-                          : (_) => setState(() => _recurrence = option),
-                    ),
-                ],
-              ),
-              if (_recurrence != 'none') ...[
-                const SizedBox(height: 6),
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(context.tr('Adicionar lembrete')),
+        content: SizedBox(
+          width: 440,
+          // Scrollable so an inline error message can never overflow the
+          // dialog on short screens.
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Text(
-                  context.tr(
-                    'Ao concluir um lembrete recorrente, o próximo é agendado automaticamente.',
-                  ),
+                  supportsBackground
+                      ? context.tr(
+                          'O aviso aparece no aparelho mesmo com o app fechado, quando as notificações estiverem permitidas.',
+                        )
+                      : context.tr(
+                          'No navegador, os lembretes aparecem apenas enquanto o app estiver aberto. Notificações com o app fechado não são suportadas.',
+                        ),
                   style: context.texts.bodySmall?.copyWith(
+                    color: palette.inkMuted,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _busy ? null : _pickDate,
+                        icon: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 17,
+                        ),
+                        label: Text(formatFullDate(_when)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: _busy ? null : _pickTime,
+                      child: Text(
+                        '${_when.hour.toString().padLeft(2, '0')}:'
+                        '${_when.minute.toString().padLeft(2, '0')}',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _message,
+                  enabled: !_busy,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Mensagem (opcional)'),
+                    hintText: context.tr('Ex.: revisar antes da reunião'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  context.tr('Repetição'),
+                  style: context.texts.labelMedium?.copyWith(
                     color: palette.inkMuted,
                   ),
                 ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _error!,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    height: 1.4,
-                  ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final option in const [
+                      'none',
+                      'daily',
+                      'weekly',
+                      'monthly',
+                    ])
+                      ChoiceChip(
+                        label: Text(reminderRecurrenceLabel(context, option)),
+                        selected: _recurrence == option,
+                        onSelected: _busy
+                            ? null
+                            : (_) => setState(() => _recurrence = option),
+                      ),
+                  ],
                 ),
+                if (_recurrence != 'none') ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    context.tr(
+                      'Ao concluir um lembrete recorrente, o próximo é agendado automaticamente.',
+                    ),
+                    style: context.texts.bodySmall?.copyWith(
+                      color: palette.inkMuted,
+                    ),
+                  ),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: Text(context.tr('Cancelar')),
+          ),
+          FilledButton.icon(
+            onPressed: _busy ? null : _save,
+            icon: _busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.notifications_active_outlined, size: 18),
+            label: Text(context.tr('Salvar lembrete')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(context.tr('Cancelar')),
-        ),
-        FilledButton.icon(
-          onPressed: _busy ? null : _save,
-          icon: _busy
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.notifications_active_outlined, size: 18),
-          label: Text(context.tr('Salvar lembrete')),
-        ),
-      ],
     );
   }
 }

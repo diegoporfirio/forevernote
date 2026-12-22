@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -10,16 +11,22 @@ import 'package:forevernote/services/search/attachment_text_extractor.dart';
 import 'package:forevernote/services/search/page_start.dart';
 import 'package:forevernote/services/search/search_fts_query.dart';
 import 'package:forevernote/services/search/search_index_service.dart';
+import 'package:forevernote/services/search/search_text.dart';
 
 class _FakeExtractor implements AttachmentExtractor {
   _FakeExtractor(this.text);
 
   String text;
   int calls = 0;
+  Completer<void>? gate;
 
   @override
   Future<AttachmentExtraction> extract(Attachment attachment) async {
     calls++;
+    final pending = gate;
+    if (pending != null) {
+      await pending.future;
+    }
     return AttachmentExtraction(
       text: text,
       status: 'done',
@@ -80,6 +87,77 @@ void main() {
     expect((await database.getAttachmentText('pdf-retry'))?.status, 'done');
     expect(extractor.calls, greaterThan(0));
   });
+
+  test('concurrent processPending calls share one extraction drain', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Concorrência',
+      content: _delta('texto'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-concurrent',
+        noteId: noteId,
+        name: 'concorrente.pdf',
+        mimeType: 'application/pdf',
+        size: 4,
+        sha256: 'abc',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+      ),
+    );
+    final extractor = _FakeExtractor('texto')..gate = Completer<void>();
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+
+    final first = service.processPending();
+    final second = service.processPending();
+    final third = service.processPending();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    extractor.gate!.complete();
+    await Future.wait([first, second, third]);
+
+    expect(extractor.calls, 1);
+    expect(
+      (await database.getAttachmentText('pdf-concurrent'))?.status,
+      'done',
+    );
+  });
+
+  test(
+    'search tokenizer supports non-Latin text and decomposed accents',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final noteId = await database.createNote(
+        title: 'Café 東京',
+        content: _delta('coração e 東京'),
+      );
+      final service = SearchIndexService(
+        database: database,
+        extractor: _FakeExtractor(''),
+      );
+      await service.initialize();
+      await service.processPending();
+
+      expect(SearchFtsQuery.build('café 東京'), contains('"東京"*'));
+      expect(
+        (await database.watchNotes(query: '東京').first).map((n) => n.id),
+        contains(noteId),
+      );
+      final folded = foldForSearch('corac\u0327a\u0303o');
+      expect(folded, 'coracao');
+      final match = buildSearchMatch(
+        text: 'corac\u0327a\u0303o exemplo',
+        query: 'coração',
+        source: SearchMatchSource.note,
+      );
+      expect(match == null, isFalse);
+    },
+  );
 
   test('indexes note text and attachment text for full-text search', () async {
     final database = AppDatabase(NativeDatabase.memory());

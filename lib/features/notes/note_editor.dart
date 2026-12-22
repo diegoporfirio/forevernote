@@ -166,14 +166,20 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       noteId: widget.noteId,
       readContent: _currentContent,
       readTitle: () => _titleController.text,
-      onSaved: () {
-        if (mounted && !_disposed) {
-          unawaited(
-            ref
-                .read(searchIndexServiceProvider)
-                .indexInlineImagesForNote(widget.noteId),
-          );
+      onSaved: (content) {
+        if (!mounted || _disposed) {
+          return;
         }
+        // Plain-text edits are indexed by note_search triggers; only inline
+        // images need the image text pipeline updated after a save.
+        if (!content.contains('data:image/') && !content.contains('fnmedia:')) {
+          return;
+        }
+        unawaited(
+          ref
+              .read(searchIndexServiceProvider)
+              .indexInlineImagesForNote(widget.noteId),
+        );
       },
     )..addListener(_onEditingChanged);
     _titleController.addListener(_scheduleSave);
@@ -890,8 +896,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   Future<void> _toggleTrash(Note note) async {
-    await toggleNoteTrash(ref, context, note);
-    if (!mounted) {
+    final toggled = await toggleNoteTrash(ref, context, note);
+    if (!mounted || !toggled) {
       return;
     }
     if (widget.isPage && note.isTrashed == false) {

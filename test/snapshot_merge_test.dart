@@ -720,6 +720,71 @@ void main() {
     );
   });
 
+  test('newer local tag edit survives a remote tombstone; remote edit resurrects a locally deleted tag', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final tagA = await a.ensureTag('sobrevive');
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final tagB = (await b.allTags()).singleWhere(
+      (row) => row.name == 'sobrevive',
+    );
+    await b.deleteTag(tagB.id);
+    await a.customStatement(
+      "UPDATE tags SET name = 'editada', "
+      "updated_at = CAST(strftime('%s', 'now') AS INTEGER) + 60 "
+      'WHERE id = ${tagA.id}',
+    );
+    await SnapshotMergeService(a).merge(await SnapshotDocument.capture(b));
+    expect((await a.allTags()).map((row) => row.name), contains('editada'));
+
+    // Reverse direction: A deletes its tag, B edits it later (newer than the
+    // deletion), and A's next merge resurrects it.
+    final tagC = await a.ensureTag('volta');
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final tagCOnB = (await b.allTags()).singleWhere(
+      (row) => row.name == 'volta',
+    );
+    await a.deleteTag(tagC.id);
+    await b.customStatement(
+      "UPDATE tags SET name = 'voltou', "
+      "updated_at = CAST(strftime('%s', 'now') AS INTEGER) + 120 "
+      'WHERE id = ${tagCOnB.id}',
+    );
+    await SnapshotMergeService(a).merge(await SnapshotDocument.capture(b));
+    expect((await a.allTags()).map((row) => row.name), contains('voltou'));
+  });
+
+  test('newer local template edit survives a remote tombstone', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+
+    final templateId = await a.createTemplate(
+      name: 'Modelo vivo',
+      title: 'Título',
+      content: _delta('v1'),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    final templateOnB = (await b.allTemplates()).singleWhere(
+      (row) => row.name == 'Modelo vivo',
+    );
+    await b.deleteTemplate(templateOnB.id);
+    await a.customStatement(
+      "UPDATE note_templates SET title = 'Novo', "
+      "updated_at = CAST(strftime('%s', 'now') AS INTEGER) + 60 "
+      'WHERE id = $templateId',
+    );
+    await SnapshotMergeService(a).merge(await SnapshotDocument.capture(b));
+    final surviving = (await a.allTemplates()).singleWhere(
+      (row) => row.name == 'Modelo vivo',
+    );
+    expect(surviving.title, 'Novo');
+  });
+
   test('template edits propagate and deletions tombstone', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());

@@ -1351,11 +1351,25 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteTag(int id) async {
     await transaction(() async {
+      final row = await (select(
+        tags,
+      )..where((t) => t.id.equals(id))).getSingleOrNull();
       final syncId = await ensureSyncId('tag', id);
       await (delete(tags)..where((t) => t.id.equals(id))).go();
-      await recordTombstone('tag', syncId);
+      await recordTombstone(
+        'tag',
+        syncId,
+        deletedAt: _deletionTombstoneTime(row?.updatedAt),
+      );
       await deleteSyncMapping('tag', id);
     });
+  }
+
+  /// Deleting right after a clock-skewed future edit must still beat that
+  /// edit's updatedAt on other devices.
+  static DateTime _deletionTombstoneTime(DateTime? updatedAt) {
+    final now = DateTime.now();
+    return updatedAt != null && updatedAt.isAfter(now) ? updatedAt : now;
   }
 
   Stream<List<Tag>> watchNoteTags(int noteId) {

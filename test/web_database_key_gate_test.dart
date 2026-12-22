@@ -24,4 +24,30 @@ void main() {
     expect(identical(first, second), isFalse);
     expect(second.openKey, first.openKey);
   });
+
+  test('a failed unlock does not poison later attempts', () async {
+    SharedPreferences.setMockInitialValues({});
+    final gate = DatabaseKeyGate.instance;
+    gate.lock();
+    var attempts = 0;
+    gate.legacyKeyReaderForTest = () async {
+      attempts++;
+      if (attempts == 1) {
+        throw StateError('transient storage failure');
+      }
+      return null;
+    };
+    addTearDown(() {
+      gate.legacyKeyReaderForTest = null;
+      gate.lock();
+    });
+
+    await expectLater(gate.unlock(Uint8List(32)), throwsA(isA<StateError>()));
+    expect(gate.isUnlocked, isFalse);
+    expect(attempts, 1);
+
+    await gate.unlock(Uint8List(32));
+    expect(gate.isUnlocked, isTrue);
+    expect(attempts, 2);
+  });
 }

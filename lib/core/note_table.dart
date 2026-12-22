@@ -8,10 +8,27 @@ const int maxTableColumns = 20;
 const String _tableTokenPrefix = '\uE000FNTABLEPLACEHOLDER';
 const String _tableTokenSuffix = 'Z';
 final RegExp _tableTokenPattern = RegExp(
-  '$_tableTokenPrefix(\\d+)$_tableTokenSuffix',
+  '$_tableTokenPrefix([0-9a-f]+)-(\\d+)$_tableTokenSuffix',
 );
 
-String tableToken(int index) => '$_tableTokenPrefix$index$_tableTokenSuffix';
+/// Creates a per-import nonce that does not occur in [source], so literal
+/// text in user content cannot collide with the table placeholder tokens.
+String newTableTokenNonce(String source) {
+  final random = math.Random.secure();
+  for (var attempt = 0; attempt < 8; attempt++) {
+    final nonce = List<String>.generate(
+      8,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    if (!source.contains('$_tableTokenPrefix$nonce')) {
+      return nonce;
+    }
+  }
+  return DateTime.now().microsecondsSinceEpoch.toRadixString(16);
+}
+
+String tableToken(int index, {String nonce = '0'}) =>
+    '$_tableTokenPrefix$nonce-$index$_tableTokenSuffix';
 
 /// Structured data stored inside the `table` block embed.
 class NoteTable {
@@ -104,9 +121,21 @@ class NoteTable {
       );
     }
     try {
-      return NoteTable(
+      final table = NoteTable(
         rows: parsedRows,
         headerRow: json['headerRow'] is bool ? json['headerRow'] as bool : true,
+      );
+      if (json['truncated'] != true) {
+        return table;
+      }
+      return NoteTable._(
+        table.rows,
+        table.headerRow,
+        truncated: true,
+        originalRowCount:
+            json['originalRowCount'] as int? ?? table.originalRowCount,
+        originalColumnCount:
+            json['originalColumnCount'] as int? ?? table.originalColumnCount,
       );
     } on ArgumentError {
       return null;
@@ -128,11 +157,27 @@ class NoteTable {
     }
   }
 
-  String encode() =>
-      jsonEncode({'version': 1, 'headerRow': headerRow, 'rows': rows});
+  String encode() => jsonEncode({
+    'version': 1,
+    'headerRow': headerRow,
+    'rows': rows,
+    if (truncated) 'truncated': true,
+    if (truncated) 'originalRowCount': originalRowCount,
+    if (truncated) 'originalColumnCount': originalColumnCount,
+  });
+
+  NoteTable _copyWithRows(List<List<String>> nextRows, {bool? headerRow}) {
+    return NoteTable._(
+      List<List<String>>.unmodifiable(nextRows),
+      headerRow ?? this.headerRow,
+      truncated: truncated,
+      originalRowCount: originalRowCount,
+      originalColumnCount: originalColumnCount,
+    );
+  }
 
   NoteTable withHeaderRow(bool value) {
-    return NoteTable(rows: rows, headerRow: value);
+    return _copyWithRows(rows, headerRow: value);
   }
 
   NoteTable withCell(int row, int column, String value) {
@@ -141,17 +186,14 @@ class NoteTable {
     }
     final updated = rows.map((cells) => cells.toList()).toList();
     updated[row][column] = value;
-    return NoteTable(rows: updated, headerRow: headerRow);
+    return _copyWithRows(updated);
   }
 
   NoteTable addRow() {
     if (rowCount >= maxTableRows) {
       return this;
     }
-    return NoteTable(
-      rows: [...rows, List<String>.filled(columnCount, '')],
-      headerRow: headerRow,
-    );
+    return _copyWithRows([...rows, List<String>.filled(columnCount, '')]);
   }
 
   NoteTable removeRow(int index) {
@@ -160,35 +202,29 @@ class NoteTable {
     }
     final updated = rows.map((cells) => cells.toList()).toList()
       ..removeAt(index);
-    return NoteTable(rows: updated, headerRow: headerRow);
+    return _copyWithRows(updated);
   }
 
   NoteTable addColumn() {
     if (columnCount >= maxTableColumns) {
       return this;
     }
-    return NoteTable(
-      rows: [
-        for (final cells in rows) [...cells, ''],
-      ],
-      headerRow: headerRow,
-    );
+    return _copyWithRows([
+      for (final cells in rows) [...cells, ''],
+    ]);
   }
 
   NoteTable removeColumn(int index) {
     if (columnCount <= 1 || index < 0 || index >= columnCount) {
       return this;
     }
-    return NoteTable(
-      rows: [
-        for (final cells in rows)
-          [
-            for (var column = 0; column < cells.length; column++)
-              if (column != index) cells[column],
-          ],
-      ],
-      headerRow: headerRow,
-    );
+    return _copyWithRows([
+      for (final cells in rows)
+        [
+          for (var column = 0; column < cells.length; column++)
+            if (column != index) cells[column],
+        ],
+    ]);
   }
 
   String toPlainText() => rows.map((row) => row.join('  ')).join('\n');
@@ -197,6 +233,7 @@ class NoteTable {
     String escapeCell(String cell) => cell
         .replaceAll('\r\n', '\n')
         .replaceAll('\r', '\n')
+        .replaceAll('\\', r'\\')
         .replaceAll('\n', '<br>')
         .replaceAll('|', r'\|');
     final header = headerRow

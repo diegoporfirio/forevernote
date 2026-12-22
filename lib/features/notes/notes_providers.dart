@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -191,6 +192,14 @@ final notesListProvider = StreamProvider<List<Note>>((ref) {
   ref.watch(searchReadyProvider);
   final filter = ref.watch(notesFilterProvider);
   final database = ref.watch(databaseProvider);
+  if (filter.overdueReminder || filter.updatedWithinDays != null) {
+    // These filters depend on wall-clock time; refresh once a minute while
+    // active so newly overdue reminders/aged notes appear without a write.
+    final timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      ref.invalidateSelf();
+    });
+    ref.onDispose(timer.cancel);
+  }
   return database.watchNotes(
     notebookId: filter.notebookId,
     tagId: filter.tagId,

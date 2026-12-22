@@ -34,6 +34,9 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
   }
 
   Future<void> _submit() async {
+    if (_busy) {
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
@@ -117,6 +120,7 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
             TextFormField(
               controller: _passwordController,
               obscureText: _obscure,
+              enabled: !_busy,
               autofocus: true,
               textInputAction: TextInputAction.next,
               onChanged: (_) => setState(() {}),
@@ -124,7 +128,9 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
                 labelText: context.tr('Senha do cofre'),
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  onPressed: () => setState(() => _obscure = !_obscure),
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _obscure = !_obscure),
                   icon: Icon(
                     _obscure
                         ? Icons.visibility_outlined
@@ -149,6 +155,7 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
             TextFormField(
               controller: _confirmController,
               obscureText: _obscure,
+              enabled: !_busy,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submit(),
               decoration: InputDecoration(
@@ -167,12 +174,14 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
               color: Colors.transparent,
               child: CheckboxListTile(
                 value: _accepted,
-                onChanged: (value) => setState(() {
-                  _accepted = value ?? false;
-                  if (_accepted) {
-                    _error = null;
-                  }
-                }),
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() {
+                        _accepted = value ?? false;
+                        if (_accepted) {
+                          _error = null;
+                        }
+                      }),
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(

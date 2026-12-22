@@ -228,15 +228,28 @@ class VaultController extends Notifier<VaultState> {
 
   /// Creates the vault in memory, but only adopts it after the user confirms
   /// that they saved the recovery key.
+  bool _vaultCreationInFlight = false;
+  bool _passwordChangeInFlight = false;
+
   Future<VaultCreation> createVault({required String password}) async {
-    final policyError = PasswordPolicy.validateNewPassword(
-      password,
-      minLengthMessage: 'Use uma senha com pelo menos 12 caracteres.',
-    );
-    if (policyError != null) {
-      throw VaultUnlockException(policyError);
+    if (_vaultCreationInFlight) {
+      throw _unlockError(
+        'Já existe uma tentativa de desbloqueio em andamento. Aguarde alguns segundos.',
+      );
     }
-    return _crypto.createVault(password: password);
+    _vaultCreationInFlight = true;
+    try {
+      final policyError = PasswordPolicy.validateNewPassword(
+        password,
+        minLengthMessage: 'Use uma senha com pelo menos 12 caracteres.',
+      );
+      if (policyError != null) {
+        throw VaultUnlockException(policyError);
+      }
+      return await _crypto.createVault(password: password);
+    } finally {
+      _vaultCreationInFlight = false;
+    }
   }
 
   Future<void> unlockWithPassword(String password) async {
@@ -577,33 +590,43 @@ class VaultController extends Notifier<VaultState> {
     required String currentPassword,
     required String newPassword,
   }) async {
-    final session = state.session;
-    if (session == null) {
-      throw _unlockError('Desbloqueie o cofre primeiro.');
+    if (_passwordChangeInFlight) {
+      throw _unlockError(
+        'Já existe uma tentativa de desbloqueio em andamento. Aguarde alguns segundos.',
+      );
     }
-    final policyError = PasswordPolicy.validateNewPassword(
-      newPassword,
-      minLengthMessage: 'Use uma senha com pelo menos 12 caracteres.',
-    );
-    if (policyError != null) {
-      throw VaultUnlockException(policyError);
+    _passwordChangeInFlight = true;
+    try {
+      final session = state.session;
+      if (session == null) {
+        throw _unlockError('Desbloqueie o cofre primeiro.');
+      }
+      final policyError = PasswordPolicy.validateNewPassword(
+        newPassword,
+        minLengthMessage: 'Use uma senha com pelo menos 12 caracteres.',
+      );
+      if (policyError != null) {
+        throw VaultUnlockException(policyError);
+      }
+      await _crypto.unlockWithPassword(session.metadata, currentPassword);
+      final updated = await _crypto.rewrapPassword(
+        metadata: session.metadata,
+        masterKey: session.masterKey,
+        newPassword: newPassword,
+      );
+      await _storage.writeMetadata(updated);
+      state = VaultState(
+        status: VaultStatus.unlocked,
+        metadata: updated,
+        masterKey: session.masterKey,
+        biometricsAvailable: state.biometricsAvailable,
+        biometricsEnabled: state.biometricsEnabled,
+        hasCachedKey: state.hasCachedKey,
+        biometricType: state.biometricType,
+      );
+    } finally {
+      _passwordChangeInFlight = false;
     }
-    await _crypto.unlockWithPassword(session.metadata, currentPassword);
-    final updated = await _crypto.rewrapPassword(
-      metadata: session.metadata,
-      masterKey: session.masterKey,
-      newPassword: newPassword,
-    );
-    await _storage.writeMetadata(updated);
-    state = VaultState(
-      status: VaultStatus.unlocked,
-      metadata: updated,
-      masterKey: session.masterKey,
-      biometricsAvailable: state.biometricsAvailable,
-      biometricsEnabled: state.biometricsEnabled,
-      hasCachedKey: state.hasCachedKey,
-      biometricType: state.biometricType,
-    );
   }
 
   Future<PendingRecoveryKey> prepareRecoveryKeyRegeneration({

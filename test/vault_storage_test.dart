@@ -8,7 +8,10 @@ class _FakeSecureStorage extends FlutterSecureStorage {
   _FakeSecureStorage();
 
   final Map<String, String> values = {};
+  final Set<String> failWriteKeys = {};
   Object? readError;
+  Object? writeError;
+  Object? deleteError;
 
   @override
   Future<String?> read({
@@ -38,6 +41,13 @@ class _FakeSecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    final error = writeError;
+    if (error != null) {
+      throw error;
+    }
+    if (failWriteKeys.contains(key)) {
+      throw PlatformException(code: 'WRITE_FAILED');
+    }
     if (value == null) {
       values.remove(key);
     } else {
@@ -55,6 +65,10 @@ class _FakeSecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    final error = deleteError;
+    if (error != null) {
+      throw error;
+    }
     values.remove(key);
   }
 }
@@ -97,6 +111,54 @@ void main() {
       );
     },
   );
+
+  test('removes the protected key and marker when caching fails', () async {
+    SharedPreferences.setMockInitialValues({});
+    final secure = _FakeSecureStorage();
+    final storage = VaultStorage(
+      storage: secure,
+      namespace: 'forevernote.test.storage',
+      biometricStorageFactory: (_) => secure,
+    );
+    secure.failWriteKeys.add('forevernote.test.storage.has_biometric_key.v1');
+    final ok = await storage.writeCachedMasterKey(
+      Uint8List.fromList(List<int>.filled(32, 7)),
+    );
+    expect(ok, isFalse);
+    expect(
+      secure.values.keys.where((key) => key.contains('biometric_key')),
+      isEmpty,
+    );
+    expect(
+      secure.values['forevernote.test.storage.biometric_generation.v1'],
+      '2',
+    );
+  });
+
+  test('clears current and previous generation protected keys', () async {
+    SharedPreferences.setMockInitialValues({});
+    final secure = _FakeSecureStorage()
+      ..values['forevernote.test.storage.biometric_generation.v1'] = '2'
+      ..values['forevernote.test.storage.has_biometric_key.v1'] = 'true'
+      ..values['forevernote.test.storage.biometric_key.v1.1'] = 'old'
+      ..values['forevernote.test.storage.biometric_key.v1.2'] = 'new';
+    final storage = VaultStorage(
+      storage: secure,
+      namespace: 'forevernote.test.storage',
+      biometricStorageFactory: (_) => secure,
+    );
+    await storage.clearCachedMasterKey();
+    expect(
+      secure.values.keys.where((key) => key.contains('biometric_key')),
+      isEmpty,
+    );
+    expect(
+      secure.values.containsKey(
+        'forevernote.test.storage.has_biometric_key.v1',
+      ),
+      isFalse,
+    );
+  });
 
   test(
     'uses the public fallback only when secure storage has no metadata',

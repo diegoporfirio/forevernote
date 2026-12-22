@@ -88,14 +88,30 @@ class _FileBackupScopeState extends ConsumerState<FileBackupScope> {
     }
     _running = true;
     try {
-      final controller = ref.read(backupControllerProvider.notifier);
-      final bytes = controller.buildBackupStream(session);
-      await service.saveStream(
-        folder: settings.folder!,
-        fileName: '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
-        bytes: bytes,
-        bookmark: settings.bookmark,
-      );
+      await ref
+          .read(vaultOperationCoordinatorProvider)
+          .runExclusive<void>(
+            kind: VaultOperationKind.backup,
+            action: (token) async {
+              token.throwIfCancelled();
+              final operation = ref.read(operationInProgressProvider.notifier);
+              operation.set(true);
+              try {
+                final controller = ref.read(backupControllerProvider.notifier);
+                final bytes = controller.buildBackupStream(session);
+                await service.saveStream(
+                  folder: settings.folder!,
+                  fileName:
+                      '${AppConfig.backupFilePrefix}-${timestampForFile(now)}.fnec',
+                  bytes: bytes,
+                  bookmark: settings.bookmark,
+                );
+                token.throwIfCancelled();
+              } finally {
+                operation.set(false);
+              }
+            },
+          );
       await ref.read(fileBackupSettingsProvider.notifier).markBackup(now);
     } catch (error) {
       // Automatic backups must never break the app, but the failure must be

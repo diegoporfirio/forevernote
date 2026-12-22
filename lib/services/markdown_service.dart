@@ -68,6 +68,7 @@ _PreparedMarkdown _prepareMarkdown(String markdown) {
   final lines = markdown.replaceAll('\r\n', '\n').split('\n');
   final output = <String>[];
   final tables = <String, NoteTable>{};
+  final nonce = newTableTokenNonce(markdown);
   var inCodeFence = false;
   var index = 0;
   while (index < lines.length) {
@@ -100,7 +101,7 @@ _PreparedMarkdown _prepareMarkdown(String markdown) {
           rows.add(cells);
           next++;
         }
-        final token = tableToken(tables.length);
+        final token = tableToken(tables.length, nonce: nonce);
         final blankHeader =
             rows.length > 1 && rows.first.every((cell) => cell.trim().isEmpty);
         tables[token] = NoteTable(
@@ -135,8 +136,8 @@ List<String>? _splitMarkdownTableRow(String line) {
   for (var index = 0; index < trimmed.length; index++) {
     final char = trimmed[index];
     if (escaped) {
-      if (char == '|') {
-        current.write('|');
+      if (char == '|' || char == '\\') {
+        current.write(char);
       } else {
         current
           ..write('\\')

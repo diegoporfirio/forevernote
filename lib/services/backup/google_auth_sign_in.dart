@@ -84,7 +84,23 @@ class GoogleSignInAuthService implements GoogleAuthService {
   }
 
   Future<void> _ensureInitialized() {
-    return _initializing ??= _initialize();
+    final existing = _initializing;
+    if (existing != null) {
+      return existing;
+    }
+    final future = _initialize();
+    _initializing = future;
+    // A transient plugin/configuration failure must not poison every future
+    // Drive call for the lifetime of the process.
+    future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        if (identical(_initializing, future)) {
+          _initializing = null;
+        }
+      },
+    );
+    return future;
   }
 
   Future<void> _initialize() async {

@@ -11,6 +11,8 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   ClientAuthorizationTokenData? authorization;
   bool authorizationLookupThrows = false;
   bool authorizeScopesThrows = false;
+  int initCalls = 0;
+  int initFailures = 0;
   int lightweightCalls = 0;
   int authenticateCalls = 0;
   int nonInteractiveAuthorizationCalls = 0;
@@ -20,7 +22,16 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   clientAuthorizationRequests = [];
 
   @override
-  Future<void> init(InitParameters params) async {}
+  Future<void> init(InitParameters params) async {
+    initCalls++;
+    if (initFailures > 0) {
+      initFailures--;
+      throw const GoogleSignInException(
+        code: GoogleSignInExceptionCode.unknownError,
+        description: 'transient init failure',
+      );
+    }
+  }
 
   @override
   Future<AuthenticationResults?>? attemptLightweightAuthentication(
@@ -131,6 +142,18 @@ void main() {
     service.dispose();
     GoogleSignInPlatform.instance = originalPlatform;
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('a failed sign-in initialization is retried on the next call', () async {
+    platform.initFailures = 1;
+    await expectLater(
+      service.hasSavedSession(),
+      throwsA(isA<GoogleSignInException>()),
+    );
+    expect(platform.initCalls, 1);
+
+    expect(await service.hasSavedSession(), isFalse);
+    expect(platform.initCalls, 2);
   });
 
   test(

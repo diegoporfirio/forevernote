@@ -121,7 +121,7 @@ class _SlowVaultCrypto extends VaultCrypto {
   _SlowVaultCrypto()
     : super(memoryKib: 16 * 1024, iterations: 2, parallelism: 1);
 
-  final Completer<void> gate = Completer<void>();
+  Completer<void> gate = Completer<void>();
 
   @override
   Future<Uint8List> unlockWithPassword(
@@ -198,6 +198,56 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('guards concurrent vault creation and password changes', () async {
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final first = controller.createVault(password: 'senha-concorrente-1');
+    final second = controller.createVault(password: 'senha-concorrente-2');
+    await expectLater(second, throwsA(isA<VaultUnlockException>()));
+    final creation = await first;
+    await controller.adoptVault(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    final slowContainer = ProviderContainer(
+      overrides: [
+        vaultStorageProvider.overrideWithValue(storage),
+        vaultCryptoProvider.overrideWithValue(_SlowVaultCrypto()),
+        biometricAuthProvider.overrideWithValue(_FakeBiometricAuth()),
+      ],
+    );
+    addTearDown(slowContainer.dispose);
+    await _waitFor(
+      slowContainer,
+      (state) => state.status == VaultStatus.locked,
+    );
+    final slowController = slowContainer.read(vaultControllerProvider.notifier);
+    final slowCrypto =
+        slowContainer.read(vaultCryptoProvider) as _SlowVaultCrypto;
+    slowCrypto.gate.complete();
+    await slowController.unlockWithPassword('senha-concorrente-1');
+    slowCrypto.gate = Completer<void>();
+    final change = slowController.changePassword(
+      currentPassword: 'senha-concorrente-1',
+      newPassword: 'senha-nova-123',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await expectLater(
+      slowController.changePassword(
+        currentPassword: 'senha-concorrente-1',
+        newPassword: 'senha-nova-456',
+      ),
+      throwsA(isA<VaultUnlockException>()),
+    );
+    slowCrypto.gate.complete();
+    await change;
   });
 
   test('lock zeroizes the master key bytes', () async {

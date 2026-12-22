@@ -87,6 +87,7 @@ class _FakeDriveServer {
   int requests = 0;
   int transientFailures = 0;
   int transientStatus = 503;
+  int networkFailures = 0;
   final Map<String, _ResumableSession> _resumableSessions = {};
   int _nextSessionId = 1;
   int resumablePutCalls = 0;
@@ -95,6 +96,10 @@ class _FakeDriveServer {
 
   Future<http.Response> _handle(http.Request request) async {
     requests++;
+    if (networkFailures > 0) {
+      networkFailures--;
+      throw http.ClientException('connection refused', request.url);
+    }
     if (transientFailures > 0) {
       transientFailures--;
       return http.Response(
@@ -460,6 +465,18 @@ void main() {
 
     expect(await service.listSnapshots(), isEmpty);
     expect(server.transientFailures, 0);
+    expect(server.requests, greaterThanOrEqualTo(3));
+  });
+
+  test('retries transient network exceptions with backoff', () async {
+    final server = _FakeDriveServer()..networkFailures = 2;
+    final service = GoogleDriveService(
+      _FakeAuth(server.client),
+      retryDelays: const [Duration.zero, Duration.zero],
+    );
+
+    expect(await service.listSnapshots(), isEmpty);
+    expect(server.networkFailures, 0);
     expect(server.requests, greaterThanOrEqualTo(3));
   });
 

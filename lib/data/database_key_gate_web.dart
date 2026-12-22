@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'database_key_derivation.dart';
 import 'database_key_store.dart';
 
@@ -30,6 +32,10 @@ class DatabaseKeyGate {
   Future<void>? _unlocking;
   int _generation = 0;
 
+  /// Test hook to simulate legacy-key lookup failures.
+  @visibleForTesting
+  Future<String?> Function()? legacyKeyReaderForTest;
+
   Future<WebDatabaseKeys> get keys => _completer.future;
 
   bool get isUnlocked => _completer.isCompleted;
@@ -38,7 +44,25 @@ class DatabaseKeyGate {
     if (_completer.isCompleted) {
       return Future<void>.value();
     }
-    return _unlocking ??= _deriveAndComplete(masterKey, _generation);
+    final existing = _unlocking;
+    if (existing != null) {
+      return existing;
+    }
+    final generation = _generation;
+    final future = _deriveAndComplete(masterKey, generation);
+    _unlocking = future;
+    // A transient derivation/storage failure must not poison the cached
+    // future: clear it so a later unlock attempt can retry. The returned
+    // future still carries the original error to this caller.
+    future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        if (generation == _generation && identical(_unlocking, future)) {
+          _unlocking = null;
+        }
+      },
+    );
+    return future;
   }
 
   /// Clears the in-memory database key after locking the vault.
@@ -53,7 +77,10 @@ class DatabaseKeyGate {
     // Old installations stored a random key in the browser. It is
     // used once to open the existing database and re-encrypt it with the
     // key derived from the vault; afterwards it is deleted.
-    final legacy = await const DatabaseKeyStore().readStoredEncoded();
+    final reader = legacyKeyReaderForTest;
+    final legacy = await (reader != null
+        ? reader()
+        : const DatabaseKeyStore().readStoredEncoded());
     final legacyHex = legacyWebKeyHex(legacy);
     if (generation != _generation || _completer.isCompleted) {
       return;
