@@ -106,6 +106,14 @@ class AppDatabase extends _$AppDatabase {
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
 
+  bool _closed = false;
+
+  /// True after [close] was called (for example while the vault is locked or
+  /// absent and the lifecycle suspended the connection). Callers that perform
+  /// best-effort bookkeeping can skip database writes instead of touching a
+  /// suspended executor.
+  bool get isClosed => _closed;
+
   final StreamController<Set<TableUpdate>> _localTableUpdates =
       StreamController<Set<TableUpdate>>.broadcast();
   static final Object _internalWriteZoneKey = Object();
@@ -132,6 +140,7 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   Future<void> close() async {
+    _closed = true;
     if (!_localTableUpdates.isClosed) {
       await _localTableUpdates.close();
     }

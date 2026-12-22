@@ -217,6 +217,23 @@ class BackupController extends Notifier<BackupState> {
   }
 
   Future<void> _restoreSessionInternal() async {
+    if (_db.isClosed) {
+      // Onboarding/locked: the database is intentionally suspended, but the
+      // Google auth SDK should still initialize while the page loads so a
+      // later Connect click can open its popup inside the user gesture.
+      if (_drive.isConfigured) {
+        try {
+          await _drive.hasSavedSession();
+        } catch (error, stackTrace) {
+          NonFatalErrors.report(
+            error,
+            context: 'backup:restore-auth',
+            stackTrace: stackTrace,
+          );
+        }
+      }
+      return;
+    }
     final last = await _db.getSetting('lastBackupAt');
     final lastSync = await _db.getSetting('lastSyncAt');
     final lastAttempt = await _db.getSetting(_healthAttemptKey);
@@ -324,17 +341,19 @@ class BackupController extends Notifier<BackupState> {
       files.fold<int>(0, (total, file) => total + file.size);
 
   Future<void> _recordHealthStart(VaultOperationKind kind, DateTime at) async {
-    try {
-      await _db.runInternalWrite(() async {
-        await _db.setSetting(_healthAttemptKey, at.toUtc().toIso8601String());
-        await _db.setSetting(_healthOperationKey, kind.name);
-      });
-    } catch (error, stackTrace) {
-      NonFatalErrors.report(
-        error,
-        context: 'backup:health-start',
-        stackTrace: stackTrace,
-      );
+    if (!_db.isClosed) {
+      try {
+        await _db.runInternalWrite(() async {
+          await _db.setSetting(_healthAttemptKey, at.toUtc().toIso8601String());
+          await _db.setSetting(_healthOperationKey, kind.name);
+        });
+      } catch (error, stackTrace) {
+        NonFatalErrors.report(
+          error,
+          context: 'backup:health-start',
+          stackTrace: stackTrace,
+        );
+      }
     }
     if (ref.mounted) {
       state = state.copyWith(
@@ -349,18 +368,20 @@ class BackupController extends Notifier<BackupState> {
     VaultOperationKind kind,
     DateTime at,
   ) async {
-    try {
-      await _db.runInternalWrite(() async {
-        await _db.setSetting(_healthSuccessKey, at.toUtc().toIso8601String());
-        await _db.setSetting(_healthErrorKey, '');
-        await _db.setSetting(_healthOperationKey, kind.name);
-      });
-    } catch (error, stackTrace) {
-      NonFatalErrors.report(
-        error,
-        context: 'backup:health-success',
-        stackTrace: stackTrace,
-      );
+    if (!_db.isClosed) {
+      try {
+        await _db.runInternalWrite(() async {
+          await _db.setSetting(_healthSuccessKey, at.toUtc().toIso8601String());
+          await _db.setSetting(_healthErrorKey, '');
+          await _db.setSetting(_healthOperationKey, kind.name);
+        });
+      } catch (error, stackTrace) {
+        NonFatalErrors.report(
+          error,
+          context: 'backup:health-success',
+          stackTrace: stackTrace,
+        );
+      }
     }
     if (ref.mounted) {
       state = state.copyWith(
@@ -375,17 +396,19 @@ class BackupController extends Notifier<BackupState> {
     VaultOperationKind kind,
     String message,
   ) async {
-    try {
-      await _db.runInternalWrite(() async {
-        await _db.setSetting(_healthErrorKey, message);
-        await _db.setSetting(_healthOperationKey, kind.name);
-      });
-    } catch (error, stackTrace) {
-      NonFatalErrors.report(
-        error,
-        context: 'backup:health-failure',
-        stackTrace: stackTrace,
-      );
+    if (!_db.isClosed) {
+      try {
+        await _db.runInternalWrite(() async {
+          await _db.setSetting(_healthErrorKey, message);
+          await _db.setSetting(_healthOperationKey, kind.name);
+        });
+      } catch (error, stackTrace) {
+        NonFatalErrors.report(
+          error,
+          context: 'backup:health-failure',
+          stackTrace: stackTrace,
+        );
+      }
     }
     if (ref.mounted) {
       state = state.copyWith(

@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.24] - 2026-12-22
+
+### Fixed
+
+- Onboarding/locked sessions no longer touch the suspended database for
+  backup health bookkeeping (the previous web write hung before auth could
+  start, leaving “Conectar” spinning forever). The Google auth SDK is now
+  initialized while the page loads even without an open vault, so the connect
+  button opens the OAuth popup inside the user gesture.
+- `AppDatabase` exposes `isClosed` so best-effort bookkeeping can skip closed
+  executors safely after vault suspension/absence.
+- Version bumped to `0.22.24+50`.
+
 ## [0.22.23] - 2026-12-22
 
 ### Fixed
