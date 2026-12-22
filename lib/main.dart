@@ -21,12 +21,11 @@ typedef DatabaseOpener = Future<AppDatabase> Function();
 /// the database suspended, the provider keeps pointing at the closed
 /// instance until the reopen swaps in a fresh one (null only before
 /// the first open, when nothing reads it yet). Keying the scope by the
-/// database instance instead
-/// `ProviderScope`. Keying the scope by the database instance instead
-/// would dispose and rebuild every provider in the subtree on each
-/// swap — including the vault controller, which would lose its
-/// unlocked state, re-lock, and (with biometrics enabled) re-prompt
-/// forever: neither fingerprint nor password unlock could ever stick.
+/// database instance instead would dispose and rebuild every provider
+/// in the subtree on each swap — including the vault controller, which
+/// would lose its unlocked state, re-lock, and (with biometrics enabled)
+/// re-prompt forever: neither fingerprint nor password unlock could ever
+/// stick.
 class _CurrentDatabase extends Notifier<AppDatabase?> {
   @override
   AppDatabase? build() => null;

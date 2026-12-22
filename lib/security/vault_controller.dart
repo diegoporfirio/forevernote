@@ -96,11 +96,15 @@ class VaultController extends Notifier<VaultState> {
 
   bool _unlockInFlight = false;
 
-  /// Guards the start of an unlock attempt: serializes concurrent
-  /// attempts and refuses new ones during a throttle cool-down. The
-  /// biometric path passes [checkCooldown] false because the OS
-  /// already throttles biometric guessing, and the vault owner should
-  /// never be locked out of the fast path by password typos.
+  /// Generation of the latest biometric attempt. Pending platform reads whose
+  /// generation is no longer current (the user switched to password, the vault
+  /// locked again, or the app went to background/foreground) must be ignored.
+  int _biometricAttemptToken = 0;
+
+  /// Guards the start of a password/recovery unlock attempt: serializes
+  /// concurrent password attempts (and doubles as the double-submit guard).
+  /// Biometric attempts deliberately do not set this flag so the user can
+  /// always fall back to the password while an OS prompt is pending.
   void _beginUnlockAttempt({bool checkCooldown = true}) {
     if (_unlockInFlight) {
       throw _unlockError(
@@ -115,6 +119,7 @@ class VaultController extends Notifier<VaultState> {
       );
     }
     _unlockInFlight = true;
+    _biometricAttemptToken++;
   }
 
   void _endUnlockAttempt() {
@@ -319,16 +324,25 @@ class VaultController extends Notifier<VaultState> {
     );
   }
 
-  Future<bool> unlockWithBiometrics() async {
-    _beginUnlockAttempt(checkCooldown: false);
-    try {
-      return await _unlockWithBiometrics();
-    } finally {
-      _endUnlockAttempt();
+  Future<bool> unlockWithBiometrics() {
+    if (_unlockInFlight) {
+      return Future<bool>.error(
+        _unlockError(
+          'Já existe uma tentativa de desbloqueio em andamento. Aguarde alguns segundos.',
+        ),
+      );
     }
+    final token = ++_biometricAttemptToken;
+    return _unlockWithBiometrics(token);
   }
 
-  Future<bool> _unlockWithBiometrics() async {
+  bool _isCurrentBiometricAttempt(int token, VaultMetadata metadata) {
+    return token == _biometricAttemptToken &&
+        state.status == VaultStatus.locked &&
+        state.metadata?.vaultId == metadata.vaultId;
+  }
+
+  Future<bool> _unlockWithBiometrics(int token) async {
     final metadata = state.metadata;
     if (metadata == null) {
       throw _unlockError('Nenhum cofre encontrado.');
@@ -344,17 +358,33 @@ class VaultController extends Notifier<VaultState> {
       if (_isBiometricPromptCancellation(error)) {
         return false;
       }
-      await _storage.invalidateCachedMasterKey();
-      _markCachedKeyUnavailable(metadata);
-      final message = error.message ?? '';
-      if (message.contains('BIOMETRIC_UNAVAILABLE')) {
+      if (!_isCurrentBiometricAttempt(token, metadata)) {
+        return false;
+      }
+      // Only errors that prove the protected key is permanently unusable may
+      // destroy it. Timing/lifecycle failures (for example Android's
+      // ERROR_NOT_AVAILABLE while returning from background) and unknown
+      // plugin errors must keep quick unlock available so the user can retry
+      // instead of being left with no biometric option at all.
+      if (_isPermanentBiometricError(error)) {
+        await _storage.invalidateCachedMasterKey();
+        _markCachedKeyUnavailable(metadata);
+      }
+      final message = (error.message ?? '').toLowerCase();
+      if (message.contains('biometric_unavailable')) {
         throw _unlockError('Biometria indisponível neste aparelho.');
       }
       throw _unlockError('Não foi possível confirmar sua identidade.');
     } catch (_) {
-      await _storage.invalidateCachedMasterKey();
-      _markCachedKeyUnavailable(metadata);
+      if (!_isCurrentBiometricAttempt(token, metadata)) {
+        return false;
+      }
+      // Unknown platform/storage failures are treated as transient: never
+      // discard the cached key on an ambiguous error.
       throw _unlockError('Não foi possível confirmar sua identidade.');
+    }
+    if (!_isCurrentBiometricAttempt(token, metadata)) {
+      return false;
     }
     if (cached == null) {
       await _storage.invalidateCachedMasterKey();
@@ -363,7 +393,13 @@ class VaultController extends Notifier<VaultState> {
       throw _unlockError('Desbloqueio rápido indisponível. Entre com a senha.');
     }
     await DatabaseKeyGate.instance.unlock(cached);
+    if (!_isCurrentBiometricAttempt(token, metadata)) {
+      return false;
+    }
     await _resumeDatabase();
+    if (!_isCurrentBiometricAttempt(token, metadata)) {
+      return false;
+    }
     unlockThrottle.recordSuccess();
     state = VaultState(
       status: VaultStatus.unlocked,
@@ -375,6 +411,34 @@ class VaultController extends Notifier<VaultState> {
       biometricType: state.biometricType,
     );
     return true;
+  }
+
+  static int? _androidBiometricErrorCode(PlatformException error) {
+    final match = RegExp(r'biometric authentication error \[(\d+)\]')
+        .firstMatch((error.message ?? '').toLowerCase());
+    if (match == null) {
+      return null;
+    }
+    return int.tryParse(match.group(1)!);
+  }
+
+  /// Whether a platform biometric error proves the protected key cannot be
+  /// used again (biometrics removed/hardware absent/key invalidated) and must
+  /// be cleared. Everything else is retryable and must keep the key.
+  static bool _isPermanentBiometricError(PlatformException error) {
+    final code = _androidBiometricErrorCode(error);
+    // Android BiometricPrompt: 11 = no biometrics, 12 = hardware not present.
+    if (code == 11 || code == 12) {
+      return true;
+    }
+    final message = (error.message ?? '').toLowerCase();
+    return message.contains('no biometric hardware') ||
+        message.contains('no biometrics enrolled') ||
+        message.contains('no fingerprint or face enrolled') ||
+        message.contains('device has no pin') ||
+        message.contains('key permanently invalidated') ||
+        message.contains('keypermanentlyinvalidated') ||
+        message.contains('no biometric app key found');
   }
 
   /// Whether a platform biometric error means the user dismissed the prompt,
@@ -492,6 +556,7 @@ class VaultController extends Notifier<VaultState> {
     if (state.metadata == null) {
       return;
     }
+    _biometricAttemptToken++;
     _zeroizeMasterKey();
     DatabaseKeyGate.instance.lock();
     state = VaultState(

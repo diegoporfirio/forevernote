@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.12] - 2026-12-21
+
+### Fixed
+
+- Biometric auto-prompt no longer fires while the Android activity is still
+  inactive during the return from background. The unlock screen waits a beat
+  for the resumed lifecycle state before prompting, retries once after a
+  transient failure, prompts again after a real background/foreground cycle
+  without looping after system dialogs, and ignores stale prompt results from
+  an attempt abandoned by backgrounding.
+- Only permanent biometric errors (biometrics removed, hardware absent,
+  permanently invalidated/missing protected key) clear the cached key. Android
+  `ERROR_NOT_AVAILABLE` (14), temporary hardware unavailability, iOS
+  interaction-not-allowed errors and unknown plugin failures keep quick unlock
+  available instead of removing the fingerprint option.
+- The password, recovery-key and biometric paths no longer block each other:
+  password unlock works while an OS biometric prompt is still pending, and a
+  late biometric result cannot override a successful password unlock.
+
+### Changed
+
+- Recorded in `AGENTS.md`, `README.md`, and docs that Android test/device
+  builds must always be `fvm flutter build apk --profile
+  --dart-define-from-file=dart_defines.json` (profile AOT, never debug JIT,
+  and never without the OAuth dart-defines), with the APK copied to
+  `build/dist/` and `~/Desktop/`.
+- Version bumped to `0.22.12+38`.
+
 ## [0.22.11] - 2026-12-21
 
 ### Fixed

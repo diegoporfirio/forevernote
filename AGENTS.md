@@ -49,6 +49,21 @@ fvm flutter test integration_test/app_test.dart -d macos   # UI/flow changes
   merge commit. Do not work directly on `main`.
 - Use Conventional Commits, for example `feat(sync): ...`, `fix(vault): ...`.
 
+## Android test builds
+
+- **Always** build Android test/device APKs as profile AOT with the OAuth
+  dart-defines:
+
+  ```bash
+  fvm flutter build apk --profile --dart-define-from-file=dart_defines.json
+  ```
+
+- Never generate a debug JIT APK for device testing (much slower), and never
+  build an APK without `dart_defines.json` (the OAuth client IDs are compiled
+  out and Google Drive appears as not configured).
+- Copy the artifact to `build/dist/ForeverNote-<version>.apk` and
+  `~/Desktop/ForeverNote-<version>.apk`.
+
 ## Release artifacts
 
 - Whenever final release builds are generated, copy the versioned artifacts to
@@ -56,14 +71,37 @@ fvm flutter test integration_test/app_test.dart -d macos   # UI/flow changes
   For example:
   `cp build/dist/ForeverNote-<version>.apk build/dist/ForeverNote-<version>-macos.zip ~/Desktop/`.
 
+## Disk cleanup
+
+- **Always clean old build artifacts before finishing a task** that ran
+  builds or tests (`.dart_tool/flutter_build` and `build/` intermediates
+  grow to tens of GB). Remove only regenerable caches and intermediates,
+  preserving the versioned release artifacts in `build/dist/`:
+
+  ```bash
+  rm -rf .dart_tool/flutter_build .dart_tool/hooks_runner .dart_tool/build .dart_tool/build_resolvers android/.gradle
+  find build -mindepth 1 -maxdepth 1 ! -name 'dist' -exec rm -rf {} +
+  ```
+
+- Do **not** use a bare `fvm flutter clean`: it deletes `build/` entirely,
+  including `build/dist/` release artifacts (which may not be
+  reproducible without the release signing key). The surgical cleanup
+  above is the default.
+- Preserve at all times: `build/dist/` artifacts, the copies on
+  `~/Desktop`, `pubspec.lock`, and any real user/vault data. Never delete
+  shared caches (`~/.pub-cache`, `~/.gradle`, the FVM Flutter SDK,
+  Xcode DerivedData) without asking the user first.
+- If disk usage is high (>90% full), check with `df -h .` and
+  `du -sh build .dart_tool build/dist` before deleting anything.
+
 ## Useful commands
 
 ```bash
 fvm flutter run -d macos
 fvm flutter run -d chrome
 fvm flutter build macos --debug
-fvm flutter build apk --debug
-fvm flutter build apk --release
+fvm flutter build apk --profile --dart-define-from-file=dart_defines.json   # Android test/device build
+fvm flutter build apk --release --dart-define-from-file=dart_defines.json   # official signed build
 fvm flutter build ios --debug --no-codesign
 fvm flutter build web --release
 fvm dart run build_runner build   # after changing Drift tables

@@ -62,7 +62,7 @@ CHROME_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   fvm flutter test --no-pub --platform chrome test/snippet_crypto_test.dart
 fvm flutter build web --release
 node tool/check_web_trusted_types.mjs build/web
-fvm flutter build apk --release
+fvm flutter build apk --profile --dart-define-from-file=dart_defines.json
 ```
 
 Device/simulator smoke tests use the same `app_test.dart` and

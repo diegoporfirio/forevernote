@@ -124,6 +124,11 @@ fvm flutter build windows --release --dart-define-from-file=dart_defines.json
 fvm flutter build web --release --dart-define-from-file=dart_defines.json
 ```
 
+Pass `--dart-define-from-file=dart_defines.json` to Android/iOS/macOS/web
+debug and profile test builds as well: builds without it compile the OAuth
+client IDs out and show Google Drive as not configured (local backups still
+work). Debug JIT builds are also much slower than profile/release AOT builds.
+
 ## 4. How backup works
 
 - The app creates `ForeverNote/` and `ForeverNote/snapshots` at the root of the

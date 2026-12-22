@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.22.11` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.22.12` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -115,8 +115,18 @@ fvm flutter build web --release
 The Android application ID and the iOS/macOS bundle ID are `com.forevernote`.
 
 ```bash
-fvm flutter build apk --release
+# Android test/device build: always profile AOT + OAuth dart-defines
+fvm flutter build apk --profile --dart-define-from-file=dart_defines.json
+
+# Official signed release build
+fvm flutter build apk --release --dart-define-from-file=dart_defines.json
 ```
+
+Every Android build that should use Google Drive — including debug and profile
+test builds — must pass `--dart-define-from-file=dart_defines.json`; without it
+the OAuth client IDs are compiled out and the backup screen shows Drive as not
+configured. For device testing always use `--profile` (AOT), never `--debug`
+(JIT): debug builds are noticeably slower.
 
 Local release builds require release signing: without `android/key.properties`
 the release Gradle build fails instead of falling back to the debug key. Create

@@ -24,41 +24,131 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   final _passwordController = TextEditingController();
   final _passwordFocusNode = FocusNode();
   bool _obscure = true;
-  bool _busy = false;
-  bool _autoPrompted = false;
+  bool _passwordBusy = false;
+  bool _biometricBusy = false;
+  bool _autoPromptedInForeground = false;
+  int _autoRetriesRemaining = 1;
+  int _biometricUiToken = 0;
+  Timer? _autoPromptTimer;
   String? _error;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _autoPrompted) {
-        return;
-      }
-      final vault = ref.read(vaultControllerProvider);
-      if (!vault.canQuickUnlock) {
-        return;
-      }
-      _autoPrompted = true;
-      unawaited(_unlockWithBiometrics(auto: true));
-    });
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChanged);
+    _scheduleAutoPrompt();
   }
 
   @override
   void dispose() {
+    _autoPromptTimer?.cancel();
+    _lifecycle.dispose();
     _passwordController.dispose();
     _passwordFocusNode.dispose();
     super.dispose();
   }
 
+  bool get _isResumed {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
+  void _onLifecycleChanged(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _scheduleAutoPrompt();
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        // A foreground session ended: allow auto-prompt again when the app
+        // becomes visible. "inactive" is not reset because it also fires
+        // for system dialogs (including the biometric prompt itself).
+        _autoPromptedInForeground = false;
+        _autoRetriesRemaining = 1;
+        _autoPromptTimer?.cancel();
+        // A system biometric prompt cannot complete reliably across a
+        // background round trip. Abandon the pending UI state so a new
+        // attempt can start on resume and a late result is ignored.
+        _biometricUiToken++;
+        if (_biometricBusy && mounted) {
+          setState(() => _biometricBusy = false);
+        }
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  void _scheduleAutoPrompt({
+    Duration delay = const Duration(milliseconds: 200),
+  }) {
+    if (!mounted ||
+        _autoPromptedInForeground ||
+        _passwordBusy ||
+        _biometricBusy ||
+        !_isResumed) {
+      return;
+    }
+    if (!ref.read(vaultControllerProvider).canQuickUnlock) {
+      return;
+    }
+    _autoPromptTimer?.cancel();
+    // Wait a beat after resume so Android's Activity/window is settled before
+    // BiometricPrompt is requested; requesting too early surfaces
+    // ERROR_NOT_AVAILABLE (14) on several devices.
+    _autoPromptTimer = Timer(delay, () {
+      if (mounted) {
+        _maybeAutoPrompt();
+      }
+    });
+  }
+
+  void _maybeAutoPrompt() {
+    if (!mounted ||
+        _autoPromptedInForeground ||
+        _passwordBusy ||
+        _biometricBusy ||
+        !_isResumed) {
+      return;
+    }
+    final vault = ref.read(vaultControllerProvider);
+    if (!vault.canQuickUnlock) {
+      return;
+    }
+    _autoPromptedInForeground = true;
+    unawaited(_unlockWithBiometrics(auto: true));
+  }
+
+  void _scheduleAutoRetryIfUseful() {
+    if (!mounted ||
+        _passwordBusy ||
+        _biometricBusy ||
+        !_isResumed ||
+        _autoRetriesRemaining <= 0) {
+      return;
+    }
+    if (!ref.read(vaultControllerProvider).canQuickUnlock) {
+      return;
+    }
+    _autoRetriesRemaining--;
+    _autoPromptedInForeground = false;
+    _scheduleAutoPrompt(delay: const Duration(milliseconds: 600));
+  }
+
   Future<void> _unlockWithPassword() async {
+    if (_passwordBusy) {
+      return;
+    }
     if (_passwordController.text.isEmpty) {
       setState(() => _error = AppStrings.tr('Digite sua senha.'));
       return;
     }
     FocusScope.of(context).unfocus();
+    _autoPromptTimer?.cancel();
+    _biometricUiToken++;
     setState(() {
-      _busy = true;
+      _passwordBusy = true;
+      _biometricBusy = false;
       _error = null;
     });
     try {
@@ -80,43 +170,58 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() => _passwordBusy = false);
       }
     }
   }
 
   Future<void> _unlockWithBiometrics({bool auto = false}) async {
+    if (_biometricBusy || _passwordBusy) {
+      return;
+    }
+    final token = ++_biometricUiToken;
     setState(() {
-      _busy = true;
+      _biometricBusy = true;
       _error = null;
     });
+    var retryAuto = false;
     try {
       final unlocked = await ref
           .read(vaultControllerProvider.notifier)
           .unlockWithBiometrics();
-      if (!unlocked && auto && mounted) {
+      if (token != _biometricUiToken || !mounted) {
+        return;
+      }
+      if (!unlocked && auto) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
+          if (mounted && token == _biometricUiToken) {
             _passwordFocusNode.requestFocus();
           }
         });
       }
     } on VaultUnlockException catch (error) {
-      if (mounted) {
-        setState(() => _error = error.message);
+      if (token != _biometricUiToken || !mounted) {
+        return;
       }
+      setState(() => _error = error.message);
+      retryAuto = auto;
     } catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = AppStrings.tr(
-            'Desbloqueio rápido indisponível: {error}',
-            args: {'error': error},
-          ),
-        );
+      if (token != _biometricUiToken || !mounted) {
+        return;
       }
+      setState(
+        () => _error = AppStrings.tr(
+          'Desbloqueio rápido indisponível: {error}',
+          args: {'error': error},
+        ),
+      );
+      retryAuto = auto;
     } finally {
-      if (mounted) {
-        setState(() => _busy = false);
+      if (mounted && token == _biometricUiToken) {
+        setState(() => _biometricBusy = false);
+      }
+      if (retryAuto && token == _biometricUiToken) {
+        _scheduleAutoRetryIfUseful();
       }
     }
   }
@@ -206,8 +311,8 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
             ],
             const SizedBox(height: 18),
             FilledButton.icon(
-              onPressed: _busy ? null : _unlockWithPassword,
-              icon: _busy
+              onPressed: _passwordBusy ? null : _unlockWithPassword,
+              icon: _passwordBusy
                   ? const SizedBox(
                       width: 18,
                       height: 18,
@@ -215,7 +320,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                     )
                   : const Icon(Icons.lock_open_outlined, size: 19),
               label: Text(
-                _busy
+                _passwordBusy
                     ? context.tr('Desbloqueando…')
                     : context.tr('Desbloquear'),
               ),
@@ -239,14 +344,26 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: _busy ? null : _unlockWithBiometrics,
-                icon: Icon(_biometricIcon(vault.biometricType), size: 20),
-                label: Text(_biometricLabel(context, vault.biometricType)),
+                onPressed: _passwordBusy || _biometricBusy
+                    ? null
+                    : _unlockWithBiometrics,
+                icon: _biometricBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(_biometricIcon(vault.biometricType), size: 20),
+                label: Text(
+                  _biometricBusy
+                      ? context.tr('Desbloqueando…')
+                      : _biometricLabel(context, vault.biometricType),
+                ),
               ),
             ],
             const SizedBox(height: 14),
             TextButton(
-              onPressed: _busy ? null : _openRecoveryDialog,
+              onPressed: _passwordBusy ? null : _openRecoveryDialog,
               child: Text(
                 context.tr('Esqueci a senha — usar chave de recuperação'),
               ),
