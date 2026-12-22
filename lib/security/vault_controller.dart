@@ -699,10 +699,13 @@ class VaultController extends Notifier<VaultState> {
     _zeroizeMasterKey();
     DatabaseKeyGate.instance.lock();
     _suspendDatabase();
+    // Publish the absent state before storage cleanup: once the master key is
+    // zeroized the old unlocked state must never remain visible, even if a
+    // secure-storage cleanup call fails.
+    state = const VaultState(status: VaultStatus.absent);
     await _storage.clearMetadata();
     await _storage.clearCachedMasterKey();
     await _storage.setBiometricsEnabled(false);
-    state = const VaultState(status: VaultStatus.absent);
   }
 
   Future<void> adoptVault({
@@ -743,9 +746,27 @@ class VaultController extends Notifier<VaultState> {
     // A restored vault can have a different master key. Never keep a cached
     // key or biometric flag from the previous vault on this device. This runs
     // only after the database reopen succeeded so a rollback keeps the old
-    // vault's cached key intact.
-    await _storage.clearCachedMasterKey();
-    await _storage.setBiometricsEnabled(false);
+    // vault's cached key intact. Cleanup failures are reported but must not
+    // fail the already-committed adoption (the caller would otherwise roll the
+    // database back while the storage metadata already points at the new vault).
+    try {
+      await _storage.clearCachedMasterKey();
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'vault:clear-cache-after-adopt',
+        stackTrace: stackTrace,
+      );
+    }
+    try {
+      await _storage.setBiometricsEnabled(false);
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'vault:disable-biometrics-after-adopt',
+        stackTrace: stackTrace,
+      );
+    }
     state = VaultState(
       status: VaultStatus.unlocked,
       metadata: metadata,

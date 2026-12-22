@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.21] - 2026-12-22
+
+### Reliability
+
+- Vault adoption treats clearing the previous cached key/biometric flag as
+  best-effort cleanup after the new metadata is committed, preventing a
+  secure-storage hiccup from rolling back the database while metadata points at
+  the new vault.
+- `deleteVault` publishes the absent state immediately after zeroizing the key
+  and locking the database key gate, even if secure-storage cleanup fails.
+- Choosing/creating the backup folder reports errors instead of throwing.
+- Version bumped to `0.22.21+47`.
+
 ## [0.22.20] - 2026-12-22
 
 ### Reliability

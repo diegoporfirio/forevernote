@@ -32,6 +32,8 @@ class _FakeVaultStorage extends VaultStorage {
   bool writeCachedKeySucceeds = true;
   Object? readError;
   Object? metadataReadError;
+  Object? clearCachedKeyError;
+  Object? setBiometricsError;
   Completer<void>? readGate;
   Completer<void>? writeCachedGate;
   int readCalls = 0;
@@ -91,7 +93,13 @@ class _FakeVaultStorage extends VaultStorage {
   }
 
   @override
-  Future<void> clearCachedMasterKey() async => cachedKey = null;
+  Future<void> clearCachedMasterKey() async {
+    final failure = clearCachedKeyError;
+    if (failure != null) {
+      throw failure;
+    }
+    cachedKey = null;
+  }
 
   @override
   Future<void> invalidateCachedMasterKey() async {
@@ -104,6 +112,10 @@ class _FakeVaultStorage extends VaultStorage {
 
   @override
   Future<bool> setBiometricsEnabled(bool value) async {
+    final failure = setBiometricsError;
+    if (failure != null) {
+      throw failure;
+    }
     biometrics = value;
     return true;
   }
@@ -1080,6 +1092,36 @@ void main() {
     expect(state.biometricsEnabled, isFalse);
     expect(state.hasCachedKey, isFalse);
     expect(state.canQuickUnlock, isFalse);
+  });
+
+  test('adoption commits even when old cache cleanup fails', () async {
+    final storage = _FakeVaultStorage();
+    final container = _container(storage);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final first = await controller.createVault(password: 'senha-cofre-1');
+    await controller.adoptVault(
+      metadata: first.metadata,
+      masterKey: first.masterKey,
+    );
+    final second = await controller.createVault(password: 'senha-cofre-2');
+    storage
+      ..clearCachedKeyError = StateError('keystore indisponível')
+      ..setBiometricsError = StateError('biometria indisponível');
+
+    await controller.adoptVault(
+      metadata: second.metadata,
+      masterKey: second.masterKey,
+    );
+
+    final state = container.read(vaultControllerProvider);
+    expect(state.isUnlocked, isTrue);
+    expect(state.metadata?.vaultId, second.metadata.vaultId);
+    expect(state.biometricsEnabled, isFalse);
+    expect(state.hasCachedKey, isFalse);
+    expect(storage.metadata?.vaultId, second.metadata.vaultId);
   });
 
   test('loads an existing vault and disables the biometric cache', () async {

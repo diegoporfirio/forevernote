@@ -158,15 +158,28 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _chooseBackupFolder() async {
-    final service = ref.read(fileBackupServiceProvider);
-    final folder = await service.chooseFolder();
-    if (folder != null && mounted) {
-      final bookmark = await const FolderBookmarkService().createBookmark(
-        folder,
-      );
-      await ref
-          .read(fileBackupSettingsProvider.notifier)
-          .setFolder(folder, bookmark: bookmark);
+    try {
+      final service = ref.read(fileBackupServiceProvider);
+      final folder = await service.chooseFolder();
+      if (folder != null && mounted) {
+        final bookmark = await const FolderBookmarkService().createBookmark(
+          folder,
+        );
+        await ref
+            .read(fileBackupSettingsProvider.notifier)
+            .setFolder(folder, bookmark: bookmark);
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
     }
   }
 
