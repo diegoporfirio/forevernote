@@ -113,6 +113,7 @@ void main() {
     await seed.customStatement(
       'ALTER TABLE attachment_texts DROP COLUMN page_starts',
     );
+    await seed.customStatement('DROP INDEX IF EXISTS idx_note_versions_prune');
     await seed.customStatement('ALTER TABLE reminders DROP COLUMN updated_at');
     await seed.customStatement('ALTER TABLE reminders DROP COLUMN recurrence');
     await seed.customStatement('ALTER TABLE note_versions DROP COLUMN label');
@@ -174,6 +175,7 @@ void main() {
           ),
         );
     await seed.customStatement('DROP TABLE media_blobs');
+    await seed.customStatement('DROP INDEX IF EXISTS idx_note_versions_prune');
     await seed.customStatement('ALTER TABLE reminders DROP COLUMN recurrence');
     await seed.customStatement('ALTER TABLE note_versions DROP COLUMN label');
     await seed.customStatement(
@@ -233,7 +235,7 @@ void main() {
     final version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.data.values.first, 16);
+    expect(version.data.values.first, 17);
 
     final duplicates = await upgraded
         .customSelect(
@@ -330,7 +332,7 @@ void main() {
     final versionRow = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(versionRow.data.values.first, 16);
+    expect(versionRow.data.values.first, 17);
     final blobs = await upgraded.allMediaBlobs();
     expect(blobs, hasLength(1));
     expect(blobs.single.sha256, canonicalHash);

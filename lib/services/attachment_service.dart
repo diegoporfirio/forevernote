@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:file_saver/file_saver.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'package:uuid/uuid.dart';
 
@@ -162,7 +163,14 @@ class AttachmentService {
     if (isGif || isWebp || isHeic || bytes.length <= _resizeThresholdBytes) {
       return 'data:$originalMime;base64,${base64Encode(bytes)}';
     }
+    // Decoding/resizing/encoding a multi-megabyte photo is CPU heavy; keep it
+    // off the UI isolate.
+    return compute(_encodeImageDataUri, <Object>[bytes, originalMime]);
+  }
 
+  static String _encodeImageDataUri(List<Object> args) {
+    final bytes = args[0] as Uint8List;
+    final originalMime = args[1] as String;
     final decoded = img.decodeImage(bytes);
     if (decoded == null) {
       return 'data:$originalMime;base64,${base64Encode(bytes)}';

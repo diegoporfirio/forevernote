@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import '../core/app_config.dart';
+import '../core/text_truncation.dart';
 import '../l10n/app_strings.dart';
 import '../data/app_database.dart';
 import 'web_clipper_service.dart';
@@ -60,9 +61,7 @@ class QuickCaptureService {
     int? notebookId,
   }) async {
     final trimmed = text.trim();
-    final trimmedText = trimmed.length > maxQuickCaptureTextLength
-        ? trimmed.substring(0, maxQuickCaptureTextLength)
-        : trimmed;
+    final trimmedText = truncateText(trimmed, maxQuickCaptureTextLength);
     final trimmedUrl = url?.trim();
     final candidateUrl = _firstHttpUrl(trimmedUrl, trimmedText);
     final textIsOnlyUrl =
@@ -135,7 +134,7 @@ class QuickCaptureService {
   }) {
     final explicit = title?.trim() ?? '';
     if (explicit.isNotEmpty) {
-      return explicit.length > 120 ? explicit.substring(0, 120) : explicit;
+      return truncateText(explicit, 120);
     }
     final firstLine = text
         .split('\n')
@@ -149,7 +148,7 @@ class QuickCaptureService {
           !firstLine.contains(RegExp(r'\s'))) {
         return asUri.host;
       }
-      return firstLine.length > 80 ? firstLine.substring(0, 80) : firstLine;
+      return truncateText(firstLine, 80);
     }
     if (url != null) {
       final host = Uri.tryParse(url)?.host;

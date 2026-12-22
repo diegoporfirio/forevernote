@@ -230,8 +230,14 @@ class SearchIndexService {
   }
 
   Future<void> _drainPendingAttachments() async {
-    final attachments = await database.attachmentsNeedingText();
-    for (final attachment in attachments) {
+    final ids = await database.pendingAttachmentIds();
+    // Load pending blobs one at a time instead of materializing every pending
+    // attachment (up to 80 MB each) in memory at once.
+    for (final id in ids) {
+      final attachment = await database.getAttachment(id);
+      if (attachment == null) {
+        continue;
+      }
       await indexAttachment(attachment);
     }
   }
@@ -294,23 +300,27 @@ class SearchIndexService {
   }
 
   Future<void> _ensureInlineImageRows() async {
-    final notes = await database.allNotes();
-    for (final note in notes) {
-      await _syncInlineImagesForNote(note);
+    final notes = await database.notesContainingInlineImages();
+    for (final (noteId, content) in notes) {
+      await _syncInlineImageContent(noteId, content);
     }
   }
 
-  Future<bool> _syncInlineImagesForNote(Note note) async {
-    final hashes = _imageHashes(note.content);
+  Future<bool> _syncInlineImagesForNote(Note note) {
+    return _syncInlineImageContent(note.id, note.content);
+  }
+
+  Future<bool> _syncInlineImageContent(int noteId, String content) async {
+    final hashes = _imageHashes(content);
     final existing = await (database.select(
       database.noteImageTexts,
-    )..where((row) => row.noteId.equals(note.id))).get();
+    )..where((row) => row.noteId.equals(noteId))).get();
     final known = {for (final row in existing) row.imageHash};
     var changed = false;
     for (final hash in hashes) {
       if (!known.contains(hash)) {
         await database.upsertNoteImageText(
-          noteId: note.id,
+          noteId: noteId,
           imageHash: hash,
           content: '',
           status: 'pending',
@@ -321,13 +331,13 @@ class SearchIndexService {
     var removed = false;
     for (final row in existing) {
       if (!hashes.contains(row.imageHash)) {
-        await database.deleteNoteImageText(note.id, row.imageHash);
+        await database.deleteNoteImageText(noteId, row.imageHash);
         removed = true;
         changed = true;
       }
     }
     if (removed) {
-      await _refreshImageSearch(note.id);
+      await _refreshImageSearch(noteId);
     }
     return changed;
   }

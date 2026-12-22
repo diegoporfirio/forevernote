@@ -52,12 +52,21 @@ class PdfTextExtractor {
           // not expand into hundreds of megabytes of pixels during OCR.
           const maxPixels = 12000000;
           final pagePixels = page.width * page.height;
-          final scale = pagePixels * 4 > maxPixels
+          var scale = pagePixels * 4 > maxPixels
               ? sqrt(maxPixels / pagePixels)
               : 2.0;
+          // Clamp both dimensions with one scale factor so the page aspect
+          // ratio is preserved for long receipts / unusual page sizes.
+          const maxDimension = 4000.0;
+          if (page.width * scale > maxDimension) {
+            scale = maxDimension / page.width;
+          }
+          if (page.height * scale > maxDimension) {
+            scale = maxDimension / page.height;
+          }
           final rendered = await page.render(
-            fullWidth: (page.width * scale).clamp(1.0, 4000.0),
-            fullHeight: (page.height * scale).clamp(1.0, 4000.0),
+            fullWidth: (page.width * scale).clamp(1.0, maxDimension),
+            fullHeight: (page.height * scale).clamp(1.0, maxDimension),
           );
           if (rendered != null) {
             try {

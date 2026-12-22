@@ -43,4 +43,15 @@ void main() {
     expect(enFull, contains('Dec'));
     expect(enFull, contains('2:05 PM'));
   });
+
+  test('notePreview normalizes whitespace and truncates safely', () {
+    expect(notePreview('  hello \n  world  '), 'hello world');
+    final long = List.filled(200, 'a').join();
+    final preview = notePreview(long);
+    expect(preview, endsWith('…'));
+    expect(preview.length, lessThanOrEqualTo(141));
+    // Emojis occupy two UTF-16 code units; truncation must not split them.
+    final emojis = List.filled(100, '😀').join();
+    expect(notePreview(emojis), '${List.filled(70, '😀').join()}…');
+  });
 }

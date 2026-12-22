@@ -383,8 +383,6 @@ const Map<String, String> englishStrings = <String, String>{
 
   'O conteúdo atual deste aparelho será substituído pelas notas do backup "{name}".': 'The current content of this device will be replaced by the notes in backup "{name}".',
 
-  'Falha ao baixar o backup: {error}': 'Could not download the backup: {error}',
-
   'Restaurar backup?': 'Restore backup?',
 
   'Todas as notas, cadernos, tags, anexos e ajustes deste aparelho serão substituídos pelo conteúdo de "{source}".': 'All notes, notebooks, tags, attachments, and settings on this device will be replaced by the content of "{source}".',
@@ -1636,4 +1634,6 @@ const Map<String, String> englishStrings = <String, String>{
       'Could not delete the point: {error}',
   'Não foi possível conectar ao Google. Verifique sua conexão e tente novamente.':
       'Could not connect to Google. Check your connection and try again.',
+  'Falha ao restaurar o backup: {error}':
+      'Could not restore the backup: {error}',
 };

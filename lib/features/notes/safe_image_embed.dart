@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 
@@ -26,19 +28,7 @@ class SafeImageEmbedBuilder extends EmbedBuilder {
     if (source.isNotEmpty) {
       final bytes = decodeEmbeddedImageData(source);
       if (bytes != null && bytes.isNotEmpty) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Image.memory(
-            bytes,
-            semanticLabel: context.tr('Imagem da nota'),
-            cacheWidth: 1600,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) =>
-                _BlockedImagePlaceholder(
-                  label: AppStrings.tr('Imagem incorporada inválida'),
-                ),
-          ),
-        );
+        return _EmbeddedImage(source: source);
       }
     }
 
@@ -71,6 +61,57 @@ class SafeImageEmbedBuilder extends EmbedBuilder {
               );
             }
           : null,
+    );
+  }
+}
+
+/// Decodes the embedded image once per source instead of on every rebuild.
+/// Keeping the same [Uint8List] identity also preserves Flutter's image cache.
+class _EmbeddedImage extends StatefulWidget {
+  const _EmbeddedImage({required this.source});
+
+  final String source;
+
+  @override
+  State<_EmbeddedImage> createState() => _EmbeddedImageState();
+}
+
+class _EmbeddedImageState extends State<_EmbeddedImage> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = decodeEmbeddedImageData(widget.source);
+  }
+
+  @override
+  void didUpdateWidget(_EmbeddedImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      _bytes = decodeEmbeddedImageData(widget.source);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    if (bytes == null || bytes.isEmpty) {
+      return _BlockedImagePlaceholder(
+        label: AppStrings.tr('Imagem incorporada inválida'),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Image.memory(
+        bytes,
+        semanticLabel: context.tr('Imagem da nota'),
+        cacheWidth: 1600,
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) => _BlockedImagePlaceholder(
+          label: AppStrings.tr('Imagem incorporada inválida'),
+        ),
+      ),
     );
   }
 }

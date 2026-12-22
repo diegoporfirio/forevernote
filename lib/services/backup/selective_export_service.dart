@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 
 import '../../core/app_config.dart';
 import '../../core/delta_utils.dart';
+import '../../core/text_truncation.dart';
 import '../html_service.dart';
 import '../markdown_service.dart';
 import '../../data/app_database.dart';
@@ -305,7 +306,7 @@ class SelectiveExportService {
   static String _uniqueStem(String raw, int noteId, Set<String> used) {
     var stem = _safeSegment(raw);
     if (stem.length > 80) {
-      stem = stem.substring(0, 80).trim();
+      stem = truncateText(stem, 80).trim();
     }
     if (stem.isEmpty) {
       stem = 'nota-$noteId';

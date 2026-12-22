@@ -68,6 +68,16 @@ class _SnapshotJsonParser {
   String _key = '';
   String _arrayKey = '';
 
+  // Incremental scan state for a value that spans multiple chunks, so large
+  // elements (base64 attachments) are not rescanned from the beginning on
+  // every chunk.
+  int _scanStart = -1;
+  int _scanCursor = 0;
+  int _scanDepth = 0;
+  int _scanKind = 0; // 1 = string, 2 = balanced object/array, 3 = literal
+  bool _scanInString = false;
+  bool _scanEscaped = false;
+
   void feed(String chunk) {
     if (_pos > 65536) {
       _buffer = _buffer.substring(_pos);
@@ -113,48 +123,107 @@ class _SnapshotJsonParser {
     return null;
   }
 
-  /// End index of a balanced object/array starting at [start], or null when
-  /// more input is needed.
-  int? _scanBalanced(int start) {
-    var depth = 0;
-    var i = start;
-    while (i < _buffer.length) {
-      final c = _buffer[i];
-      if (c == '"') {
-        final end = _scanString(i);
-        if (end == null) {
-          return null;
-        }
-        i = end;
-        continue;
-      }
-      if (c == '{' || c == '[') {
-        depth++;
-      } else if (c == '}' || c == ']') {
-        depth--;
-        if (depth == 0) {
-          return i + 1;
-        }
-        if (depth < 0) {
-          throw _corrupt();
-        }
-      }
-      i++;
-    }
-    return null;
-  }
-
   /// End index of a literal (number/true/false/null) or string/composite
-  /// value starting at [start], or null when more input is needed.
+  /// value starting at [start], or null when more input is needed. Scanning
+  /// resumes from the previous position on the next chunk.
   int? _scanValue(int start) {
-    final c = _buffer[start];
-    if (c == '"') {
-      return _scanString(start);
+    if (_scanStart != start) {
+      _scanStart = start;
+      final c = _buffer[start];
+      if (c == '"') {
+        _scanKind = 1;
+        _scanCursor = start + 1;
+      } else if (c == '{' || c == '[') {
+        _scanKind = 2;
+        _scanCursor = start;
+        _scanDepth = 0;
+        _scanInString = false;
+      } else {
+        _scanKind = 3;
+        _scanCursor = start;
+      }
+      _scanEscaped = false;
     }
-    if (c == '{' || c == '[') {
-      return _scanBalanced(start);
+
+    if (_scanKind == 1) {
+      var i = _scanCursor;
+      while (i < _buffer.length) {
+        final c = _buffer[i];
+        if (_scanEscaped) {
+          _scanEscaped = false;
+          i++;
+          continue;
+        }
+        if (c == '\\') {
+          if (i + 1 >= _buffer.length && !_eof) {
+            _scanEscaped = true;
+            _scanCursor = i + 1;
+            return null;
+          }
+          i += 2;
+          continue;
+        }
+        if (c == '"') {
+          final end = i + 1;
+          _scanStart = -1;
+          return end;
+        }
+        i++;
+      }
+      _scanCursor = i;
+      return null;
     }
-    var i = start;
+
+    if (_scanKind == 2) {
+      var i = _scanCursor;
+      while (i < _buffer.length) {
+        final c = _buffer[i];
+        if (_scanInString) {
+          if (_scanEscaped) {
+            _scanEscaped = false;
+            i++;
+            continue;
+          }
+          if (c == '\\') {
+            if (i + 1 >= _buffer.length && !_eof) {
+              _scanEscaped = true;
+              _scanCursor = i + 1;
+              return null;
+            }
+            i += 2;
+            continue;
+          }
+          if (c == '"') {
+            _scanInString = false;
+          }
+          i++;
+          continue;
+        }
+        if (c == '"') {
+          _scanInString = true;
+          i++;
+          continue;
+        }
+        if (c == '{' || c == '[') {
+          _scanDepth++;
+        } else if (c == '}' || c == ']') {
+          _scanDepth--;
+          if (_scanDepth == 0) {
+            final end = i + 1;
+            _scanStart = -1;
+            return end;
+          }
+          if (_scanDepth < 0) {
+            throw _corrupt();
+          }
+        }
+        i++;
+      }
+      _scanCursor = i;
+      return null;
+    }
+
+    var i = _scanCursor;
     while (i < _buffer.length) {
       final ch = _buffer[i];
       if (ch == ',' ||
@@ -169,11 +238,13 @@ class _SnapshotJsonParser {
       i++;
     }
     if (i == _buffer.length && !_eof) {
+      _scanCursor = i;
       return null;
     }
     if (i == start) {
       throw _corrupt();
     }
+    _scanStart = -1;
     return i;
   }
 

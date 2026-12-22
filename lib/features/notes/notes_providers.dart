@@ -289,7 +289,7 @@ class SelectedNoteController extends Notifier<int?> {
   void clear() => state = null;
 }
 
-final allActiveNotesProvider = StreamProvider<List<Note>>((ref) {
+final allActiveNotesProvider = StreamProvider.autoDispose<List<Note>>((ref) {
   return ref
       .watch(databaseProvider)
       .watchNotes(sort: NoteSortOrder.updatedDesc);

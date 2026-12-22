@@ -1,6 +1,14 @@
 import 'package:intl/intl.dart';
 
 import '../l10n/app_strings.dart';
+import 'text_truncation.dart';
+
+final Map<String, DateFormat> _dateFormatCache = {};
+
+DateFormat _formatter(String pattern, String locale) {
+  final key = '$locale|$pattern';
+  return _dateFormatCache.putIfAbsent(key, () => DateFormat(pattern, locale));
+}
 
 String _dateLocale() => AppStrings.isPortuguese ? 'pt_BR' : 'en_US';
 
@@ -14,14 +22,14 @@ String formatNoteTimestamp(DateTime date, {DateTime? now}) {
   final locale = _dateLocale();
 
   if (sameDay) {
-    return DateFormat.Hm(locale).format(local);
+    return _formatter('Hm', locale).format(local);
   }
   if (local.year == reference.year) {
     final pattern = AppStrings.isPortuguese ? 'd MMM' : 'MMM d';
-    return DateFormat(pattern, locale).format(local);
+    return _formatter(pattern, locale).format(local);
   }
   final pattern = AppStrings.isPortuguese ? 'dd/MM/yyyy' : 'MM/dd/yyyy';
-  return DateFormat(pattern, locale).format(local);
+  return _formatter(pattern, locale).format(local);
 }
 
 String formatFullDate(DateTime date) {
@@ -29,7 +37,7 @@ String formatFullDate(DateTime date) {
   final pattern = AppStrings.isPortuguese
       ? "d 'de' MMMM 'de' y, HH:mm"
       : 'MMM d, y, h:mm a';
-  return DateFormat(pattern, locale).format(date.toLocal());
+  return _formatter(pattern, locale).format(date.toLocal());
 }
 
 String formatBytes(int bytes) {
@@ -46,11 +54,15 @@ String formatBytes(int bytes) {
 }
 
 String notePreview(String plainText, {int maxLength = 140}) {
-  final normalized = plainText.replaceAll(RegExp(r'\s+'), ' ').trim();
+  // Bound the input before running the regex so large notes do not scan their
+  // entire text on every list item rebuild.
+  final prefixLength = maxLength * 4;
+  final source = truncateText(plainText, prefixLength);
+  final normalized = source.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (normalized.length <= maxLength) {
     return normalized;
   }
-  return '${normalized.substring(0, maxLength).trimRight()}…';
+  return '${truncateText(normalized, maxLength).trimRight()}…';
 }
 
 String fileStem(String path) {

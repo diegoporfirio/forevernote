@@ -27,11 +27,11 @@ class _QuickSwitcherDialogState extends ConsumerState<_QuickSwitcherDialog> {
   final _controller = TextEditingController();
   String _query = '';
 
-  // Lowercased search corpus, rebuilt only when the notes list identity
-  // changes instead of re-lowercasing every note on each keystroke.
+  // Lowercased search corpus for titles, rebuilt only when the notes list
+  // identity changes. Plain text is lowercased lazily up to the first 60
+  // matches instead of copying every note body on every open.
   List<Note>? _cachedNotes;
   List<String> _lowerTitles = const [];
-  List<String> _lowerPlainTexts = const [];
 
   @override
   void dispose() {
@@ -56,9 +56,6 @@ class _QuickSwitcherDialogState extends ConsumerState<_QuickSwitcherDialog> {
     if (!identical(_cachedNotes, notes)) {
       _cachedNotes = notes;
       _lowerTitles = [for (final note in notes) note.title.toLowerCase()];
-      _lowerPlainTexts = [
-        for (final note in notes) note.plainText.toLowerCase(),
-      ];
     }
     final query = _query.trim().toLowerCase();
     final visible = <Note>[];
@@ -67,7 +64,7 @@ class _QuickSwitcherDialogState extends ConsumerState<_QuickSwitcherDialog> {
     } else {
       for (var i = 0; i < notes.length && visible.length < 60; i++) {
         if (_lowerTitles[i].contains(query) ||
-            _lowerPlainTexts[i].contains(query)) {
+            notes[i].plainText.toLowerCase().contains(query)) {
           visible.add(notes[i]);
         }
       }

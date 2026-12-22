@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.15] - 2026-12-21
+
+### Performance
+
+- Database hot read paths project only the columns they need instead of loading
+  full note content: active-note lists, backlink lookup, search matches, sync
+  id backfill, inline-image scanning, and pending attachment IDs. Note version
+  snapshots compare/prune metadata without loading historical blobs.
+- Added schema v17 indexes for hot filters/sorts (notes list/trash/notebook/
+  updated/title, note tags, attachment metadata/status, note versions, reminders,
+  conflicts, recovery points, sync ids) and enabled SQLCipher WAL mode on native.
+- `allActiveNotesProvider` is now `autoDispose`, and the note editor subscribes
+  to Quill document changes instead of rebuilding on every cursor move.
+- Local streaming backup restore no longer downloads the whole file first;
+  the streaming JSON parser keeps an incremental scan cursor so large values
+  are not rescanned on every chunk; snapshot metadata lookups use sets instead
+  of quadratic list scans.
+- Search startup scans only notes that actually embed inline images and loads
+  pending attachment blobs one at a time; inline image embeds decode once per
+  source and keep a stable `Uint8List` for Flutter's image cache.
+- Image resizing/encoding moves to `compute`; PDF page rendering uses a single
+  scale factor preserving aspect ratio; date formatters are cached; note
+  previews bound input before regex work; quick switcher lowercases note bodies
+  lazily; truncation is surrogate-safe.
+- Version bumped to `0.22.15+41`.
+
 ## [0.22.14] - 2026-12-21
 
 ### Security and privacy

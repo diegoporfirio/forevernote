@@ -86,6 +86,10 @@ Future<AppDatabase> _openEncrypted(File file, String hexKey) async {
           // regardless of library compile-time defaults.
           applyPinnedCipherPragmas(connection.execute);
           connection.execute('PRAGMA key = "x\'$hexKey\'";');
+          // WAL allows readers and writers to proceed concurrently, which
+          // matters for Drift streams while autosave/OCR write. Drift does
+          // not enable WAL on its own.
+          connection.execute('PRAGMA journal_mode = WAL;');
         },
       ),
     ),

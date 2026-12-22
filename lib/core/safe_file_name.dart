@@ -1,3 +1,5 @@
+import 'text_truncation.dart';
+
 /// Returns a file name that is safe to hand to a file saver, a share sheet
 /// or a folder join.
 ///
@@ -24,7 +26,7 @@ String safeAttachmentFileName(String name, {String fallback = 'arquivo'}) {
         ? base.substring(dot)
         : '';
     final stem = extension.isEmpty ? base : base.substring(0, dot);
-    base = stem.substring(0, maxLength - extension.length) + extension;
+    base = truncateText(stem, maxLength - extension.length) + extension;
     base = base.replaceFirst(RegExp(r'[\s.]+$'), '');
     if (base.isEmpty) {
       return fallback;

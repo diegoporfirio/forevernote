@@ -379,16 +379,20 @@ class SnapshotDocument {
           if (row.entity == 'template') row.localId: row.syncId,
       };
 
+      final notebookIds = {for (final row in notebooks) row.id};
+      final liveNoteIds = {
+        for (final row in allNotes)
+          if (!row.isTrashed) row.id,
+      };
+      final allNoteIds = {for (final row in allNotes) row.id};
+      final tagIds = {for (final row in tags) row.id};
+      final allReminderIds = {for (final row in reminders) row.id};
+      final allTemplateIds = {for (final row in templates) row.id};
       final liveSyncIds = <String>{
         for (final row in syncIds)
-          if ((row.entity == 'notebook' &&
-                  notebooks.any((item) => item.id == row.localId)) ||
-              (row.entity == 'note' &&
-                  allNotes.any(
-                    (item) => item.id == row.localId && !item.isTrashed,
-                  )) ||
-              (row.entity == 'tag' &&
-                  tags.any((item) => item.id == row.localId)))
+          if ((row.entity == 'notebook' && notebookIds.contains(row.localId)) ||
+              (row.entity == 'note' && liveNoteIds.contains(row.localId)) ||
+              (row.entity == 'tag' && tagIds.contains(row.localId)))
             '${row.entity}:${row.syncId}',
       };
       final liveTombstones = tombstones
@@ -550,11 +554,11 @@ class SnapshotDocument {
         syncIds: syncIds
             .where((row) {
               final exists = switch (row.entity) {
-                'notebook' => notebooks.any((item) => item.id == row.localId),
-                'note' => allNotes.any((item) => item.id == row.localId),
-                'tag' => tags.any((item) => item.id == row.localId),
-                'reminder' => reminders.any((item) => item.id == row.localId),
-                'template' => templates.any((item) => item.id == row.localId),
+                'notebook' => notebookIds.contains(row.localId),
+                'note' => allNoteIds.contains(row.localId),
+                'tag' => tagIds.contains(row.localId),
+                'reminder' => allReminderIds.contains(row.localId),
+                'template' => allTemplateIds.contains(row.localId),
                 _ => true,
               };
               return exists;

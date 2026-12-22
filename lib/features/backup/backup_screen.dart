@@ -14,6 +14,7 @@ import '../../providers.dart';
 import '../../security/vault_models.dart';
 import '../../services/backup/folder_bookmark_service.dart';
 import '../../services/backup/google_drive_service.dart';
+import '../../services/backup/snapshot_document.dart';
 import '../../services/backup/snapshot_file.dart';
 import '../../services/maintenance/vault_operation_coordinator.dart';
 import '../../widgets/dialogs.dart';
@@ -298,18 +299,38 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (!confirmed || !mounted) {
       return;
     }
+    final currentSession = ref.read(vaultControllerProvider).session;
     setState(() => _restoring = true);
     try {
-      final bytes = await ref
-          .read(backupControllerProvider.notifier)
-          .downloadBackup(file.id);
-      await _restoreBytes(bytes, source: file.name, askConfirmation: false);
+      // Stream directly from Drive through chunked decryption/restore instead
+      // of downloading the whole encrypted file into memory first.
+      final outcome = await _restoreRemoteStreaming(
+        file,
+        session: currentSession,
+      );
+      if (!mounted) {
+        return;
+      }
+      showAppSnack(
+        context,
+        context.tr(
+          'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
+          args: {
+            'notes': outcome.noteCount,
+            'attachments': outcome.attachmentCount,
+          },
+        ),
+      );
+      ref.read(selectedNoteIdProvider.notifier).clear();
+      context.go('/');
+    } on _RestoreCancelled {
+      return;
     } catch (error) {
       if (mounted) {
         showAppSnack(
           context,
           AppStrings.tr(
-            'Falha ao baixar o backup: {error}',
+            'Falha ao restaurar o backup: {error}',
             args: {'error': error},
           ),
           error: true,
@@ -319,6 +340,70 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (mounted) {
         setState(() => _restoring = false);
       }
+    }
+  }
+
+  Future<RestoreOutcome> _restoreRemoteStreaming(
+    DriveBackupFile file, {
+    VaultSession? session,
+    String? password,
+    String? recoveryKey,
+    bool allowPartial = false,
+  }) async {
+    final controller = ref.read(backupControllerProvider.notifier);
+    try {
+      return await controller.restoreRemote(
+        fileId: file.id,
+        session: session,
+        password: password,
+        recoveryKey: recoveryKey,
+        allowPartial: allowPartial,
+      );
+    } on RestoreNeedsCredentials {
+      if (!mounted) {
+        rethrow;
+      }
+      final credentials = await showDialog<_RestoreCredentials>(
+        context: context,
+        builder: (context) => const _RestoreCredentialsDialog(),
+      );
+      if (credentials == null) {
+        throw const _RestoreCancelled();
+      }
+      return _restoreRemoteStreaming(
+        file,
+        session: session,
+        password: credentials.password,
+        recoveryKey: credentials.recoveryKey,
+        allowPartial: allowPartial,
+      );
+    } on FormatException catch (error) {
+      if (allowPartial ||
+          error.message != SnapshotDocument.partialBackupError().message) {
+        rethrow;
+      }
+      if (!mounted) {
+        rethrow;
+      }
+      final confirmed = await showConfirmDialog(
+        context,
+        title: context.tr('Exportação parcial'),
+        message: context.tr(
+          'Este arquivo contém apenas algumas notas exportadas. Restaurá-lo substituirá TODOS os dados atuais por essas notas.',
+        ),
+        confirmLabel: context.tr('Restaurar mesmo assim'),
+        destructive: true,
+      );
+      if (!confirmed) {
+        throw const _RestoreCancelled();
+      }
+      return _restoreRemoteStreaming(
+        file,
+        session: session,
+        password: password,
+        recoveryKey: recoveryKey,
+        allowPartial: true,
+      );
     }
   }
 
@@ -1625,4 +1710,8 @@ class _RestoreCredentialsDialogState extends State<_RestoreCredentialsDialog> {
       ],
     );
   }
+}
+
+class _RestoreCancelled implements Exception {
+  const _RestoreCancelled();
 }

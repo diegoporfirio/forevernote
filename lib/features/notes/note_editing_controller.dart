@@ -128,7 +128,7 @@ class NoteEditingController extends ChangeNotifier {
           _disposedContent = null;
           _disposedTitle = null;
         } else {
-          if (!_pendingSave && !editorDiffersFromSaved()) {
+          if (!_pendingSave) {
             break;
           }
           _pendingSave = false;

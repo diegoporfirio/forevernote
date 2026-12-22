@@ -79,7 +79,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -120,6 +120,7 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) async {
       await migrator.createAll();
+      await _createIndexes();
       await _seed();
       await ensureDefaultTemplates();
     },
@@ -220,6 +221,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 16) {
         await _canonicalizeMediaHashes();
       }
+      if (from < 17) {
+        await _createIndexes();
+      }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations
       // (such as reminders in v6), which would fail on a v1 -> current upgrade.
@@ -241,6 +245,45 @@ class AppDatabase extends _$AppDatabase {
       );
     },
   );
+
+  /// Secondary indexes for hot filters/sorts/joins. Idempotent so upgrades
+  /// and fresh installs converge on the same schema.
+  Future<void> _createIndexes() async {
+    for (final statement in const [
+      'CREATE INDEX IF NOT EXISTS idx_notes_trashed_pinned_updated '
+          'ON notes (is_trashed, is_pinned, updated_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_notes_notebook_trashed '
+          'ON notes (notebook_id, is_trashed)',
+      'CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes (updated_at)',
+      'CREATE INDEX IF NOT EXISTS idx_notes_title ON notes (title)',
+      'CREATE INDEX IF NOT EXISTS idx_note_tags_tag_note '
+          'ON note_tags (tag_id, note_id)',
+      'CREATE INDEX IF NOT EXISTS idx_attachments_note '
+          'ON attachments (note_id)',
+      'CREATE INDEX IF NOT EXISTS idx_attachment_texts_note '
+          'ON attachment_texts (note_id)',
+      'CREATE INDEX IF NOT EXISTS idx_attachment_texts_status '
+          'ON attachment_texts (status)',
+      'CREATE INDEX IF NOT EXISTS idx_note_versions_note '
+          'ON note_versions (note_id, created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_note_versions_prune '
+          'ON note_versions (note_id, is_checkpoint, created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_reminders_note '
+          'ON reminders (note_id)',
+      'CREATE INDEX IF NOT EXISTS idx_reminders_done_at '
+          'ON reminders (done, remind_at)',
+      'CREATE INDEX IF NOT EXISTS idx_note_conflicts_note '
+          'ON note_conflicts (note_id, resolved_at)',
+      'CREATE INDEX IF NOT EXISTS idx_recovery_points_created '
+          'ON recovery_points (created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_note_image_texts_status '
+          'ON note_image_texts (status)',
+      'CREATE INDEX IF NOT EXISTS idx_sync_ids_entity_sync_id '
+          'ON sync_ids (entity, sync_id)',
+    ]) {
+      await customStatement(statement);
+    }
+  }
 
   /// v16: media blob IDs used to be SHA-256 of the raw data URI string. A
   /// non-canonical URI (whitespace/padding variants) produced a hash that the
@@ -420,16 +463,31 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> ensureAllSyncIds() async {
-    final notebookRows = await allNotebooks();
-    final noteRows = await allNotes();
-    final tagRows = await allTags();
-    final reminderRows = await allReminders();
-    final templateRows = await allTemplates();
-    await _ensureEntitySyncIds('notebook', notebookRows.map((row) => row.id));
-    await _ensureEntitySyncIds('note', noteRows.map((row) => row.id));
-    await _ensureEntitySyncIds('tag', tagRows.map((row) => row.id));
-    await _ensureEntitySyncIds('reminder', reminderRows.map((row) => row.id));
-    await _ensureEntitySyncIds('template', templateRows.map((row) => row.id));
+    final notebookIds =
+        (await (selectOnly(notebooks)..addColumns([notebooks.id])).get())
+            .map((row) => row.read(notebooks.id))
+            .whereType<int>();
+    final noteIds = (await (selectOnly(notes)..addColumns([notes.id])).get())
+        .map((row) => row.read(notes.id))
+        .whereType<int>();
+    final tagIds = (await (selectOnly(tags)..addColumns([tags.id])).get())
+        .map((row) => row.read(tags.id))
+        .whereType<int>();
+    final reminderIds =
+        (await (selectOnly(reminders)..addColumns([reminders.id])).get())
+            .map((row) => row.read(reminders.id))
+            .whereType<int>();
+    final templateIds =
+        (await (selectOnly(
+              noteTemplates,
+            )..addColumns([noteTemplates.id])).get())
+            .map((row) => row.read(noteTemplates.id))
+            .whereType<int>();
+    await _ensureEntitySyncIds('notebook', notebookIds);
+    await _ensureEntitySyncIds('note', noteIds);
+    await _ensureEntitySyncIds('tag', tagIds);
+    await _ensureEntitySyncIds('reminder', reminderIds);
+    await _ensureEntitySyncIds('template', templateIds);
   }
 
   Future<void> _ensureEntitySyncIds(
@@ -587,6 +645,62 @@ class AppDatabase extends _$AppDatabase {
       .replaceAll('%', '\\%')
       .replaceAll('_', '\\_');
 
+  Note _projectedNote(TypedResult row) {
+    return Note(
+      id: row.read(notes.id)!,
+      notebookId: row.read(notes.notebookId),
+      title: row.read(notes.title) ?? '',
+      content: '',
+      plainText: row.read(notes.plainText) ?? '',
+      isPinned: row.read(notes.isPinned) ?? false,
+      isTrashed: row.read(notes.isTrashed) ?? false,
+      createdAt: row.read(notes.createdAt)!,
+      updatedAt: row.read(notes.updatedAt)!,
+      revision: row.read(notes.revision) ?? 1,
+    );
+  }
+
+  Note _projectedRawNote(QueryRow row) {
+    final data = row.data;
+    // Drift's generated mapping handles DateTime/bool columns stored as
+    // integers by SQLite; manual mapping uses the same type helpers.
+    final int id = typeMapping.read(DriftSqlType.int, data['id'])!;
+    final int? notebookId = typeMapping.read(
+      DriftSqlType.int,
+      data['notebook_id'],
+    );
+    final String title =
+        typeMapping.read(DriftSqlType.string, data['title']) ?? '';
+    final String plainText =
+        typeMapping.read(DriftSqlType.string, data['plain_text']) ?? '';
+    final bool isPinned =
+        typeMapping.read(DriftSqlType.bool, data['is_pinned']) ?? false;
+    final bool isTrashed =
+        typeMapping.read(DriftSqlType.bool, data['is_trashed']) ?? false;
+    final DateTime createdAt =
+        typeMapping.read(DriftSqlType.dateTime, data['created_at']) ??
+        DateTime.fromMillisecondsSinceEpoch(0);
+    final DateTime updatedAt =
+        typeMapping.read(DriftSqlType.dateTime, data['updated_at']) ??
+        createdAt;
+    final int revision =
+        typeMapping.read(DriftSqlType.int, data['revision']) ?? 1;
+    return Note(
+      id: id,
+      notebookId: notebookId,
+      title: title,
+      content: '',
+      plainText: plainText,
+      isPinned: isPinned,
+      isTrashed: isTrashed,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: revision,
+    );
+  }
+
+  /// Lists note metadata/preview text without loading full Delta content
+  /// (which may contain large Base64 inline images).
   Stream<List<Note>> watchNotes({
     int? notebookId,
     int? tagId,
@@ -600,25 +714,25 @@ class AppDatabase extends _$AppDatabase {
     bool pinnedOnly = false,
     String query = '',
   }) {
-    final statement = select(notes);
+    final conditions = <Expression<bool>>[notes.isTrashed.equals(trashed)];
     if (notebookId != null) {
-      statement.where((t) => t.notebookId.equals(notebookId));
+      conditions.add(notes.notebookId.equals(notebookId));
     } else if (noNotebook) {
-      statement.where((t) => t.notebookId.isNull());
+      conditions.add(notes.notebookId.isNull());
     }
     if (tagId != null) {
       final taggedNotes = selectOnly(noteTags)
         ..addColumns([noteTags.noteId])
         ..where(noteTags.tagId.equals(tagId));
-      statement.where((t) => t.id.isInQuery(taggedNotes));
+      conditions.add(notes.id.isInQuery(taggedNotes));
     } else if (noTag) {
       final taggedNotes = selectOnly(noteTags)..addColumns([noteTags.noteId]);
-      statement.where((t) => t.id.isNotInQuery(taggedNotes));
+      conditions.add(notes.id.isNotInQuery(taggedNotes));
     }
     if (hasAttachments) {
       final withAttachments = selectOnly(attachments)
         ..addColumns([attachments.noteId]);
-      statement.where((t) => t.id.isInQuery(withAttachments));
+      conditions.add(notes.id.isInQuery(withAttachments));
     }
     if (overdueReminder) {
       final overdue = selectOnly(reminders)
@@ -627,15 +741,14 @@ class AppDatabase extends _$AppDatabase {
           reminders.done.equals(false) &
               reminders.remindAt.isSmallerOrEqualValue(DateTime.now()),
         );
-      statement.where((t) => t.id.isInQuery(overdue));
+      conditions.add(notes.id.isInQuery(overdue));
     }
     if (updatedWithinDays != null && updatedWithinDays > 0) {
       final cutoff = DateTime.now().subtract(Duration(days: updatedWithinDays));
-      statement.where((t) => t.updatedAt.isBiggerOrEqualValue(cutoff));
+      conditions.add(notes.updatedAt.isBiggerOrEqualValue(cutoff));
     }
-    statement.where((t) => t.isTrashed.equals(trashed));
     if (pinnedOnly) {
-      statement.where((t) => t.isPinned.equals(true));
+      conditions.add(notes.isPinned.equals(true));
     }
     final trimmed = query.trim();
     if (trimmed.isNotEmpty) {
@@ -666,33 +779,53 @@ class AppDatabase extends _$AppDatabase {
         final matchingImages = selectOnly(noteImageTexts)
           ..addColumns([noteImageTexts.noteId])
           ..where(noteImageTexts.content.like(likePattern, escapeChar: '\\'));
-        statement.where(
-          (t) =>
-              t.title.like(likePattern, escapeChar: '\\') |
-              t.plainText.like(likePattern, escapeChar: '\\') |
-              t.id.isInQuery(matchingAttachments) |
-              t.id.isInQuery(matchingImages),
+        conditions.add(
+          notes.title.like(likePattern, escapeChar: '\\') |
+              notes.plainText.like(likePattern, escapeChar: '\\') |
+              notes.id.isInQuery(matchingAttachments) |
+              notes.id.isInQuery(matchingImages),
         );
       }
     }
-    statement.orderBy([
-      (t) => OrderingTerm(expression: t.isPinned, mode: OrderingMode.desc),
-      ...switch (sort) {
-        NoteSortOrder.updatedDesc => [
-          (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
-        ],
-        NoteSortOrder.updatedAsc => [
-          (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.asc),
-        ],
-        NoteSortOrder.createdDesc => [
-          (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
-        ],
-        NoteSortOrder.titleAsc => [
-          (t) => OrderingTerm(expression: t.title, mode: OrderingMode.asc),
-        ],
+    final queryBuilder = selectOnly(notes)
+      ..addColumns([
+        notes.id,
+        notes.notebookId,
+        notes.title,
+        notes.plainText,
+        notes.isPinned,
+        notes.isTrashed,
+        notes.createdAt,
+        notes.updatedAt,
+        notes.revision,
+      ]);
+    for (final condition in conditions) {
+      queryBuilder.where(condition);
+    }
+    queryBuilder.orderBy([
+      OrderingTerm(expression: notes.isPinned, mode: OrderingMode.desc),
+      switch (sort) {
+        NoteSortOrder.updatedDesc => OrderingTerm(
+          expression: notes.updatedAt,
+          mode: OrderingMode.desc,
+        ),
+        NoteSortOrder.updatedAsc => OrderingTerm(
+          expression: notes.updatedAt,
+          mode: OrderingMode.asc,
+        ),
+        NoteSortOrder.createdDesc => OrderingTerm(
+          expression: notes.createdAt,
+          mode: OrderingMode.desc,
+        ),
+        NoteSortOrder.titleAsc => OrderingTerm(
+          expression: notes.title,
+          mode: OrderingMode.asc,
+        ),
       },
     ]);
-    return statement.watch();
+    return queryBuilder.watch().map(
+      (rows) => rows.map(_projectedNote).toList(),
+    );
   }
 
   Stream<List<Note>> _watchNotesWithFts({
@@ -762,7 +895,9 @@ class AppDatabase extends _$AppDatabase {
       NoteSortOrder.titleAsc => 'n.title ASC',
     };
     final sql =
-        'SELECT n.* FROM notes n WHERE ${conditions.join(' AND ')} '
+        'SELECT n.id, n.notebook_id, n.title, n.plain_text, n.is_pinned, '
+        'n.is_trashed, n.created_at, n.updated_at, n.revision '
+        'FROM notes n WHERE ${conditions.join(' AND ')} '
         'ORDER BY n.is_pinned DESC, $order';
     return customSelect(
       sql,
@@ -775,7 +910,7 @@ class AppDatabase extends _$AppDatabase {
         reminders,
         noteTags,
       },
-    ).watch().map((rows) => rows.map((row) => notes.map(row.data)).toList());
+    ).watch().map((rows) => rows.map(_projectedRawNote).toList());
   }
 
   Future<SearchMatch?> findSearchMatch(int noteId, String query) async {
@@ -783,12 +918,18 @@ class AppDatabase extends _$AppDatabase {
     if (trimmed.isEmpty) {
       return null;
     }
-    final note = await getNote(noteId);
-    if (note == null) {
+    final noteRow =
+        await (selectOnly(notes)
+              ..addColumns([notes.title, notes.plainText])
+              ..where(notes.id.equals(noteId)))
+            .getSingleOrNull();
+    if (noteRow == null) {
       return null;
     }
+    final title = noteRow.read(notes.title) ?? '';
+    final plainText = noteRow.read(notes.plainText) ?? '';
     final titleMatch = buildSearchMatch(
-      text: note.title,
+      text: title,
       query: trimmed,
       source: SearchMatchSource.note,
     );
@@ -796,7 +937,7 @@ class AppDatabase extends _$AppDatabase {
       return titleMatch;
     }
     final bodyMatch = buildSearchMatch(
-      text: note.plainText,
+      text: plainText,
       query: trimmed,
       source: SearchMatchSource.note,
     );
@@ -878,19 +1019,29 @@ class AppDatabase extends _$AppDatabase {
         .replaceAll('%', r'\%')
         .replaceAll('_', r'\_');
     final pattern = '%[[$escaped]]%';
-    final statement = select(notes)
+    final query = selectOnly(notes)
+      ..addColumns([
+        notes.id,
+        notes.notebookId,
+        notes.title,
+        notes.plainText,
+        notes.isPinned,
+        notes.isTrashed,
+        notes.createdAt,
+        notes.updatedAt,
+        notes.revision,
+      ])
       ..where(
-        (row) =>
-            row.isTrashed.equals(false) &
-            row.plainText.like(pattern, escapeChar: r'\'),
+        notes.isTrashed.equals(false) &
+            notes.plainText.like(pattern, escapeChar: r'\'),
       );
     if (excludeNoteId != null) {
-      statement.where((row) => row.id.isNotValue(excludeNoteId));
+      query.where(notes.id.isNotValue(excludeNoteId));
     }
-    statement.orderBy([
-      (row) => OrderingTerm(expression: row.updatedAt, mode: OrderingMode.desc),
+    query.orderBy([
+      OrderingTerm(expression: notes.updatedAt, mode: OrderingMode.desc),
     ]);
-    return statement.watch();
+    return query.watch().map((rows) => rows.map(_projectedNote).toList());
   }
 
   Future<Note?> getNote(int id) {
@@ -952,7 +1103,7 @@ class AppDatabase extends _$AppDatabase {
         return;
       }
       if (recordVersion) {
-        await recordNoteVersion(id);
+        await recordNoteVersion(id, note: current);
       }
       await (update(notes)..where((t) => t.id.equals(id))).write(
         NotesCompanion(
@@ -1008,9 +1159,9 @@ class AppDatabase extends _$AppDatabase {
     await (delete(noteVersions)..where((row) => row.id.isIn(values))).go();
   }
 
-  Future<void> recordNoteVersion(int noteId) async {
-    final note = await getNote(noteId);
-    if (note == null) {
+  Future<void> recordNoteVersion(int noteId, {Note? note}) async {
+    final current = note ?? await getNote(noteId);
+    if (current == null) {
       return;
     }
     final latest =
@@ -1026,43 +1177,53 @@ class AppDatabase extends _$AppDatabase {
               ])
               ..limit(1))
             .getSingleOrNull();
-    final storedContent = await dehydrateContentMedia(note.content);
+    final storedContent = await dehydrateContentMedia(current.content);
     if (latest != null &&
-        latest.title == note.title &&
+        latest.title == current.title &&
         latest.content == storedContent) {
       return;
     }
     await into(noteVersions).insert(
       NoteVersionsCompanion.insert(
         noteId: noteId,
-        title: note.title,
+        title: current.title,
         content: storedContent,
-        plainText: note.plainText,
+        plainText: current.plainText,
       ),
     );
+    // Prune by metadata only: loading every historical copy with its full
+    // content on every debounced save was a major typing-path cost.
     final versions =
-        await (select(noteVersions)
-              ..where((row) => row.noteId.equals(noteId))
+        await (selectOnly(noteVersions)
+              ..addColumns([noteVersions.id, noteVersions.isCheckpoint])
+              ..where(noteVersions.noteId.equals(noteId))
               ..orderBy([
-                (row) => OrderingTerm(
-                  expression: row.createdAt,
+                OrderingTerm(
+                  expression: noteVersions.createdAt,
                   mode: OrderingMode.desc,
                 ),
-                (row) =>
-                    OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+                OrderingTerm(
+                  expression: noteVersions.id,
+                  mode: OrderingMode.desc,
+                ),
               ]))
             .get();
     var regularKept = 0;
+    final toDelete = <int>[];
     for (final old in versions) {
-      if (old.isCheckpoint) {
+      if (old.read(noteVersions.isCheckpoint) == true) {
         continue;
       }
       regularKept++;
       if (regularKept > 50) {
-        await (delete(
-          noteVersions,
-        )..where((row) => row.id.equals(old.id))).go();
+        final id = old.read(noteVersions.id);
+        if (id != null) {
+          toDelete.add(id);
+        }
       }
+    }
+    if (toDelete.isNotEmpty) {
+      await (delete(noteVersions)..where((row) => row.id.isIn(toDelete))).go();
     }
   }
 
@@ -1592,20 +1753,35 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Future<List<Attachment>> attachmentsNeedingText() async {
+  /// Only notes whose content embeds inline image references, projected to
+  /// id/content so startup does not load full content of text-only notes.
+  Future<List<(int, String)>> notesContainingInlineImages() async {
+    final rows =
+        await (selectOnly(notes)
+              ..addColumns([notes.id, notes.content])
+              ..where(
+                notes.content.like('%data:image/%') |
+                    notes.content.like('%fnmedia:%'),
+              ))
+            .get();
+    return [
+      for (final row in rows)
+        if (row.read(notes.id) != null)
+          (row.read(notes.id)!, row.read(notes.content) ?? ''),
+    ];
+  }
+
+  Future<List<String>> pendingAttachmentIds() async {
     final rows =
         await (selectOnly(attachmentTexts)
               ..addColumns([attachmentTexts.attachmentId])
               ..where(attachmentTexts.status.equals('pending')))
             .get();
-    final ids = rows
+    return rows
         .map((row) => row.read(attachmentTexts.attachmentId))
         .whereType<String>()
-        .toSet();
-    if (ids.isEmpty) {
-      return const <Attachment>[];
-    }
-    return (select(attachments)..where((row) => row.id.isIn(ids))).get();
+        .toSet()
+        .toList();
   }
 
   Future<void> restoreAttachment(Attachment attachment) async {

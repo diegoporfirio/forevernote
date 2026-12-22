@@ -142,6 +142,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   final _scrollController = ScrollController();
   final _searchBarKey = GlobalKey<NoteSearchBarState>();
   QuillController? _quill;
+  StreamSubscription<DocChange>? _quillChanges;
   bool _searchOpen = false;
   int? _loadedNoteId;
   bool _initializing = false;
@@ -200,7 +201,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     _titleController.removeListener(_scheduleSave);
     _titleController.dispose();
     _titleFocusNode.dispose();
-    _quill?.removeListener(_scheduleSave);
+    _quillChanges?.cancel();
+    _quillChanges = null;
     final quill = _quill;
     _quill = null;
     quill?.dispose();
@@ -255,8 +257,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
 
   void _applyLoadedNote(Note note, String annotatedContent) {
     _editing.cancelScheduledSave();
-    _quill?.removeListener(_scheduleSave);
-    _quill?.dispose();
+    final previousQuill = _quill;
+    _quillChanges?.cancel();
+    _quillChanges = null;
+    previousQuill?.dispose();
     final document = _documentFromJson(annotatedContent);
     final controller = QuillController(
       document: document,
@@ -268,7 +272,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       }
       return true;
     };
-    _quill = controller..addListener(_scheduleSave);
+    _quill = controller;
+    // Selection/cursor moves also notify ChangeNotifier listeners; only
+    // document changes should schedule an autosave and serialize the Delta.
+    _quillChanges = controller.changes.listen((change) {
+      if (change.source == ChangeSource.local) {
+        _scheduleSave();
+      }
+    });
     _quill!.readOnly = note.isTrashed;
     _titleController.text = note.title;
     _titleController.selection = TextSelection.collapsed(
