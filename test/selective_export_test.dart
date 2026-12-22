@@ -124,6 +124,12 @@ void main() {
       'Alvo atualizado',
     ]);
     expect((await target.allAttachments()).single.id, 'att-a');
+    final restoredTag = (await target.allTags()).single;
+    expect(
+      restoredTag.updatedAt.isAtSameMomentAs(tag.updatedAt),
+      isTrue,
+      reason: 'selective restore preserves tag updatedAt (LWW metadata)',
+    );
 
     await expectLater(service.buildSnapshot(const []), throwsArgumentError);
   });

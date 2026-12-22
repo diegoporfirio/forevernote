@@ -949,9 +949,9 @@ class SnapshotDocument {
             );
       }
 
-      // Recreate pending extraction rows for restored attachments. The
-      // search index service fills the text and FTS entries afterwards.
-      for (final attachment in await database.allAttachments()) {
+      // Recreate pending extraction rows for restored attachments. Metadata
+      // only: loading every attachment blob here would be unnecessary.
+      for (final attachment in await database.allAttachmentMetadata()) {
         await database
             .into(database.attachmentTexts)
             .insert(
@@ -984,7 +984,7 @@ class SnapshotDocument {
       final notebookIds = (await database.allNotebooks())
           .map((row) => row.id)
           .toSet();
-      final noteIds = (await database.allNotes()).map((row) => row.id).toSet();
+      final noteIds = await database.allNoteIds();
       final tagIds = (await database.allTags()).map((row) => row.id).toSet();
 
       for (final row in syncIds) {

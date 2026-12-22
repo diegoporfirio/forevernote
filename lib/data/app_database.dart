@@ -35,6 +35,28 @@ class AttachmentMetadata {
   final DateTime createdAt;
 }
 
+/// Metadata and preview text of a historical note version, without its
+/// (potentially large) Delta content.
+class NoteVersionSummary {
+  const NoteVersionSummary({
+    required this.id,
+    required this.noteId,
+    required this.title,
+    required this.plainText,
+    required this.label,
+    required this.isCheckpoint,
+    required this.createdAt,
+  });
+
+  final int id;
+  final int noteId;
+  final String title;
+  final String plainText;
+  final String? label;
+  final bool isCheckpoint;
+  final DateTime createdAt;
+}
+
 enum NoteSortOrder { updatedDesc, updatedAsc, createdDesc, titleAsc }
 
 @DriftDatabase(
@@ -1050,6 +1072,45 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Note>> allNotes() => select(notes).get();
 
+  Future<Set<int>> allNoteIds() async {
+    final rows = await (selectOnly(notes)..addColumns([notes.id])).get();
+    return {
+      for (final row in rows)
+        if (row.read(notes.id) != null) row.read(notes.id)!,
+    };
+  }
+
+  /// Lightweight rows used to detect duplicate notes during import without
+  /// loading full Delta content for every existing note.
+  Future<List<({String title, DateTime createdAt, String plainText})>>
+  noteImportDedupRows() async {
+    final rows = await (selectOnly(
+      notes,
+    )..addColumns([notes.title, notes.createdAt, notes.plainText])).get();
+    return [
+      for (final row in rows)
+        (
+          title: row.read(notes.title) ?? '',
+          createdAt:
+              row.read(notes.createdAt) ??
+              DateTime.fromMillisecondsSinceEpoch(0),
+          plainText: row.read(notes.plainText) ?? '',
+        ),
+    ];
+  }
+
+  /// Titles/ids for internal-link resolution without loading note bodies.
+  Future<List<({int id, String title})>> noteTitleTargets() async {
+    final rows = await (selectOnly(
+      notes,
+    )..addColumns([notes.id, notes.title])).get();
+    return [
+      for (final row in rows)
+        if (row.read(notes.id) != null)
+          (id: row.read(notes.id)!, title: row.read(notes.title) ?? ''),
+    ];
+  }
+
   Future<int> createNote({
     int? notebookId,
     String title = '',
@@ -1120,6 +1181,53 @@ class AppDatabase extends _$AppDatabase {
   // ---------------------------------------------------------------------------
   // Version history
   // ---------------------------------------------------------------------------
+
+  /// Lists historical versions without loading their content blobs; the
+  /// history dialog previews metadata and loads a version only when restoring.
+  Stream<List<NoteVersionSummary>> watchNoteVersionSummaries(int noteId) {
+    final query = selectOnly(noteVersions)
+      ..addColumns([
+        noteVersions.id,
+        noteVersions.noteId,
+        noteVersions.title,
+        noteVersions.plainText,
+        noteVersions.label,
+        noteVersions.isCheckpoint,
+        noteVersions.createdAt,
+      ])
+      ..where(noteVersions.noteId.equals(noteId))
+      ..orderBy([
+        OrderingTerm(
+          expression: noteVersions.isCheckpoint,
+          mode: OrderingMode.desc,
+        ),
+        OrderingTerm(
+          expression: noteVersions.createdAt,
+          mode: OrderingMode.desc,
+        ),
+        OrderingTerm(expression: noteVersions.id, mode: OrderingMode.desc),
+      ]);
+    return query.watch().map(
+      (rows) => [
+        for (final row in rows)
+          NoteVersionSummary(
+            id: row.read(noteVersions.id)!,
+            noteId: row.read(noteVersions.noteId)!,
+            title: row.read(noteVersions.title) ?? '',
+            plainText: row.read(noteVersions.plainText) ?? '',
+            label: row.read(noteVersions.label),
+            isCheckpoint: row.read(noteVersions.isCheckpoint) ?? false,
+            createdAt: row.read(noteVersions.createdAt)!,
+          ),
+      ],
+    );
+  }
+
+  Future<NoteVersion?> getNoteVersion(int id) {
+    return (select(
+      noteVersions,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
+  }
 
   Stream<List<NoteVersion>> watchNoteVersions(int noteId) {
     return (select(noteVersions)

@@ -445,7 +445,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
     final notebookIds = (await database.allNotebooks())
         .map((row) => row.id)
         .toSet();
-    final noteIds = (await database.allNotes()).map((row) => row.id).toSet();
+    final noteIds = await database.allNoteIds();
     final tagIds = (await database.allTags()).map((row) => row.id).toSet();
     final reminderIds = (await database.allReminders())
         .map((row) => row.id)

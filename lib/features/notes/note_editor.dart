@@ -241,7 +241,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   Future<String> _loadInternalLinksContent(String content) async {
-    final notes = await _database.allNotes();
+    final notes = await _database.noteTitleTargets();
     final byTitle = <String, int>{};
     for (final note in notes) {
       final title = note.title.trim().toLowerCase();

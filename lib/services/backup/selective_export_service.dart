@@ -35,11 +35,13 @@ class SelectiveExportService {
         );
       }
       final noteIdsFound = notes.map((note) => note.id).toSet();
+      final notebookIds = {
+        for (final note in notes)
+          if (note.notebookId != null) note.notebookId!,
+      };
       final allNotebooks = await _database.allNotebooks();
       final notebooks = allNotebooks
-          .where(
-            (notebook) => notes.any((note) => note.notebookId == notebook.id),
-          )
+          .where((notebook) => notebookIds.contains(notebook.id))
           .toList();
       final allNoteTags = await _database.allNoteTags();
       final noteTags = allNoteTags
@@ -49,15 +51,18 @@ class SelectiveExportService {
       final tags = (await _database.allTags())
           .where((tag) => tagIds.contains(tag.id))
           .toList();
+      final notebooksIncluded = {for (final row in notebooks) row.id};
+      final tagsIncluded = {for (final row in tags) row.id};
       final attachments = await _database.attachmentsForNotes(noteIdsFound);
       final versions = await _database.noteVersionsForNotes(noteIdsFound);
       final reminders = await _database.remindersForNotes(noteIdsFound);
+      final reminderIds = {for (final row in reminders) row.id};
       final syncIds = (await _database.allSyncIds()).where((row) {
         return switch (row.entity) {
           'note' => noteIdsFound.contains(row.localId),
-          'notebook' => notebooks.any((item) => item.id == row.localId),
-          'tag' => tags.any((item) => item.id == row.localId),
-          'reminder' => reminders.any((item) => item.id == row.localId),
+          'notebook' => notebooksIncluded.contains(row.localId),
+          'tag' => tagsIncluded.contains(row.localId),
+          'reminder' => reminderIds.contains(row.localId),
           _ => false,
         };
       }).toList();
@@ -123,6 +128,7 @@ class SelectiveExportService {
                 'id': row.id,
                 'name': row.name,
                 'color': row.color,
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
               },
             )
             .toList(),

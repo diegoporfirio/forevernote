@@ -4,6 +4,38 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.16] - 2026-12-21
+
+### Fixed
+
+- Search snippets and source offsets now map folded text back to the original
+  string, so highlighted ranges stay aligned with decomposed accents (NFD) and
+  length-changing case folds (also fixes PDF page lookups for those texts).
+- Selective `.fnec` exports include tag `updatedAt`, preserving last-write-wins
+  metadata on restore.
+- Restore onboarding rejects oversized local/Drive backups before downloading,
+  guards against concurrent restores, disables credential fields while busy, and
+  tolerates short vault IDs in the preview.
+- The PDF theme future is cleared after a failed asset load so a later export
+  can retry instead of failing for the rest of the session.
+
+### Performance
+
+- Note history lists project summary metadata and load a version's content only
+  when restoring; internal-link resolution queries only note titles/ids.
+- Snapshot/streaming restore creates pending attachment-text rows from metadata
+  instead of loading every attachment blob; Evernote import deduplicates using
+  only title/createdAt/plainText projections.
+- Storage analysis scans note/version content in bounded chunks and counts
+  trashed notes in SQL instead of loading every trashed row.
+
+### Accessibility
+
+- Compact editor header controls, attachment action menus, sidebar add button,
+  save retry and tag controls now meet a 44 px touch target while keeping the
+  compact header within its height budget.
+- Version bumped to `0.22.16+42`.
+
 ## [0.22.15] - 2026-12-21
 
 ### Performance

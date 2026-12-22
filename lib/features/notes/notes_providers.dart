@@ -329,9 +329,9 @@ final templatesProvider = StreamProvider<List<NoteTemplate>>((ref) {
   return ref.watch(databaseProvider).watchTemplates();
 });
 
-final noteVersionsProvider = StreamProvider.autoDispose
-    .family<List<NoteVersion>, int>((ref, noteId) {
-      return ref.watch(databaseProvider).watchNoteVersions(noteId);
+final noteVersionSummariesProvider = StreamProvider.autoDispose
+    .family<List<NoteVersionSummary>, int>((ref, noteId) {
+      return ref.watch(databaseProvider).watchNoteVersionSummaries(noteId);
     });
 
 final noteRemindersProvider = StreamProvider.autoDispose

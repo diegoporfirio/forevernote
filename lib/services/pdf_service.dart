@@ -17,7 +17,23 @@ class PdfService {
   static Future<pw.ThemeData>? _cachedTheme;
 
   static Future<pw.ThemeData> _theme() {
-    return _cachedTheme ??= _loadTheme();
+    final cached = _cachedTheme;
+    if (cached != null) {
+      return cached;
+    }
+    final future = _loadTheme();
+    _cachedTheme = future;
+    // A failed asset load must not stay cached forever; a later export can
+    // retry instead of failing for the rest of the process lifetime.
+    future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        if (identical(_cachedTheme, future)) {
+          _cachedTheme = null;
+        }
+      },
+    );
+    return future;
   }
 
   static Future<pw.ThemeData> _loadTheme() async {

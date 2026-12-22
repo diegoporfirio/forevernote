@@ -54,6 +54,15 @@ class _RestoreOnboardingScreenState
       return;
     }
     try {
+      final length = await file.length();
+      if (length > SnapshotFile.defaultMaxDecodedBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'O backup excede o limite de tamanho permitido ({size} bytes).',
+            args: {'size': SnapshotFile.defaultMaxDecodedBytes},
+          ),
+        );
+      }
       final bytes = await file.readAsBytes();
       if (!mounted) {
         return;
@@ -72,6 +81,18 @@ class _RestoreOnboardingScreenState
   }
 
   Future<void> _downloadFromDrive(DriveBackupFile file) async {
+    if (_busy) {
+      return;
+    }
+    if (file.size > SnapshotFile.defaultMaxDecodedBytes) {
+      setState(
+        () => _error = AppStrings.tr(
+          'O backup excede o limite de tamanho permitido ({size} bytes).',
+          args: {'size': SnapshotFile.defaultMaxDecodedBytes},
+        ),
+      );
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -119,6 +140,9 @@ class _RestoreOnboardingScreenState
   }
 
   Future<void> _restore() async {
+    if (_busy) {
+      return;
+    }
     final bytes = _bytes;
     if (bytes == null) {
       return;
@@ -260,7 +284,9 @@ class _RestoreOnboardingScreenState
                               args: {
                                 'name': _sourceName!,
                                 'size': formatBytes(_preview!.size),
-                                'vault': _preview!.vaultId.substring(0, 8),
+                                'vault': _preview!.vaultId.length > 8
+                                    ? _preview!.vaultId.substring(0, 8)
+                                    : _preview!.vaultId,
                               },
                             ),
                             style: context.texts.bodySmall?.copyWith(
@@ -434,12 +460,16 @@ class _RestoreOnboardingScreenState
                             ),
                           ],
                           selected: {_useRecovery},
-                          onSelectionChanged: (selection) =>
-                              setState(() => _useRecovery = selection.first),
+                          onSelectionChanged: _busy
+                              ? null
+                              : (selection) => setState(
+                                  () => _useRecovery = selection.first,
+                                ),
                         ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: _secret,
+                          enabled: !_busy,
                           obscureText: !_useRecovery,
                           maxLines: _useRecovery ? 3 : 1,
                           minLines: 1,

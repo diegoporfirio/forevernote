@@ -128,7 +128,7 @@ class EnexImporter {
     final notebookId = await _database.ensureNotebook(truncatedNotebookName);
     final knownTags = <String, int>{};
     final existingNoteKeys = <String>{
-      for (final note in await _database.allNotes())
+      for (final note in await _database.noteImportDedupRows())
         _dedupKey(note.title, note.createdAt, note.plainText),
     };
     final seenGuids = <String>{};

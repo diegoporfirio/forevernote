@@ -43,6 +43,47 @@ void main() {
     expect(versions.single.plainText, contains('primeira versão'));
   });
 
+  test(
+    'lists version summaries without content and loads full rows on demand',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+
+      final id = await database.createNote(
+        title: 'Original',
+        content: _delta('primeira versão'),
+      );
+      await database.createNoteCheckpoint(noteId: id, label: 'Marco');
+      await database.updateNoteFields(
+        id,
+        title: 'Editada',
+        content: _delta('segunda versão'),
+      );
+
+      final summaries = await database.watchNoteVersionSummaries(id).first;
+      expect(summaries, hasLength(1));
+      final summary = summaries.single;
+      expect(summary.title, 'Original');
+      expect(summary.plainText, contains('primeira versão'));
+      expect(summary.label, 'Marco');
+      expect(summary.isCheckpoint, isTrue);
+
+      final full = await database.getNoteVersion(summary.id);
+      expect(full, isNotNull);
+      expect(full!.content, contains('primeira versão'));
+
+      final targets = await database.noteTitleTargets();
+      expect(targets, contains((id: id, title: 'Editada')));
+      expect(await database.allNoteIds(), contains(id));
+      final dedup = await database.noteImportDedupRows();
+      expect(dedup.map((row) => row.title), contains('Editada'));
+      expect(
+        dedup.singleWhere((row) => row.title == 'Editada').plainText,
+        contains('segunda versão'),
+      );
+    },
+  );
+
   test('does not duplicate a version when nothing changed', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

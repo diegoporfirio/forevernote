@@ -29,7 +29,8 @@ class _NoteHistoryDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
-    final versions = ref.watch(noteVersionsProvider(noteId)).value ?? const [];
+    final versions =
+        ref.watch(noteVersionSummariesProvider(noteId)).value ?? const [];
     return AlertDialog(
       title: Text(context.tr('Histórico de versões')),
       content: SizedBox(
@@ -141,7 +142,7 @@ class _NoteHistoryDialog extends ConsumerWidget {
   Future<void> _deleteCheckpoint(
     BuildContext context,
     WidgetRef ref,
-    NoteVersion version,
+    NoteVersionSummary version,
   ) async {
     await ref.read(databaseProvider).deleteNoteVersions([version.id]);
     if (context.mounted) {
@@ -152,7 +153,7 @@ class _NoteHistoryDialog extends ConsumerWidget {
   Future<void> _restore(
     BuildContext context,
     WidgetRef ref,
-    NoteVersion version,
+    NoteVersionSummary version,
   ) async {
     final database = ref.read(databaseProvider);
     final current = await database.getNote(version.noteId);
@@ -170,7 +171,19 @@ class _NoteHistoryDialog extends ConsumerWidget {
     if (confirmed != true) {
       return;
     }
-    await database.restoreNoteVersion(version);
+    // Load the full snapshot only after the user confirms the restore.
+    final stored = await database.getNoteVersion(version.id);
+    if (stored == null) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          context.tr('Esta versão não está mais disponível.'),
+          error: true,
+        );
+      }
+      return;
+    }
+    await database.restoreNoteVersion(stored);
     if (context.mounted) {
       Navigator.of(context).pop(true);
     }
@@ -186,7 +199,7 @@ class _VersionDiffDialog extends StatelessWidget {
 
   final String currentTitle;
   final String currentPlainText;
-  final NoteVersion version;
+  final NoteVersionSummary version;
 
   @override
   Widget build(BuildContext context) {

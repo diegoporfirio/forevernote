@@ -8,6 +8,32 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/search/search_text.dart';
 
 void main() {
+  test(
+    'snippet highlights and offsets stay aligned with decomposed accents',
+    () {
+      final text = 'Cafe\u0301 ra\u0301pido fim';
+      final match = buildSearchMatch(
+        text: text,
+        query: 'rapido',
+        source: SearchMatchSource.note,
+      );
+      expect(match == null, isFalse);
+      expect(match!.sourceOffset, text.indexOf('r'));
+      expect(match.snippet.substring(match.start, match.end), 'ra\u0301pido');
+
+      final composed = buildSearchMatch(
+        text: 'Café rápido fim',
+        query: 'rápido',
+        source: SearchMatchSource.note,
+      );
+      expect(composed == null, isFalse);
+      expect(
+        composed!.snippet.substring(composed.start, composed.end),
+        'rápido',
+      );
+    },
+  );
+
   test('finds a match in the note title and body', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

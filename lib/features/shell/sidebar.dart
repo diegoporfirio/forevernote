@@ -536,7 +536,7 @@ class _SectionHeader extends StatelessWidget {
             tooltip: context.tr('Adicionar'),
             onPressed: onAdd,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             icon: Icon(Icons.add, size: 15, color: palette.inkMuted),
           ),
         ],

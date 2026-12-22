@@ -1,3 +1,5 @@
+import 'package:drift/drift.dart' show Variable;
+
 import '../../core/delta_utils.dart';
 import '../../data/app_database.dart';
 
@@ -135,15 +137,28 @@ class StorageManager {
         .customSelect('SELECT sha256, size FROM media_blobs')
         .get();
     final referenced = <String>{};
-    final contentRows = await _database
-        .customSelect(
-          'SELECT content FROM notes UNION ALL SELECT content FROM note_versions',
-        )
-        .get();
-    for (final row in contentRows) {
-      final content = row.read<String?>('content') ?? '';
-      if (content.contains(mediaReferencePrefix)) {
-        referenced.addAll(mediaReferenceHashesInContent(content));
+    // Scan in bounded chunks: note/version content can hold megabytes of
+    // inline images, so never load every row at once just to find references.
+    for (final table in const ['notes', 'note_versions']) {
+      var lastId = 0;
+      while (true) {
+        final contentRows = await _database
+            .customSelect(
+              'SELECT id, content FROM $table WHERE id > ? '
+              'ORDER BY id LIMIT 25',
+              variables: [Variable.withInt(lastId)],
+            )
+            .get();
+        if (contentRows.isEmpty) {
+          break;
+        }
+        for (final row in contentRows) {
+          lastId = row.read<int>('id');
+          final content = row.read<String?>('content') ?? '';
+          if (content.contains(mediaReferencePrefix)) {
+            referenced.addAll(mediaReferenceHashesInContent(content));
+          }
+        }
       }
     }
     final orphanHashes = <String>{};
@@ -156,15 +171,21 @@ class StorageManager {
       }
     }
 
-    final trashRows = await (_database.select(
-      _database.notes,
-    )..where((row) => row.isTrashed.equals(true))).get();
-    final trashCandidates30 = trashRows
-        .where((note) => note.updatedAt.isBefore(cutoff30))
-        .length;
-    final trashCandidates90 = trashRows
-        .where((note) => note.updatedAt.isBefore(cutoff90))
-        .length;
+    final trashCounts = await _database
+        .customSelect(
+          'SELECT COUNT(*) AS total, '
+          'COALESCE(SUM(CASE WHEN updated_at < ? THEN 1 ELSE 0 END), 0) AS c30, '
+          'COALESCE(SUM(CASE WHEN updated_at < ? THEN 1 ELSE 0 END), 0) AS c90 '
+          'FROM notes WHERE is_trashed = 1',
+          variables: [
+            Variable.withDateTime(cutoff30),
+            Variable.withDateTime(cutoff90),
+          ],
+        )
+        .getSingle();
+    final trashTotal = trashCounts.read<int>('total');
+    final trashCandidates30 = trashCounts.read<int>('c30');
+    final trashCandidates90 = trashCounts.read<int>('c90');
 
     return StorageReport(
       totalNoteBytes: totalNoteBytes,
@@ -176,7 +197,7 @@ class StorageManager {
       duplicateWastedBytes: duplicateWastedBytes,
       orphanMediaHashes: orphanHashes,
       orphanMediaBytes: orphanBytes,
-      trashTotal: trashRows.length,
+      trashTotal: trashTotal,
       trashCandidates30Days: trashCandidates30,
       trashCandidates90Days: trashCandidates90,
       cutoff30Days: cutoff30,

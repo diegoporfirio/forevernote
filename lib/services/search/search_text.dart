@@ -1,16 +1,51 @@
 /// Accent-insensitive text folding used by search snippets.
 String foldForSearch(String value) {
-  final lower = value.toLowerCase();
+  return foldForSearchMapped(value).text;
+}
+
+/// Folded text plus a boundary map from folded UTF-16 offsets back to the
+/// original string, so snippet slicing and highlight ranges stay correct for
+/// decomposed accents and other length-changing case folds.
+class FoldedSearchText {
+  const FoldedSearchText(this.text, this.offsets);
+
+  final String text;
+
+  /// `offsets[i]` is the original offset for boundary `i` in [text].
+  final List<int> offsets;
+
+  int originalStart(int foldedIndex) => offsets[foldedIndex];
+  int originalEnd(int foldedIndex) => offsets[foldedIndex];
+}
+
+FoldedSearchText foldForSearchMapped(String value) {
   final buffer = StringBuffer();
-  for (final rune in lower.runes) {
-    if (_isCombiningMark(rune)) {
-      // Decomposed accents (NFD) should not split words or block matches.
-      continue;
+  final offsets = <int>[0];
+  var offset = 0;
+  for (final rune in value.runes) {
+    final runeLength = rune > 0xFFFF ? 2 : 1;
+    final start = offset;
+    final end = offset + runeLength;
+    offset = end;
+    final lower = String.fromCharCode(rune).toLowerCase();
+    for (final lowerRune in lower.runes) {
+      if (_isCombiningMark(lowerRune)) {
+        // A combining mark belongs to the previous grapheme: extend the
+        // preceding boundary to include it in the highlighted match.
+        if (offsets.length > 1) {
+          offsets[offsets.length - 1] = end;
+        }
+        continue;
+      }
+      final char = String.fromCharCode(lowerRune);
+      final folded = _folded[char] ?? char;
+      buffer.write(folded);
+      for (var unit = 0; unit < folded.length; unit++) {
+        offsets.add(unit == folded.length - 1 ? end : start);
+      }
     }
-    final char = String.fromCharCode(rune);
-    buffer.write(_folded[char] ?? char);
   }
-  return buffer.toString();
+  return FoldedSearchText(buffer.toString(), offsets);
 }
 
 bool _isCombiningMark(int rune) =>
@@ -115,24 +150,30 @@ SearchMatch? buildSearchMatch({
   int contextBefore = 42,
   int contextAfter = 90,
 }) {
-  final foldedText = foldForSearch(text);
+  final folded = foldForSearchMapped(text);
+  final foldedText = folded.text;
   final foldedQuery = foldForSearch(query.trim());
   if (foldedQuery.isEmpty) {
     return null;
   }
-  var index = foldedText.indexOf(foldedQuery);
-  var matchLength = foldedQuery.length;
-  if (index < 0) {
+  var foldedStart = foldedText.indexOf(foldedQuery);
+  var foldedLength = foldedQuery.length;
+  if (foldedStart < 0) {
     final token = foldedQuery
         .split(_searchTokenSplit)
         .firstWhere((part) => part.isNotEmpty, orElse: () => '');
     if (token.isEmpty) {
       return null;
     }
-    index = foldedText.indexOf(token);
-    matchLength = token.length;
+    foldedStart = foldedText.indexOf(token);
+    foldedLength = token.length;
   }
-  if (index < 0) {
+  if (foldedStart < 0) {
+    return null;
+  }
+  final index = folded.originalStart(foldedStart);
+  final matchLength = folded.originalEnd(foldedStart + foldedLength) - index;
+  if (matchLength <= 0) {
     return null;
   }
 
@@ -162,24 +203,31 @@ SearchMatch? buildSearchMatch({
   final suffix = end < text.length ? '…' : '';
   final raw = text.substring(start, end).replaceAll(RegExp(r'\s+'), ' ').trim();
   final snippet = '$prefix$raw$suffix';
-  final foldedSnippet = foldForSearch(snippet);
-  var highlightStart = foldedSnippet.indexOf(foldedQuery);
+  final foldedSnippet = foldForSearchMapped(snippet);
+  var highlightStart = foldedSnippet.text.indexOf(foldedQuery);
   var highlightLength = foldedQuery.length;
   if (highlightStart < 0) {
     final token = foldedQuery
         .split(_searchTokenSplit)
         .firstWhere((part) => part.isNotEmpty, orElse: () => '');
-    highlightStart = foldedSnippet.indexOf(token);
+    highlightStart = foldedSnippet.text.indexOf(token);
     highlightLength = token.length;
   }
   if (highlightStart < 0) {
     return null;
   }
+  final highlightOriginalStart = foldedSnippet.originalStart(highlightStart);
+  final highlightOriginalEnd = foldedSnippet.originalEnd(
+    highlightStart + highlightLength,
+  );
+  if (highlightOriginalEnd <= highlightOriginalStart) {
+    return null;
+  }
   return SearchMatch(
     source: source,
     snippet: snippet,
-    start: highlightStart,
-    end: highlightStart + highlightLength,
+    start: highlightOriginalStart,
+    end: highlightOriginalEnd,
     label: label,
     sourceOffset: index,
     attachmentId: attachmentId,

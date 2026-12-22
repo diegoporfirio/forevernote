@@ -65,7 +65,7 @@ class AttachmentsBar extends StatelessWidget {
                     child: InkWell(
                       onTap: () => onOpen(attachment),
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(9, 4, 2, 4),
+                        padding: const EdgeInsets.fromLTRB(9, 0, 2, 0),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -101,10 +101,9 @@ class AttachmentsBar extends StatelessWidget {
                               padding: EdgeInsets.zero,
                               iconSize: 14,
                               style: IconButton.styleFrom(
-                                minimumSize: const Size(30, 30),
+                                minimumSize: const Size(44, 44),
                                 padding: EdgeInsets.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                visualDensity: VisualDensity.compact,
                               ),
                               icon: Icon(
                                 Icons.more_horiz,

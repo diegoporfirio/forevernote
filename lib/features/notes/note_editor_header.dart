@@ -145,8 +145,8 @@ class EditorHeader extends StatelessWidget {
           Tooltip(
             message: context.tr('Remover tag'),
             child: SizedBox(
-              width: 40,
-              height: 40,
+              width: 44,
+              height: 44,
               child: InkWell(
                 onTap: () => onRemoveTag(tag),
                 customBorder: const CircleBorder(),
@@ -167,8 +167,8 @@ class EditorHeader extends StatelessWidget {
       borderRadius: BorderRadius.circular(99),
       onTap: onTags,
       child: Container(
-        width: 40,
-        height: 40,
+        width: 44,
+        height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: palette.surfaceMuted,
@@ -187,7 +187,7 @@ class EditorHeader extends StatelessWidget {
   Widget _syncButton(BuildContext context) {
     final palette = context.palette;
     if (syncing) {
-      final size = compact ? 36.0 : 40.0;
+      const size = 44.0;
       return SizedBox(
         key: const ValueKey('note-sync-progress'),
         width: size,
@@ -211,11 +211,11 @@ class EditorHeader extends StatelessWidget {
         tooltip: tooltip,
         onPressed: onSync,
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+        constraints: const BoxConstraints.tightFor(width: 44, height: 44),
         style: IconButton.styleFrom(
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          minimumSize: const Size(36, 36),
-          maximumSize: const Size(36, 36),
+          minimumSize: const Size(44, 44),
+          maximumSize: const Size(44, 44),
           padding: EdgeInsets.zero,
         ),
         icon: Icon(
@@ -290,11 +290,11 @@ class EditorHeader extends StatelessWidget {
       tooltip: tooltip,
       onPressed: onPressed,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
       style: IconButton.styleFrom(
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: const Size(36, 36),
-        maximumSize: const Size(36, 36),
+        minimumSize: const Size(44, 44),
+        maximumSize: const Size(44, 44),
         padding: EdgeInsets.zero,
       ),
       icon: Icon(icon, size: 20, color: color),
@@ -395,8 +395,8 @@ class EditorHeader extends StatelessWidget {
         padding: EdgeInsets.zero,
         style: IconButton.styleFrom(
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          minimumSize: const Size(36, 36),
-          maximumSize: const Size(36, 36),
+          minimumSize: const Size(44, 44),
+          maximumSize: const Size(44, 44),
           padding: EdgeInsets.zero,
         ),
         icon: Icon(Icons.more_vert, size: 20, color: context.palette.inkMuted),
@@ -417,7 +417,7 @@ class EditorHeader extends StatelessWidget {
     if (compact) {
       return Container(
         key: const ValueKey('note-editor-header'),
-        padding: const EdgeInsets.fromLTRB(12, 4, 4, 2),
+        padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
         child: Row(
           children: [
             Expanded(
@@ -513,7 +513,7 @@ class SaveIndicator extends StatelessWidget {
           tooltip: context.tr('Não foi possível salvar. Tentar novamente'),
           onPressed: onRetry,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          constraints: const BoxConstraints.tightFor(width: 44, height: 44),
           icon: Icon(
             Icons.error_outline,
             size: 15,

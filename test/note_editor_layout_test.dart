@@ -90,6 +90,15 @@ void main() {
     final header = find.byKey(const ValueKey('note-editor-header'));
     expect(header, findsOneWidget);
     expect(tester.getSize(header).height, lessThanOrEqualTo(48));
+    // Compact header controls still offer 44px touch targets.
+    expect(
+      tester.getSize(find.byKey(const ValueKey('note-sync-button'))).width,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byTooltip('Mais ações')).height,
+      greaterThanOrEqualTo(44),
+    );
 
     final title = find.byKey(const Key('note-title-field'));
     final toolbar = find.byType(EditorToolbar);
@@ -159,6 +168,15 @@ void main() {
     for (final chip in chips) {
       expect(tester.getRect(chip).top, top);
     }
+    final chipMenu = find.descendant(
+      of: chips.first,
+      matching: find.byType(PopupMenuButton<String>),
+    );
+    expect(
+      tester.getSize(chipMenu).width,
+      greaterThanOrEqualTo(44),
+      reason: 'attachment actions keep a 44px touch target',
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

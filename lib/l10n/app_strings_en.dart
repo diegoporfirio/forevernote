@@ -1636,4 +1636,6 @@ const Map<String, String> englishStrings = <String, String>{
       'Could not connect to Google. Check your connection and try again.',
   'Falha ao restaurar o backup: {error}':
       'Could not restore the backup: {error}',
+  'Esta versão não está mais disponível.':
+      'This version is no longer available.',
 };
