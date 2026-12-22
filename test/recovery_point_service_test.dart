@@ -103,6 +103,22 @@ void main() {
     await expectLater(tooSmall.decode(point), throwsA(isA<FormatException>()));
   });
 
+  test('a corrupted point fails before capturing another point', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final service = RecoveryPointService(database);
+    final point = await database.addRecoveryPoint(
+      reason: 'Corrompido',
+      data: Uint8List.fromList([1, 2, 3]),
+      noteCount: 0,
+      attachmentCount: 0,
+    );
+    await expectLater(service.restore(point), throwsA(isA<FormatException>()));
+    final points = await database.allRecoveryPoints();
+    expect(points, hasLength(1));
+    expect(points.single.reason, 'Corrompido');
+  });
+
   test('points survive a backup restore', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

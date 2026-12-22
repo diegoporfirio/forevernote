@@ -173,12 +173,21 @@ class SyncManifest {
   factory SyncManifest.fromJson(Map<String, dynamic> json) {
     final sequence = json['sequence'];
     final vaultId = json['vaultId'];
-    if (sequence is! int || sequence <= 0 || vaultId is! String) {
+    if (sequence is! int ||
+        sequence <= 0 ||
+        vaultId is! String ||
+        vaultId.isEmpty) {
       throw FormatException(
         AppStrings.tr('Manifesto de sincronização inválido.'),
       );
     }
-    final formatVersion = json['formatVersion'] as int? ?? 1;
+    final rawFormat = json['formatVersion'];
+    if (rawFormat != null && rawFormat is! int) {
+      throw FormatException(
+        AppStrings.tr('Formato do manifesto de sincronização não suportado.'),
+      );
+    }
+    final formatVersion = rawFormat as int? ?? 1;
     if (formatVersion < 1 || formatVersion > currentFormatVersion) {
       throw FormatException(
         AppStrings.tr('Formato do manifesto de sincronização não suportado.'),
@@ -217,20 +226,31 @@ class SyncManifest {
         AppStrings.tr('Manifesto de sincronização inválido.'),
       );
     }
+    final rawUpdatedAt = json['updatedAt'];
+    final rawDeviceId = json['deviceId'];
+    final rawSnapshotCount = json['snapshotCount'];
+    final rawDeltaCount = json['deltaCount'];
+    final rawLatestSnapshotAt = json['latestSnapshotAt'];
+    if ((rawUpdatedAt != null && rawUpdatedAt is! String) ||
+        (rawDeviceId != null && rawDeviceId is! String) ||
+        (rawSnapshotCount != null && rawSnapshotCount is! int) ||
+        (rawDeltaCount != null && rawDeltaCount is! int) ||
+        (rawLatestSnapshotAt != null && rawLatestSnapshotAt is! String)) {
+      throw FormatException(
+        AppStrings.tr('Manifesto de sincronização inválido.'),
+      );
+    }
     return SyncManifest(
       vaultId: vaultId,
       sequence: sequence,
       vaultMetadataSha256: vaultMetadataSha256 as String?,
       vaultMetadataVersion: vaultMetadataVersion as int?,
       updatedAt:
-          DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
-          DateTime.now(),
-      deviceId: json['deviceId'] as String? ?? '',
-      snapshotCount: json['snapshotCount'] as int? ?? 0,
-      deltaCount: json['deltaCount'] as int? ?? 0,
-      latestSnapshotAt: DateTime.tryParse(
-        json['latestSnapshotAt'] as String? ?? '',
-      ),
+          DateTime.tryParse(rawUpdatedAt as String? ?? '') ?? DateTime.now(),
+      deviceId: rawDeviceId as String? ?? '',
+      snapshotCount: rawSnapshotCount as int? ?? 0,
+      deltaCount: rawDeltaCount as int? ?? 0,
+      latestSnapshotAt: DateTime.tryParse(rawLatestSnapshotAt as String? ?? ''),
       formatVersion: formatVersion,
       artifacts: artifacts,
     );

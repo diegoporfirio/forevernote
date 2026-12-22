@@ -48,8 +48,10 @@ class RecoveryPointService {
   }
 
   Future<void> restore(RecoveryPoint point) async {
-    await capture('Antes de restaurar um ponto de recuperação');
+    // Decode before capturing so a corrupted point does not leave an extra
+    // recovery point behind on failure.
     final document = await decode(point);
+    await capture('Antes de restaurar um ponto de recuperação');
     await document.restoreInto(_db);
   }
 }

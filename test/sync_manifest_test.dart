@@ -187,6 +187,33 @@ void main() {
     );
   });
 
+  test('malformed manifest JSON values fail as FormatException', () {
+    final base = <String, dynamic>{
+      'vaultId': 'vault-1',
+      'sequence': 10,
+      'updatedAt': '2026-01-01T00:00:00.000Z',
+      'deviceId': 'device-1',
+      'snapshotCount': 1,
+      'deltaCount': 0,
+    };
+    expect(
+      () => SyncManifest.fromJson({...base, 'formatVersion': '2'}),
+      throwsA(isA<FormatException>()),
+    );
+    expect(
+      () => SyncManifest.fromJson({...base, 'updatedAt': 123}),
+      throwsA(isA<FormatException>()),
+    );
+    expect(
+      () => SyncManifest.fromJson({...base, 'snapshotCount': 'many'}),
+      throwsA(isA<FormatException>()),
+    );
+    expect(
+      () => SyncManifest.fromJson({...base, 'vaultId': ''}),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
   test('still opens legacy v1 manifests', () async {
     final sealed = await VaultCrypto.seal(
       keyBytes: masterKey,

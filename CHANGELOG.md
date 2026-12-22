@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.20] - 2026-12-22
+
+### Reliability
+
+- Sync manifest parsing validates JSON value types and rejects empty vault IDs
+  with `FormatException` instead of leaking `TypeError` from untrusted manifests.
+- Restoring a corrupted recovery point now fails before creating another
+  recovery point.
+- The delete-all-data dialog blocks dismissal while deletion is in progress.
+- Version bumped to `0.22.20+46`.
+
 ## [0.22.19] - 2026-12-22
 
 ### Performance
