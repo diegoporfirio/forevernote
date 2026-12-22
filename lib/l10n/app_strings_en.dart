@@ -875,6 +875,9 @@ const Map<String, String> englishStrings = <String, String>{
   'GOOGLE_DESKTOP_CLIENT_SECRET para usar o Drive no Windows.':
       'GOOGLE_DESKTOP_CLIENT_SECRET to use Drive on Windows.',
 
+  'Não foi possível carregar o login do Google. Verifique sua conexão ou bloqueador de conteúdo e recarregue a página.': 'Could not load Google sign-in. Check your connection or content blocker and reload the page.',
+  'Tempo esgotado aguardando o Google. Tente novamente.':
+      'Timed out waiting for Google. Try again.',
   'O Google Drive ainda não foi configurado neste build.':
       'Google Drive is not configured in this build yet.',
 

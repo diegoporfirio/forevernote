@@ -29,6 +29,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
   GoogleSignInAccount? _account;
   GoogleSignInClientAuthorization? _authorization;
   StreamSubscription<GoogleSignInAuthenticationEvent>? _events;
+  bool _webSdkTimedOut = false;
 
   static const List<String> _scopes = [AppConfig.driveScope];
 
@@ -72,7 +73,11 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   @override
   Future<void> restoreSession() async {
-    await _ensureInitialized();
+    if (kIsWeb) {
+      await _ensureInitializedWithTimeout();
+    } else {
+      await _ensureInitialized();
+    }
     if (kIsWeb) {
       if (!_linked || _authorization != null) {
         return;
@@ -220,6 +225,22 @@ class GoogleSignInAuthService implements GoogleAuthService {
     return authorization.authClient(scopes: _scopes);
   }
 
+  /// The GIS web SDK loader has no error path: if the script is blocked or
+  /// fails to load, its future never completes and login would spin forever.
+  Future<void> _ensureInitializedWithTimeout() async {
+    const message =
+        'Não foi possível carregar o login do Google. Verifique sua conexão ou bloqueador de conteúdo e recarregue a página.';
+    if (_webSdkTimedOut) {
+      throw GoogleAuthException(AppStrings.tr(message));
+    }
+    try {
+      await _ensureInitialized().timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      _webSdkTimedOut = true;
+      throw GoogleAuthException(AppStrings.tr(message));
+    }
+  }
+
   Future<GoogleSignInClientAuthorization?> _webAuthorization() async {
     final cached = _authorization;
     if (cached != null) {
@@ -234,8 +255,12 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   Future<GoogleSignInClientAuthorization> _authorizeWithoutAccount() async {
     try {
-      return await GoogleSignIn.instance.authorizationClient.authorizeScopes(
-        _scopes,
+      return await GoogleSignIn.instance.authorizationClient
+          .authorizeScopes(_scopes)
+          .timeout(const Duration(minutes: 3));
+    } on TimeoutException {
+      throw GoogleAuthException(
+        AppStrings.tr('Tempo esgotado aguardando o Google. Tente novamente.'),
       );
     } on Exception catch (error) {
       throw GoogleAuthException(
