@@ -177,6 +177,43 @@ String? canonicalImageDataUri(String dataUri) {
   return buildImageDataUri(mimeType, bytes);
 }
 
+/// Rewrites embedded `data:image/...;base64` embeds to `fnmedia:<hash>`
+/// references without touching any database. Hashing/sync comparisons use
+/// this canonical form so a hydrated local note and a dehydrated remote note
+/// with the same image compare equal.
+String dehydrateInlineImages(String content) {
+  if (!content.contains('data:image/')) {
+    return content;
+  }
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return content;
+    }
+    var changed = false;
+    final ops = <dynamic>[];
+    for (final raw in decoded) {
+      if (raw is Map) {
+        final insert = raw['insert'];
+        if (insert is Map && insert['image'] is String) {
+          final image = insert['image'] as String;
+          if (dataUriMimeType(image) != null) {
+            final nextInsert = Map<String, dynamic>.from(insert)
+              ..['image'] = mediaReference(inlineImageHash(image));
+            ops.add({...raw.cast<String, dynamic>(), 'insert': nextInsert});
+            changed = true;
+            continue;
+          }
+        }
+      }
+      ops.add(raw);
+    }
+    return changed ? jsonEncode(ops) : content;
+  } catch (_) {
+    return content;
+  }
+}
+
 /// Rewrites `fnmedia:<old>` references using [renames].
 String replaceMediaReferenceHashes(
   String content,

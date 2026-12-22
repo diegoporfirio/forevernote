@@ -21,6 +21,7 @@ import '../../services/backup/recovery_point_service.dart';
 import '../../services/backup/snapshot_document.dart';
 import '../../services/backup/snapshot_file.dart';
 import '../../services/backup/snapshot_restore_stream.dart';
+import '../../services/backup/sync_blob_file.dart';
 import '../../services/maintenance/vault_operation_coordinator.dart';
 import '../../services/sync/note_sync_baselines.dart';
 import '../../services/sync/snapshot_merge_service.dart';
@@ -206,7 +207,8 @@ class BackupController extends Notifier<BackupState> {
     // a fresh database instance after unlock: the first attempt races
     // the lock-time close at startup and may find the database
     // suspended, which must not stick on the default health fields.
-    ref.watch(databaseProvider);
+    final database = ref.watch(databaseProvider);
+    database.remoteBlobLoader = _loadRemoteBlob;
     // The web auth service can renew an expired Google token from a later
     // user gesture; reconnect automatically when that happens.
     final auth = ref.watch(googleAuthServiceProvider);
@@ -473,9 +475,10 @@ class BackupController extends Notifier<BackupState> {
       await _manifestService.assertRemoteVaultMatches(session);
       _reportProgress(0.10);
       token.throwIfCancelled();
-      final document = await SnapshotDocument.capture(_db);
+      final document = await SnapshotDocument.capture(_db, externalBlobs: true);
       _reportProgress(0.20);
       token.throwIfCancelled();
+      await _ensureDocumentBlobsUploaded(document, session, token);
       await _drive.uploadVaultMetadata(session.metadata);
       _reportProgress(0.26);
       token.throwIfCancelled();
@@ -628,11 +631,30 @@ class BackupController extends Notifier<BackupState> {
       final snapshotAfterRestore =
           restoreWatermark == null ||
           (latestSnapshot?.createdAt?.isAfter(restoreWatermark) ?? true);
+      // A synced device that already applied (or is about to apply in this
+      // sync) every delta covered by the newest snapshot already has that
+      // state: downloading the whole snapshot again would only waste
+      // bandwidth/disk. New devices (lastSyncAt null) still bootstrap from it.
+      final snapshotArtifact = latestSnapshot == null
+          ? null
+          : remoteManifest?.artifactFor(
+              latestSnapshot.id,
+              SnapshotDocumentKind.snapshot,
+            );
+      final pendingDeltaIds = {for (final delta in pendingDeltas) delta.id};
+      final snapshotCovered =
+          lastSyncAt != null &&
+          snapshotArtifact != null &&
+          snapshotArtifact.coversDeltaIds.isNotEmpty &&
+          snapshotArtifact.coversDeltaIds.every(
+            (id) => applied.ids.contains(id) || pendingDeltaIds.contains(id),
+          );
       final shouldApplySnapshot =
           latestSnapshot != null &&
           snapshotAfterRestore &&
           latestSnapshot.id != lastOwnSnapshotId &&
-          (lastSyncAt == null || snapshotIsNewer);
+          (lastSyncAt == null || snapshotIsNewer) &&
+          !snapshotCovered;
 
       // Download, authenticate and validate every remote document before any
       // local mutation (including recovery point capture).
@@ -736,7 +758,7 @@ class BackupController extends Notifier<BackupState> {
           NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
         }
       }
-      if (mergeResult.totalChanges > 0) {
+      if (mergeResult.totalChanges > 0 || mergeResult.searchTextsUpdated > 0) {
         token.throwIfCancelled();
         try {
           // Merged attachments/images queued pending extraction rows during
@@ -1075,10 +1097,13 @@ class BackupController extends Notifier<BackupState> {
       // sync are not lost. Duplicates are idempotent.
       since: lastSyncAt?.subtract(const Duration(seconds: 2)),
       extraNoteIds: diverged,
+      externalBlobs: true,
     );
     if (deltaDocument == null) {
       return (null, null);
     }
+    token.throwIfCancelled();
+    await _ensureDocumentBlobsUploaded(deltaDocument, session, token);
     token.throwIfCancelled();
     final uploaded = await _drive.uploadDeltaStream(
       fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
@@ -1154,18 +1179,21 @@ class BackupController extends Notifier<BackupState> {
     required VaultOperationToken token,
     required Map<String, SyncManifestArtifact> knownArtifacts,
   }) async {
-    // Use the last cloud snapshot timestamp, not the last local backup
-    // timestamp: a local `.fnec` export must not delay the cloud snapshot.
-    final lastCloudSnapshotAt = DateTime.tryParse(
-      await _db.getSetting('lastCloudSnapshotAt') ?? '',
-    );
-    if (backups.isNotEmpty &&
-        lastCloudSnapshotAt != null &&
-        now.difference(lastCloudSnapshotAt) <= const Duration(hours: 24)) {
+    // One shared snapshot per 24h across every device: check the newest
+    // snapshot already on Drive instead of each device's own last upload, so
+    // phone/Mac/Windows do not each upload (and make the others download) a
+    // full snapshot every day.
+    final newestSnapshotAt = backups.isNotEmpty
+        ? backups.first.createdAt
+        : null;
+    if (newestSnapshotAt != null &&
+        now.difference(newestSnapshotAt) <= const Duration(hours: 24)) {
       return null;
     }
     token.throwIfCancelled();
-    final full = await SnapshotDocument.capture(_db);
+    final full = await SnapshotDocument.capture(_db, externalBlobs: true);
+    token.throwIfCancelled();
+    await _ensureDocumentBlobsUploaded(full, session, token);
     token.throwIfCancelled();
     await _manifestService.assertRemoteVaultMatches(session);
     await _drive.uploadVaultMetadata(session.metadata);
@@ -1294,9 +1322,9 @@ class BackupController extends Notifier<BackupState> {
         errors.add('${delta.name}: $error');
       }
     }
-    if (prunedIds.isNotEmpty) {
-      await _db.deleteAppliedDeltas(prunedIds);
-    }
+    // Keep the applied-delta rows after pruning: they are tiny (IDs only)
+    // and let snapshot coverage checks prove this device already applied the
+    // deltas a newer snapshot covers even after the Drive file is deleted.
     return (pruned: prunedIds.length, errors: errors);
   }
 
@@ -1388,6 +1416,7 @@ class BackupController extends Notifier<BackupState> {
   }
 
   Future<Uint8List> buildBackupBytes(VaultSession session) async {
+    await _ensureAllBlobsCachedForLocalExport();
     // Capturing assigns missing sync IDs/device ID bookkeeping; it must not
     // look like a user edit to auto-sync.
     final document = await _db.runInternalWrite(
@@ -1398,6 +1427,7 @@ class BackupController extends Notifier<BackupState> {
 
   /// Streams a sealed backup file with bounded memory for folder backups.
   Stream<List<int>> buildBackupStream(VaultSession session) async* {
+    await _ensureAllBlobsCachedForLocalExport();
     final document = await _db.runInternalWrite(
       () => SnapshotDocument.capture(_db),
     );
@@ -2083,6 +2113,82 @@ class BackupController extends Notifier<BackupState> {
       rethrow;
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<Uint8List?> _loadRemoteBlob(String sha256Hex) async {
+    try {
+      final session = ref.read(vaultControllerProvider).session;
+      if (session == null || !_drive.isConfigured) {
+        return null;
+      }
+      if (!await _drive.hasSavedSession()) {
+        return null;
+      }
+      final blob = await _drive.findBlob(sha256Hex);
+      if (blob == null) {
+        return null;
+      }
+      return await SyncBlobFile.decryptToBytes(
+        _drive.downloadBlobStream(blob.id, expectedSize: blob.size),
+        masterKey: session.masterKey,
+        vaultId: session.metadata.vaultId,
+        sha256Hex: sha256Hex,
+      );
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'backup:blob-download',
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  /// Uploads only the blobs referenced by [document] that are not already
+  /// known to exist encrypted on Drive. Existing content-addressed blobs are
+  /// reused by SHA-256, so editing a note never re-uploads unchanged
+  /// attachments/images.
+  Future<void> _ensureDocumentBlobsUploaded(
+    SnapshotDocument document,
+    VaultSession session,
+    VaultOperationToken token,
+  ) async {
+    final hashes = document.referencedBlobHashes().toList()..sort();
+    for (final sha in hashes) {
+      token.throwIfCancelled();
+      if (await _db.isBlobSynced(sha)) {
+        continue;
+      }
+      final bytes = await _db.localBlobBytes(sha);
+      if (bytes == null) {
+        // Another device owns/has the bytes; the blob is expected on Drive.
+        continue;
+      }
+      final existing = await _drive.findBlob(sha);
+      if (existing == null) {
+        await _drive.uploadBlobStream(
+          sha256Hex: sha,
+          bytes: () => SyncBlobFile.sealStream(
+            input: Stream<List<int>>.value(bytes),
+            masterKey: session.masterKey,
+            vaultId: session.metadata.vaultId,
+            sha256Hex: sha,
+          ),
+        );
+      }
+      await _db.recordSyncedBlob(sha, bytes.length);
+    }
+  }
+
+  Future<void> _ensureAllBlobsCachedForLocalExport() async {
+    final failures = await _db.ensureAllBlobsCached();
+    if (failures > 0) {
+      throw StateError(
+        AppStrings.tr(
+          'Alguns anexos só estão no Google Drive. Conecte a conta e aguarde o download antes de exportar um backup local.',
+        ),
+      );
     }
   }
 

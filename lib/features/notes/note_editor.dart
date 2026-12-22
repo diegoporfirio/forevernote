@@ -222,26 +222,33 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       return;
     }
     final token = ++_initializeToken;
-    if (note.content.contains('[[')) {
-      _loadInternalLinksContent(note.content).then(
-        (annotated) {
-          if (!mounted || _disposed || token != _initializeToken) {
-            return;
-          }
-          _applyLoadedNote(note, annotated);
-        },
-        onError: (Object _) {
-          // Degrade to the raw content instead of staying on the spinner
-          // forever when the link index cannot be loaded.
-          if (!mounted || _disposed || token != _initializeToken) {
-            return;
-          }
-          _applyLoadedNote(note, note.content);
-        },
-      );
-      return;
+    _prepareLoadedContent(note).then(
+      (content) {
+        if (!mounted || _disposed || token != _initializeToken) {
+          return;
+        }
+        _applyLoadedNote(note, content);
+      },
+      onError: (Object _) {
+        // Degrade to the raw content instead of staying on the spinner
+        // forever when hydration or the link index cannot be loaded.
+        if (!mounted || _disposed || token != _initializeToken) {
+          return;
+        }
+        _applyLoadedNote(note, note.content);
+      },
+    );
+  }
+
+  Future<String> _prepareLoadedContent(Note note) async {
+    // Inline images can live as lazy `fnmedia:` references after a sync or
+    // restore; hydrate them (downloading missing blobs on demand) before
+    // handing the Delta to the editor.
+    final hydrated = await _database.hydrateContentMedia(note.content);
+    if (!hydrated.contains('[[')) {
+      return hydrated;
     }
-    _applyLoadedNote(note, note.content);
+    return _loadInternalLinksContent(hydrated);
   }
 
   Future<String> _loadInternalLinksContent(String content) async {
@@ -1044,6 +1051,24 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
+  Future<Attachment?> _loadAttachmentForAction(String id) async {
+    final full = await _database.getAttachment(id);
+    if (full == null) {
+      return null;
+    }
+    if (full.cached && (full.bytes.isNotEmpty || full.size == 0)) {
+      return full;
+    }
+    if (mounted) {
+      showAppSnack(
+        context,
+        context.tr('Conecte-se ao Google Drive para baixar este anexo.'),
+        error: true,
+      );
+    }
+    return null;
+  }
+
   Future<void> _removeTag(Note note, Tag tag) async {
     final current = ref.read(noteTagsProvider(note.id)).value ?? const <Tag>[];
     try {
@@ -1437,13 +1462,17 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                       await _save();
                     },
                     onOpen: (attachment) async {
-                      final full = await _database.getAttachment(attachment.id);
+                      final full = await _loadAttachmentForAction(
+                        attachment.id,
+                      );
                       if (full != null && context.mounted) {
                         await showAttachmentViewer(context, full);
                       }
                     },
                     onSave: (attachment) async {
-                      final full = await _database.getAttachment(attachment.id);
+                      final full = await _loadAttachmentForAction(
+                        attachment.id,
+                      );
                       if (full != null) {
                         await ref
                             .read(attachmentServiceProvider)

@@ -30,6 +30,7 @@ Attachment _pdfAttachment({
     size: content.length,
     sha256: 'hash',
     bytes: content,
+    cached: true,
     createdAt: DateTime.now(),
   );
 }

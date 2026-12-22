@@ -45,6 +45,7 @@ Attachment _attachment({
     size: bytes.length,
     sha256: 'hash-$id',
     bytes: Uint8List.fromList(bytes),
+    cached: true,
     createdAt: DateTime.now(),
   );
 }

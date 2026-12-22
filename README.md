@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.22.36` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.22.37` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -18,7 +18,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
 - Encrypted local `.fnec` backups, backups to a chosen folder (for example, a Google Drive desktop folder), and **Google Drive** backups; every byte is sealed before leaving the device.
 - Restore on a new device using the password or the recovery key.
-- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, reminders, and attachments. A full encrypted snapshot is kept for new-device bootstrap. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
+- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, reminders, and attachments. A full encrypted snapshot is kept for new-device bootstrap, shared across devices (one per 24h), and skipped on devices that already applied every delta it covers. Attachments, embedded images and note-version contents are stored once as encrypted content-addressed blobs in `ForeverNote/blobs/` and downloaded **on demand** when opened/restored, with a configurable local LRU cache (`Settings → Data → Local attachment cache`); extracted attachment/image search text syncs separately so full-text search still works without downloading the original files. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
 - **Conflict review:** when two devices edit the same note, both versions are kept. A banner in the note opens a colored side-by-side comparison with restore actions.
 - **In-app media:** open PDFs, images, and text attachments without leaving the app, and embed YouTube videos that play inside the note.
 - **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot (an explicit attachment deletion propagates as a tombstone).
@@ -173,6 +173,7 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Sync is incremental but not real-time push; devices sync on open/resume, periodically, and after local changes.
 - Two devices syncing at the exact same time can create a conflict copy. The algorithm is optimistic and does not use a distributed lock.
 - Covered deltas are pruned after the configured retention; a full snapshot is kept for new-device restore. A device that missed pruned deltas bootstraps from the latest snapshot.
+- Attachments, inline images and historical note versions are lazy after sync/restore: opening an evicted attachment/image/version requires a Google Drive connection and downloads that blob again. The sync manifest format is now v3 (lazy blobs), so every device sharing a vault must be updated before syncing again; older devices stop with a clear unsupported-manifest error instead of corrupting data. Local `.fnec` backups remain self-contained and unaffected.
 - Renaming a tag locally is not propagated to other devices yet.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build enforces a Content Security Policy and Trusted Types allowlist for script sinks, blocks inline scripts, and self-hosts the Tesseract.js runtime under `web/tesseract/` with an SRI-pinned loader.

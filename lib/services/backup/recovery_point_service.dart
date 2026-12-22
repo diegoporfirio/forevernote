@@ -19,7 +19,11 @@ class RecoveryPointService {
   static const int defaultMaxDecodedBytes = 512 * 1024 * 1024;
 
   Future<RecoveryPoint> capture(String reason) async {
-    final document = await SnapshotDocument.capture(_db);
+    final document = await SnapshotDocument.capture(
+      _db,
+      externalBlobs: true,
+      embedUnsyncedBlobs: true,
+    );
     final compressed = await gzipSnapshotDocument(
       document,
       maxDecodedBytes: maxDecodedBytes,

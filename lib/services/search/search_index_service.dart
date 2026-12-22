@@ -234,8 +234,15 @@ class SearchIndexService {
     // Load pending blobs one at a time instead of materializing every pending
     // attachment (up to 80 MB each) in memory at once.
     for (final id in ids) {
-      final attachment = await database.getAttachment(id);
-      if (attachment == null) {
+      final attachment = await database.getAttachment(
+        id,
+        allowRemoteFetch: false,
+      );
+      if (attachment == null ||
+          !attachment.cached ||
+          (attachment.size > 0 && attachment.bytes.isEmpty)) {
+        // The attachment is stored encrypted on Drive and has not been
+        // downloaded yet; its extracted text will arrive through sync.
         continue;
       }
       await indexAttachment(attachment);
@@ -375,20 +382,27 @@ class SearchIndexService {
     for (final entry in byNote.entries) {
       final noteId = entry.key;
       final note = await database.getNote(noteId);
+      final noteHashes = note == null
+          ? const <String>{}
+          : inlineImageHashes(note.content);
       final uris = note == null
           ? const <String, String>{}
           : inlineImageDataUrisByHash(note.content);
       var searchDirty = false;
       for (final row in entry.value) {
-        if (note == null) {
+        if (note == null || !noteHashes.contains(row.imageHash)) {
           await database.deleteNoteImageText(row.noteId, row.imageHash);
           searchDirty = true;
           continue;
         }
-        final uri = uris[row.imageHash];
+        var uri = uris[row.imageHash];
+        if (uri != null && !uri.startsWith('data:image/')) {
+          uri = null;
+        }
+        uri ??= await database.getMediaDataUri(row.imageHash);
         if (uri == null) {
-          await database.deleteNoteImageText(row.noteId, row.imageHash);
-          searchDirty = true;
+          // Image bytes are lazy and not cached on this device yet; keep the
+          // pending row so OCR runs once they are downloaded/synced.
           continue;
         }
         final bytes = _decodeDataUri(uri);

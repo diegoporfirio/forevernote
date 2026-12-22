@@ -1641,4 +1641,25 @@ const Map<String, String> englishStrings = <String, String>{
       'Could not restore the backup: {error}',
   'Esta versão não está mais disponível.':
       'This version is no longer available.',
+  'Alguns anexos só estão no Google Drive. Conecte a conta e aguarde o download antes de exportar um backup local.': 'Some attachments are only on Google Drive. Connect the account and wait for the download before exporting a local backup.',
+  'Alguns anexos só estão no Google Drive. Conecte a conta e aguarde o download antes de exportar.': 'Some attachments are only on Google Drive. Connect the account and wait for the download before exporting.',
+  'O blob de sincronização está corrompido ou foi adulterado.':
+      'The sync blob is corrupted or was tampered with.',
+  'O blob de sincronização excede o limite de tamanho permitido ({size} bytes).':
+      'The sync blob exceeds the allowed size limit ({size} bytes).',
+  'Versão de blob de sincronização não suportada ({version}).':
+      'Unsupported sync blob version ({version}).',
+  'Não foi possível criar a pasta de blobs no Drive.':
+      'Could not create the blobs folder on Drive.',
+  'O Google Drive recebeu {size} bytes, mas o blob tem {expected}. O arquivo foi removido.': 'Google Drive received {size} bytes, but the blob has {expected}. The file was removed.',
+  'Cache local de anexos': 'Local attachment cache',
+  'Sem limite: anexos baixados ficam no aparelho.':
+      'No limit: downloaded attachments stay on the device.',
+  'Anexos e imagens sob demanda até {mb} MB; os mais antigos são baixados de novo quando abertos.': 'On-demand attachments and images up to {mb} MB; the oldest are downloaded again when opened.',
+  'Limite do cache de anexos': 'Attachment cache limit',
+  'Sem limite': 'No limit',
+  '{mb} MB': '{mb} MB',
+  '{gb} GB': '{gb} GB',
+  'Conecte-se ao Google Drive para baixar este anexo.':
+      'Connect to Google Drive to download this attachment.',
 };

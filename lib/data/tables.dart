@@ -52,6 +52,8 @@ class Attachments extends Table {
   IntColumn get size => integer()();
   TextColumn get sha256 => text()();
   BlobColumn get bytes => blob()();
+  BoolColumn get cached => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get lastAccessedAt => dateTime().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
@@ -65,7 +67,21 @@ class MediaBlobs extends Table {
   TextColumn get mimeType => text()();
   IntColumn get size => integer()();
   BlobColumn get bytes => blob()();
+  BoolColumn get cached => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get lastAccessedAt => dateTime().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {sha256};
+}
+
+/// Content-addressed blobs known to exist encrypted in the Drive `blobs/`
+/// folder. Only these blobs can be evicted from the local cache and fetched
+/// again on demand; local-only blobs are never dropped before syncing.
+class SyncedBlobs extends Table {
+  TextColumn get sha256 => text()();
+  IntColumn get size => integer().withDefault(const Constant(0))();
+  DateTimeColumn get uploadedAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
   Set<Column<Object>> get primaryKey => {sha256};
@@ -146,6 +162,9 @@ class NoteVersions extends Table {
   TextColumn get title => text()();
   TextColumn get content => text()();
   TextColumn get plainText => text()();
+  TextColumn get contentSha256 => text().nullable()();
+  BoolColumn get contentCached => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get lastAccessedAt => dateTime().nullable()();
   TextColumn get label => text().nullable()();
   BoolColumn get isCheckpoint => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();

@@ -1258,4 +1258,57 @@ void main() {
     expect(note.content, contains(tinyPng));
     expect(note.content, isNot(contains(mediaReferencePrefix)));
   });
+
+  test(
+    'delta carries attachment search text updated after extraction',
+    () async {
+      final a = AppDatabase(NativeDatabase.memory());
+      final b = AppDatabase(NativeDatabase.memory());
+      addTearDown(a.close);
+      addTearDown(b.close);
+      final noteId = await a.createNote(
+        title: 'Nota com texto extraído',
+        content: _delta('texto'),
+      );
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final sha = 'a' * 64;
+      await a.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'att-text',
+          noteId: noteId,
+          name: 'doc.txt',
+          mimeType: 'text/plain',
+          size: bytes.length,
+          sha256: sha,
+          bytes: bytes,
+        ),
+      );
+      await SnapshotMergeService(b)
+          .merge(await SnapshotDocument.capture(a, externalBlobs: true));
+      final since = DateTime.now().subtract(const Duration(seconds: 2));
+      await a.mergeAttachmentText(
+        attachmentId: 'att-text',
+        noteId: noteId,
+        content: 'texto extraído depois do sync',
+        status: 'done',
+        source: 'text',
+        updatedAt: DateTime.now(),
+      );
+      final delta = await SnapshotDocument.captureDelta(
+        a,
+        since: since,
+        externalBlobs: true,
+      );
+      expect(delta, isNotNull);
+      expect(
+        delta!.attachmentTexts.single['content'],
+        'texto extraído depois do sync',
+      );
+      final result = await SnapshotMergeService(b).merge(delta);
+      expect(result.searchTextsUpdated, 1);
+      final syncedText = await b.getAttachmentText('att-text');
+      expect(syncedText?.content, 'texto extraído depois do sync');
+      expect(syncedText?.status, 'done');
+    },
+  );
 }

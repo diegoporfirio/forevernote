@@ -14,6 +14,7 @@ import '../../l10n/app_strings.dart';
 import '../../security/vault_models.dart';
 import 'google_auth.dart';
 import 'snapshot_file.dart';
+import 'sync_blob_file.dart';
 import '../sync/sync_manifest.dart';
 import 'stream_digest.dart';
 
@@ -83,6 +84,7 @@ class GoogleDriveService {
   String? _rootFolderId;
   String? _snapshotsFolderId;
   String? _deltasFolderId;
+  String? _blobsFolderId;
   bool _hasDuplicateFolders = false;
 
   /// True when folder resolution found more than one candidate folder (for
@@ -113,6 +115,7 @@ class GoogleDriveService {
     _rootFolderId = null;
     _snapshotsFolderId = null;
     _deltasFolderId = null;
+    _blobsFolderId = null;
     _hasDuplicateFolders = false;
   }
 
@@ -250,7 +253,8 @@ class GoogleDriveService {
   Future<void> _ensureFolders(drive.DriveApi api) async {
     if (_rootFolderId != null &&
         _snapshotsFolderId != null &&
-        _deltasFolderId != null) {
+        _deltasFolderId != null &&
+        _blobsFolderId != null) {
       return;
     }
 
@@ -314,6 +318,173 @@ class GoogleDriveService {
       );
     }
     _deltasFolderId = deltasId;
+
+    var blobsId = await _findChildFolder(
+      api,
+      name: AppConfig.driveBlobsFolderName,
+      parentId: rootId,
+    );
+    if (blobsId == null) {
+      final created = await api.files.create(
+        drive.File(
+          name: AppConfig.driveBlobsFolderName,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: [rootId],
+        ),
+        $fields: 'id',
+      );
+      blobsId = created.id;
+    }
+    if (blobsId == null) {
+      throw _driveError('Não foi possível criar a pasta de blobs no Drive.');
+    }
+    _blobsFolderId = blobsId;
+  }
+
+  /// Finds the encrypted content-addressed blob file for [sha256Hex], or null
+  /// when it was not uploaded yet.
+  Future<DriveBackupFile?> findBlob(String sha256Hex) {
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final name = SyncBlobFile.fileNameFor(sha256Hex).replaceAll("'", r"\'");
+      final list = await api.files.list(
+        q: "name = '$name' and '$_blobsFolderId' in parents and trashed = false",
+        spaces: 'drive',
+        orderBy: 'createdTime',
+        pageSize: 10,
+        $fields: 'files(id,name,size,createdTime)',
+      );
+      final files = list.files;
+      if (files == null || files.isEmpty) {
+        return null;
+      }
+      final file = files.first;
+      if (file.id == null) {
+        return null;
+      }
+      return DriveBackupFile(
+        id: file.id!,
+        name: file.name ?? name,
+        size: int.tryParse(file.size ?? '') ?? 0,
+        createdAt: file.createdTime,
+      );
+    });
+  }
+
+  /// Uploads an already sealed encrypted blob by deterministic name. A retry
+  /// updates the existing file instead of creating duplicates.
+  Future<DriveBackupFile> uploadBlobStream({
+    required String sha256Hex,
+    required Stream<List<int>> Function() bytes,
+  }) async {
+    final fileName = SyncBlobFile.fileNameFor(sha256Hex);
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final parentId = _blobsFolderId!;
+      String? createdFileId;
+      var createdNewFile = false;
+      try {
+        final digest = StreamDigest();
+        var total = 0;
+        final transformed = bytes().transform(
+          StreamTransformer<List<int>, List<int>>.fromHandlers(
+            handleData: (chunk, sink) {
+              total += chunk.length;
+              if (total > SyncBlobFile.defaultMaxBlobBytes + 1024 * 1024) {
+                sink.addError(
+                  _driveError(
+                    'O blob de sincronização excede o limite de tamanho permitido ({size} bytes).',
+                    {'size': SyncBlobFile.defaultMaxBlobBytes},
+                  ),
+                );
+                return;
+              }
+              digest.add(chunk);
+              sink.add(chunk);
+            },
+            handleError: (error, stackTrace, sink) {
+              sink.addError(error, stackTrace);
+            },
+            handleDone: (sink) {
+              digest.close();
+              sink.close();
+            },
+          ),
+        );
+        final media = drive.Media(
+          transformed,
+          null,
+          contentType: 'application/octet-stream',
+        );
+        final escapedName = fileName.replaceAll("'", r"\'");
+        final existingList = await api.files.list(
+          q: "name = '$escapedName' and '$parentId' in parents and trashed = false",
+          spaces: 'drive',
+          orderBy: 'createdTime',
+          pageSize: 10,
+          $fields: 'files(id,name)',
+        );
+        final existing =
+            (existingList.files != null && existingList.files!.isNotEmpty)
+            ? existingList.files!.first
+            : null;
+        final uploadOptions = drive.ResumableUploadOptions(
+          chunkSize: SnapshotFile.streamChunkSize,
+          numberOfAttempts: retryDelays.isEmpty ? 1 : retryDelays.length + 1,
+          backoffFunction: (failedAttempts) {
+            final index = failedAttempts - 1;
+            if (index < 0 || index >= retryDelays.length) {
+              return null;
+            }
+            return retryDelays[index];
+          },
+        );
+        final drive.File created;
+        if (existing?.id != null) {
+          createdFileId = existing!.id;
+          created = await api.files.update(
+            drive.File(name: fileName, parents: [parentId]),
+            existing.id!,
+            uploadMedia: media,
+            uploadOptions: uploadOptions,
+            $fields: 'id,name,size,createdTime',
+          );
+        } else {
+          created = await api.files.create(
+            drive.File(name: fileName, parents: [parentId]),
+            uploadMedia: media,
+            uploadOptions: uploadOptions,
+            $fields: 'id,name,size,createdTime',
+          );
+          createdFileId = created.id;
+          createdNewFile = true;
+        }
+        final uploadedSize = int.tryParse(created.size ?? '') ?? total;
+        if (uploadedSize != total) {
+          await _deleteFileQuietly(api, createdFileId);
+          createdFileId = null;
+          throw _driveError(
+            'O Google Drive recebeu {size} bytes, mas o blob tem {expected}. O arquivo foi removido.',
+            {'size': uploadedSize, 'expected': total},
+          );
+        }
+        return DriveBackupFile(
+          id: created.id ?? '',
+          name: created.name ?? fileName,
+          size: uploadedSize,
+          createdAt: created.createdTime,
+        );
+      } catch (_) {
+        if (createdNewFile) {
+          await _deleteFileQuietly(api, createdFileId);
+        }
+        rethrow;
+      }
+    });
+  }
+
+  Stream<List<int>> downloadBlobStream(String fileId, {int? expectedSize}) {
+    return downloadSnapshotStream(fileId, expectedSize: expectedSize);
   }
 
   Future<void> uploadVaultMetadata(VaultMetadata metadata) async {
@@ -977,6 +1148,7 @@ class GoogleDriveService {
       _rootFolderId = null;
       _snapshotsFolderId = null;
       _deltasFolderId = null;
+      _blobsFolderId = null;
     });
   }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -14,6 +15,7 @@ import 'tables.dart';
 
 part 'app_database.g.dart';
 part 'app_database_parts.dart';
+part 'app_database_blobs.dart';
 
 class AttachmentMetadata {
   const AttachmentMetadata({
@@ -79,6 +81,7 @@ enum NoteSortOrder { updatedDesc, updatedAsc, createdDesc, titleAsc }
     AttachmentTexts,
     NoteImageTexts,
     NoteConflicts,
+    SyncedBlobs,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -101,10 +104,15 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
+
+  /// Optional on-demand resolver for content-addressed blobs stored encrypted
+  /// on Google Drive. Configured by the backup controller; returns the raw
+  /// plaintext bytes for [sha256], or null when unavailable/offline.
+  Future<Uint8List?> Function(String sha256)? remoteBlobLoader;
 
   bool _closed = false;
 
@@ -254,6 +262,46 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 17) {
         await _createIndexes();
+      }
+      if (from < 18) {
+        if (!await _tableExists('synced_blobs')) {
+          await migrator.createTable(syncedBlobs);
+        }
+        if (!await _columnExists('attachments', 'cached')) {
+          await customStatement(
+            'ALTER TABLE attachments ADD COLUMN cached INTEGER NOT NULL DEFAULT 1',
+          );
+        }
+        if (!await _columnExists('attachments', 'last_accessed_at')) {
+          await customStatement(
+            'ALTER TABLE attachments ADD COLUMN last_accessed_at INTEGER',
+          );
+        }
+        if (!await _columnExists('media_blobs', 'cached')) {
+          await customStatement(
+            'ALTER TABLE media_blobs ADD COLUMN cached INTEGER NOT NULL DEFAULT 1',
+          );
+        }
+        if (!await _columnExists('media_blobs', 'last_accessed_at')) {
+          await customStatement(
+            'ALTER TABLE media_blobs ADD COLUMN last_accessed_at INTEGER',
+          );
+        }
+        if (!await _columnExists('note_versions', 'content_sha256')) {
+          await customStatement(
+            'ALTER TABLE note_versions ADD COLUMN content_sha256 TEXT',
+          );
+        }
+        if (!await _columnExists('note_versions', 'content_cached')) {
+          await customStatement(
+            'ALTER TABLE note_versions ADD COLUMN content_cached INTEGER NOT NULL DEFAULT 1',
+          );
+        }
+        if (!await _columnExists('note_versions', 'last_accessed_at')) {
+          await customStatement(
+            'ALTER TABLE note_versions ADD COLUMN last_accessed_at INTEGER',
+          );
+        }
       }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations
@@ -1288,10 +1336,39 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Future<NoteVersion?> getNoteVersion(int id) {
-    return (select(
+  Future<NoteVersion?> getNoteVersion(
+    int id, {
+    bool allowRemoteFetch = true,
+  }) async {
+    final row = await (select(
       noteVersions,
-    )..where((row) => row.id.equals(id))).getSingleOrNull();
+    )..where((item) => item.id.equals(id))).getSingleOrNull();
+    if (row == null || row.contentCached) {
+      return row;
+    }
+    final sha = row.contentSha256;
+    if (!allowRemoteFetch || sha == null || sha.isEmpty) {
+      return row;
+    }
+    final bytes = await _fetchRemoteBlob(sha);
+    if (bytes == null) {
+      return row;
+    }
+    final String content;
+    try {
+      content = utf8.decode(bytes);
+    } on FormatException {
+      return row;
+    }
+    await runInternalWrite(() async {
+      await cacheNoteVersionContent(id, content);
+      await enforceBlobCacheLimit();
+    });
+    return row.copyWith(
+      content: content,
+      contentCached: true,
+      lastAccessedAt: Value(DateTime.now()),
+    );
   }
 
   Stream<List<NoteVersion>> watchNoteVersions(int noteId) {
@@ -1362,6 +1439,9 @@ class AppDatabase extends _$AppDatabase {
         title: current.title,
         content: storedContent,
         plainText: current.plainText,
+        contentSha256: Value(
+          sha256.convert(utf8.encode(storedContent)).toString(),
+        ),
       ),
     );
     // Prune by metadata only: loading every historical copy with its full
@@ -1420,6 +1500,9 @@ class AppDatabase extends _$AppDatabase {
         title: note.title,
         content: storedContent,
         plainText: note.plainText,
+        contentSha256: Value(
+          sha256.convert(utf8.encode(storedContent)).toString(),
+        ),
         label: Value(trimmed),
         isCheckpoint: const Value(true),
       ),
@@ -1430,12 +1513,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> restoreNoteVersion(NoteVersion version) async {
-    final hydrated = await hydrateContentMedia(version.content);
-    await updateNoteFields(
-      version.noteId,
-      title: version.title,
-      content: hydrated,
-    );
+    final full = version.contentCached
+        ? version
+        : await getNoteVersion(version.id) ?? version;
+    final hydrated = await hydrateContentMedia(full.content);
+    await updateNoteFields(full.noteId, title: full.title, content: hydrated);
   }
 
   // ---------------------------------------------------------------------------
@@ -1481,7 +1563,26 @@ class AppDatabase extends _$AppDatabase {
         mimeType: mimeType,
         size: bytes.length,
         bytes: bytes,
+        cached: const Value(true),
+        lastAccessedAt: Value(DateTime.now()),
         createdAt: createdAt == null ? const Value.absent() : Value(createdAt),
+      ),
+    );
+  }
+
+  Future<void> storeMediaDataUriIfMissing(
+    String sha256,
+    String mimeType,
+    Uint8List bytes,
+  ) {
+    return into(mediaBlobs).insertOnConflictUpdate(
+      MediaBlobsCompanion.insert(
+        sha256: sha256,
+        mimeType: mimeType,
+        size: bytes.length,
+        bytes: bytes,
+        cached: const Value(true),
+        lastAccessedAt: Value(DateTime.now()),
       ),
     );
   }
@@ -1490,7 +1591,7 @@ class AppDatabase extends _$AppDatabase {
     final row = await (select(
       mediaBlobs,
     )..where((item) => item.sha256.equals(sha256))).getSingleOrNull();
-    if (row == null) {
+    if (row == null || !row.cached || row.bytes.isEmpty) {
       return null;
     }
     return buildImageDataUri(row.mimeType, row.bytes);
@@ -1551,17 +1652,68 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Replaces `fnmedia:<hash>` embeds with their stored data URIs.
-  Future<String> hydrateContentMedia(String content) async {
+  Future<String> hydrateContentMedia(
+    String content, {
+    bool allowRemoteFetch = true,
+  }) async {
     final hashes = mediaReferenceHashesInContent(content);
     if (hashes.isEmpty) {
       return content;
     }
-    final rows = await mediaBlobsForHashes(hashes);
+    var rows = await mediaBlobsForHashes(hashes);
+    if (allowRemoteFetch) {
+      for (final row in rows) {
+        if (row.cached && (row.bytes.isNotEmpty || row.size == 0)) {
+          continue;
+        }
+        final payload = await _fetchRemoteBlob(row.sha256);
+        if (payload == null) {
+          continue;
+        }
+        final String uri;
+        try {
+          uri = utf8.decode(payload);
+        } on FormatException {
+          continue;
+        }
+        final raw = decodeDataUriBytes(uri);
+        if (raw == null) {
+          continue;
+        }
+        await runInternalWrite(() async {
+          await cacheMediaBlobBytes(row.sha256, raw);
+          await enforceBlobCacheLimit();
+        });
+      }
+      rows = await mediaBlobsForHashes(hashes);
+    }
     final dataUris = <String, String>{
       for (final row in rows)
-        row.sha256: buildImageDataUri(row.mimeType, row.bytes),
+        if (row.cached && (row.bytes.isNotEmpty || row.size == 0))
+          row.sha256: buildImageDataUri(row.mimeType, row.bytes),
     };
     return hydrateMediaReferences(content, dataUris);
+  }
+
+  /// Fetches a content-addressed blob from the configured remote loader and
+  /// verifies its SHA-256 and expected size before it is trusted/cached.
+  Future<Uint8List?> _fetchRemoteBlob(String sha256Hex) async {
+    final loader = remoteBlobLoader;
+    if (loader == null) {
+      return null;
+    }
+    try {
+      final bytes = await loader(sha256Hex);
+      if (bytes == null) {
+        return null;
+      }
+      if (sha256.convert(bytes).toString() != sha256Hex) {
+        return null;
+      }
+      return bytes;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> setNoteNotebook(int id, int? notebookId) {
@@ -1875,10 +2027,34 @@ class AppDatabase extends _$AppDatabase {
     return (select(reminders)..where((row) => row.noteId.isIn(values))).get();
   }
 
-  Future<Attachment?> getAttachment(String id) {
-    return (select(
+  Future<Attachment?> getAttachment(
+    String id, {
+    bool allowRemoteFetch = true,
+  }) async {
+    var row = await (select(
       attachments,
     )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null) {
+      return null;
+    }
+    if (row.cached && (row.bytes.isNotEmpty || row.size == 0)) {
+      return row;
+    }
+    if (!allowRemoteFetch || row.sha256.isEmpty) {
+      return row;
+    }
+    final bytes = await _fetchRemoteBlob(row.sha256);
+    if (bytes == null) {
+      return row;
+    }
+    await runInternalWrite(() async {
+      await cacheAttachmentBytes(id, bytes);
+      await enforceBlobCacheLimit();
+    });
+    row = await (select(
+      attachments,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    return row;
   }
 
   Future<void> insertAttachment(
@@ -1973,6 +2149,8 @@ class AppDatabase extends _$AppDatabase {
           size: attachment.size,
           sha256: attachment.sha256,
           bytes: attachment.bytes,
+          cached: const Value(true),
+          lastAccessedAt: Value(DateTime.now()),
           createdAt: Value(attachment.createdAt),
         ),
       );
@@ -2038,6 +2216,7 @@ class AppDatabase extends _$AppDatabase {
       await delete(attachmentTexts).go();
       await delete(noteImageTexts).go();
       await delete(noteConflicts).go();
+      await delete(syncedBlobs).go();
       for (final table in const [
         'note_search',
         'attachment_search',

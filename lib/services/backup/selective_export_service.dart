@@ -26,6 +26,14 @@ class SelectiveExportService {
     if (requested.isEmpty) {
       throw ArgumentError.value(noteIds, 'noteIds', 'must not be empty');
     }
+    final missing = await _database.ensureAllBlobsCached();
+    if (missing > 0) {
+      throw StateError(
+        AppStrings.tr(
+          'Alguns anexos só estão no Google Drive. Conecte a conta e aguarde o download antes de exportar.',
+        ),
+      );
+    }
     return _database.transaction(() async {
       await _database.ensureAllSyncIds();
       final notes = await _database.notesByIds(requested);
@@ -233,6 +241,14 @@ class SelectiveExportService {
     final requested = noteIds.toSet().toList();
     if (requested.isEmpty) {
       throw ArgumentError.value(noteIds, 'noteIds', 'must not be empty');
+    }
+    final missing = await _database.ensureAllBlobsCached();
+    if (missing > 0) {
+      throw StateError(
+        AppStrings.tr(
+          'Alguns anexos só estão no Google Drive. Conecte a conta e aguarde o download antes de exportar.',
+        ),
+      );
     }
     final notes = await _database.notesByIds(requested);
     if (notes.isEmpty) {

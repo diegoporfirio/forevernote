@@ -96,14 +96,17 @@ class SnapshotDocument {
     this.noteVersions = const [],
     this.reminders = const [],
     this.media = const [],
+    this.attachmentTexts = const [],
+    this.noteImageTexts = const [],
     this.syncIdAliases = const [],
     this.coversDeltaIds = const [],
     this.partial = false,
+    this.externalBlobs = false,
     this.documentKind = SnapshotDocumentKind.snapshot,
     this.legacyDocumentKind = false,
   });
 
-  static const int currentSchemaVersion = 7;
+  static const int currentSchemaVersion = 8;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -121,6 +124,8 @@ class SnapshotDocument {
   final List<Map<String, dynamic>> noteVersions;
   final List<Map<String, dynamic>> reminders;
   final List<Map<String, dynamic>> media;
+  final List<Map<String, dynamic>> attachmentTexts;
+  final List<Map<String, dynamic>> noteImageTexts;
   final List<Map<String, dynamic>> syncIdAliases;
 
   /// Drive file IDs of deltas this device had applied before capturing this
@@ -132,6 +137,12 @@ class SnapshotDocument {
   /// Restoring one as a full backup would silently wipe everything else,
   /// so restore paths require explicit opt-in (see [partialBackupError]).
   final bool partial;
+
+  /// True for cloud sync documents: attachment, media and note-version
+  /// payloads live as separate encrypted content-addressed blobs in Drive's
+  /// `blobs/` folder and are downloaded on demand. Local `.fnec` backups keep
+  /// blobs embedded ([externalBlobs] false) so they stay self-contained.
+  final bool externalBlobs;
   final SnapshotDocumentKind documentKind;
 
   /// True only for payloads produced before [documentKind] was serialized.
@@ -156,6 +167,7 @@ class SnapshotDocument {
     'createdAt': createdAt.toUtc().toIso8601String(),
     'deviceId': deviceId,
     'appVersion': appVersion,
+    if (externalBlobs) 'externalBlobs': true,
     'notebooks': notebooks,
     'notes': notes,
     'tags': tags,
@@ -168,10 +180,36 @@ class SnapshotDocument {
     'noteVersions': noteVersions,
     'reminders': reminders,
     'media': media,
+    'attachmentTexts': attachmentTexts,
+    'noteImageTexts': noteImageTexts,
     'syncIdAliases': syncIdAliases,
     'coversDeltaIds': coversDeltaIds,
     if (partial) 'partial': true,
   };
+
+  /// Content hashes referenced by external blobs in this document.
+  Set<String> referencedBlobHashes() {
+    final hashes = <String>{};
+    for (final row in attachments) {
+      final sha = row['sha256'];
+      if (sha is String && sha.isNotEmpty) {
+        hashes.add(sha);
+      }
+    }
+    for (final row in media) {
+      final sha = row['sha256'];
+      if (sha is String && sha.isNotEmpty) {
+        hashes.add(sha);
+      }
+    }
+    for (final row in noteVersions) {
+      final sha = row['contentSha256'];
+      if (sha is String && sha.isNotEmpty) {
+        hashes.add(sha);
+      }
+    }
+    return hashes;
+  }
 
   static List<Map<String, dynamic>> _jsonBlobRows(
     List<Map<String, dynamic>> rows,
@@ -236,12 +274,15 @@ class SnapshotDocument {
       noteVersions: list('noteVersions'),
       reminders: list('reminders'),
       media: list('media'),
+      attachmentTexts: list('attachmentTexts'),
+      noteImageTexts: list('noteImageTexts'),
       syncIdAliases: list('syncIdAliases'),
       coversDeltaIds: [
         for (final row in (json['coversDeltaIds'] as List? ?? const []))
           if (row is String) row,
       ],
       partial: json['partial'] == true,
+      externalBlobs: json['externalBlobs'] == true,
       documentKind: documentKind,
       legacyDocumentKind: legacyDocumentKind,
     );
@@ -262,6 +303,7 @@ class SnapshotDocument {
     var documentKind = SnapshotDocumentKind.snapshot;
     var legacyDocumentKind = true;
     var partial = false;
+    var externalBlobs = false;
     final lists = <String, List<Map<String, dynamic>>>{};
     final covers = <String>[];
 
@@ -295,6 +337,10 @@ class SnapshotDocument {
             case 'partial':
               if (value == true) {
                 partial = true;
+              }
+            case 'externalBlobs':
+              if (value == true) {
+                externalBlobs = true;
               }
           }
         case SnapshotJsonElement(:final key, :final value):
@@ -331,9 +377,12 @@ class SnapshotDocument {
       noteVersions: list('noteVersions'),
       reminders: list('reminders'),
       media: list('media'),
+      attachmentTexts: list('attachmentTexts'),
+      noteImageTexts: list('noteImageTexts'),
       syncIdAliases: list('syncIdAliases'),
       coversDeltaIds: covers,
       partial: partial,
+      externalBlobs: externalBlobs,
       documentKind: documentKind,
       legacyDocumentKind: legacyDocumentKind,
     );
@@ -357,8 +406,17 @@ class SnapshotDocument {
   String hydrateContent(String content) =>
       hydrateMediaReferences(content, mediaDataUris());
 
-  static Future<SnapshotDocument> capture(AppDatabase database) async {
-    final document = await _capture(database, delta: false);
+  static Future<SnapshotDocument> capture(
+    AppDatabase database, {
+    bool externalBlobs = false,
+    bool embedUnsyncedBlobs = false,
+  }) async {
+    final document = await _capture(
+      database,
+      delta: false,
+      externalBlobs: externalBlobs,
+      embedUnsyncedBlobs: embedUnsyncedBlobs,
+    );
     return document!;
   }
 
@@ -367,6 +425,8 @@ class SnapshotDocument {
     required bool delta,
     DateTime? since,
     Set<int> extraNoteIds = const <int>{},
+    bool externalBlobs = false,
+    bool embedUnsyncedBlobs = false,
   }) {
     return database.transaction(() async {
       await database.ensureAllSyncIds();
@@ -460,6 +520,9 @@ class SnapshotDocument {
         final changedTagTombstones = selectedTombstones.any(
           (row) => row.entity == 'tag',
         );
+        final changedSearchTexts =
+            await database.attachmentTextsChangedSince(since) ||
+            await database.noteImageTextsChangedSince(since);
 
         final hasChanges =
             selectedNotes.isNotEmpty ||
@@ -469,7 +532,8 @@ class SnapshotDocument {
             changedTemplates.isNotEmpty ||
             changedTags.isNotEmpty ||
             changedTemplateTombstones ||
-            changedTagTombstones;
+            changedTagTombstones ||
+            changedSearchTexts;
         if (!hasChanges) {
           return null;
         }
@@ -484,10 +548,34 @@ class SnapshotDocument {
         );
       }
       final versionContents = <int, String>{};
+      final versionHashes = <int, String>{};
+      final versionStorageContents = <int, String>{};
       for (final version in noteVersions) {
-        versionContents[version.id] = await database.dehydrateContentMedia(
-          version.content,
-        );
+        if (version.contentCached) {
+          final dehydrated = await database.dehydrateContentMedia(
+            version.content,
+          );
+          versionContents[version.id] = dehydrated;
+          versionStorageContents[version.id] = dehydrated;
+          final digest = sha256.convert(utf8.encode(dehydrated)).toString();
+          versionHashes[version.id] = digest;
+          if (version.contentSha256 != digest) {
+            await (database.update(database.noteVersions)
+                  ..where((row) => row.id.equals(version.id)))
+                .write(NoteVersionsCompanion(contentSha256: Value(digest)));
+          }
+        } else {
+          final fallback =
+              version.contentSha256 ??
+              (version.content.isEmpty
+                  ? null
+                  : sha256.convert(utf8.encode(version.content)).toString());
+          if (fallback != null) {
+            versionContents[version.id] = '';
+            versionStorageContents[version.id] = '';
+            versionHashes[version.id] = fallback;
+          }
+        }
       }
       final mediaHashes = <String>{
         for (final content in noteContents.values)
@@ -495,12 +583,91 @@ class SnapshotDocument {
         for (final content in versionContents.values)
           ...mediaReferenceHashesInContent(content),
       };
-      final attachments = delta
-          ? (selectedNoteIds.isEmpty
-                ? const <Attachment>[]
-                : await database.attachmentsForNotes(selectedNoteIds))
-          : await database.allAttachments();
-      final mediaRows = await database.mediaBlobsForHashes(mediaHashes);
+      final syncedBlobs = embedUnsyncedBlobs
+          ? await database.syncedBlobHashes()
+          : const <String>{};
+      final attachmentBytesById = <String, Uint8List>{};
+      final List<AttachmentMetadata> attachments;
+      if (externalBlobs) {
+        attachments = delta
+            ? (selectedNoteIds.isEmpty
+                  ? const <AttachmentMetadata>[]
+                  : await database.attachmentsMetadataForNotes(selectedNoteIds))
+            : await database.allAttachmentMetadata();
+        if (embedUnsyncedBlobs) {
+          for (final metadata in attachments) {
+            if (syncedBlobs.contains(metadata.sha256)) {
+              continue;
+            }
+            final full = await database.getAttachment(
+              metadata.id,
+              allowRemoteFetch: false,
+            );
+            if (full != null && full.cached && full.bytes.isNotEmpty) {
+              attachmentBytesById[metadata.id] = full.bytes;
+            }
+          }
+        }
+      } else {
+        final full = delta
+            ? (selectedNoteIds.isEmpty
+                  ? const <Attachment>[]
+                  : await database.attachmentsForNotes(selectedNoteIds))
+            : await database.allAttachments();
+        attachments = [
+          for (final row in full)
+            AttachmentMetadata(
+              id: row.id,
+              noteId: row.noteId,
+              name: row.name,
+              mimeType: row.mimeType,
+              size: row.size,
+              sha256: row.sha256,
+              createdAt: row.createdAt,
+            ),
+        ];
+        for (final row in full) {
+          attachmentBytesById[row.id] = row.bytes;
+        }
+      }
+      final mediaBlobs = await database.mediaBlobsMetadataForHashes(
+        mediaHashes,
+      );
+      final mediaBytesByHash = <String, Uint8List>{};
+      if (!externalBlobs) {
+        for (final row in await database.mediaBlobsForHashes(mediaHashes)) {
+          mediaBytesByHash[row.sha256] = row.bytes;
+        }
+      } else if (embedUnsyncedBlobs) {
+        final missingHashes = {
+          for (final row in mediaBlobs)
+            if (!syncedBlobs.contains(row.sha256)) row.sha256,
+        };
+        for (final row in await database.mediaBlobsForHashes(missingHashes)) {
+          mediaBytesByHash[row.sha256] = row.bytes;
+        }
+      }
+      final noteSyncIdByLocalId = <int, String>{
+        for (final row in syncIds)
+          if (row.entity == 'note') row.localId: row.syncId,
+      };
+      final selectedAttachmentIds = <String>{
+        for (final row in attachments) row.id,
+      };
+      final attachmentTextRows = delta
+          ? (await database.allAttachmentTexts()).where(
+              (row) =>
+                  selectedAttachmentIds.contains(row.attachmentId) ||
+                  isAfterSince(row.updatedAt),
+            )
+          : await database.allAttachmentTexts();
+      final noteImageTextRows = delta
+          ? (await database.allNoteImageTexts()).where(
+              (row) =>
+                  selectedNoteIds.contains(row.noteId) ||
+                  isAfterSince(row.updatedAt),
+            )
+          : await database.allNoteImageTexts();
 
       return SnapshotDocument(
         schemaVersion: currentSchemaVersion,
@@ -562,7 +729,8 @@ class SnapshotDocument {
                 'mimeType': row.mimeType,
                 'size': row.size,
                 'sha256': row.sha256,
-                'bytes': row.bytes,
+                if (!externalBlobs || attachmentBytesById.containsKey(row.id))
+                  'bytes': attachmentBytesById[row.id] ?? Uint8List(0),
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
               },
             )
@@ -632,7 +800,19 @@ class SnapshotDocument {
                 'id': row.id,
                 'noteId': row.noteId,
                 'title': row.title,
-                'content': versionContents[row.id]!,
+                if (!externalBlobs ||
+                    (embedUnsyncedBlobs &&
+                        versionHashes[row.id] != null &&
+                        !syncedBlobs.contains(versionHashes[row.id]) &&
+                        versionStorageContents[row.id] != null))
+                  'content': versionStorageContents[row.id] ?? row.content,
+                if (versionHashes[row.id] != null) ...{
+                  'contentSha256': versionHashes[row.id],
+                  'contentSize': versionStorageContents[row.id] == null
+                      ? null
+                      : utf8.encode(versionStorageContents[row.id]!).length,
+                },
+                'contentCached': row.contentCached,
                 'plainText': row.plainText,
                 'label': row.label,
                 'isCheckpoint': row.isCheckpoint,
@@ -640,14 +820,41 @@ class SnapshotDocument {
               },
             )
             .toList(),
-        media: mediaRows
+        media: mediaBlobs
             .map(
               (row) => <String, dynamic>{
                 'sha256': row.sha256,
                 'mimeType': row.mimeType,
                 'size': row.size,
-                'bytes': row.bytes,
+                if (!externalBlobs || mediaBytesByHash.containsKey(row.sha256))
+                  'bytes': mediaBytesByHash[row.sha256] ?? Uint8List(0),
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        attachmentTexts: attachmentTextRows
+            .map(
+              (row) => <String, dynamic>{
+                'attachmentId': row.attachmentId,
+                'noteId': row.noteId,
+                'content': row.content,
+                'status': row.status,
+                'source': row.source,
+                'pageStarts': row.pageStarts,
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        noteImageTexts: noteImageTextRows
+            .map(
+              (row) => <String, dynamic>{
+                'noteId': row.noteId,
+                if (noteSyncIdByLocalId[row.noteId] != null)
+                  'noteSyncId': noteSyncIdByLocalId[row.noteId],
+                'imageHash': row.imageHash,
+                'content': row.content,
+                'status': row.status,
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
               },
             )
             .toList(),
@@ -667,6 +874,7 @@ class SnapshotDocument {
               },
             )
             .toList(),
+        externalBlobs: externalBlobs,
         documentKind: delta
             ? SnapshotDocumentKind.delta
             : SnapshotDocumentKind.snapshot,
@@ -683,12 +891,14 @@ class SnapshotDocument {
     AppDatabase database, {
     DateTime? since,
     Set<int> extraNoteIds = const <int>{},
+    bool externalBlobs = false,
   }) {
     return _capture(
       database,
       delta: true,
       since: since,
       extraNoteIds: extraNoteIds,
+      externalBlobs: externalBlobs,
     );
   }
 
@@ -729,8 +939,14 @@ class SnapshotDocument {
       final hash = row['sha256'] as String?;
       final mime = row['mimeType'] as String?;
       final bytes = snapshotBlobBytes(row['bytes']);
-      if (hash == null || hash.isEmpty || mime == null || bytes == null) {
+      if (hash == null || hash.isEmpty || mime == null) {
         throw corrupt('imagem incorporada inválida');
+      }
+      if (bytes == null) {
+        if (!externalBlobs) {
+          throw corrupt('imagem incorporada inválida');
+        }
+        continue;
       }
       // Media blob IDs are the hash of the image data URI (see
       // inlineImageHash), not of the raw bytes.
@@ -762,6 +978,11 @@ class SnapshotDocument {
     for (final row in attachments) {
       final bytes = snapshotBlobBytes(row['bytes']);
       if (bytes == null) {
+        if (externalBlobs &&
+            row['sha256'] is String &&
+            (row['sha256'] as String).isNotEmpty) {
+          continue;
+        }
         throw corrupt(
           AppStrings.tr(
             'anexo {id} inválido',
@@ -805,6 +1026,18 @@ class SnapshotDocument {
 
     for (final row in noteVersions) {
       final rawContent = row['content'] as String?;
+      if (rawContent == null && externalBlobs) {
+        if (row['contentSha256'] is String &&
+            (row['contentSha256'] as String).isNotEmpty) {
+          continue;
+        }
+        throw corrupt(
+          AppStrings.tr(
+            'versão da nota {id} com conteúdo inválido',
+            args: {'id': '${row['noteId'] ?? '?'}'},
+          ),
+        );
+      }
       final content = rawContent == null
           ? null
           : hydrateMediaReferences(rawContent, mediaUris);
@@ -838,6 +1071,7 @@ class SnapshotDocument {
       await database.delete(database.syncIds).go();
       await database.delete(database.syncIdAliases).go();
       await database.delete(database.appliedDeltas).go();
+      await database.delete(database.syncedBlobs).go();
       await database.delete(database.noteTemplates).go();
       await database.delete(database.noteVersions).go();
       await database.delete(database.mediaBlobs).go();
@@ -857,7 +1091,22 @@ class SnapshotDocument {
         final hash = row['sha256'] as String?;
         final mime = row['mimeType'] as String?;
         final bytes = snapshotBlobBytes(row['bytes']);
-        if (hash == null || mime == null || bytes == null) {
+        if (hash == null || mime == null) {
+          continue;
+        }
+        if (bytes == null) {
+          if (!externalBlobs) {
+            continue;
+          }
+          final size = row['size'] is int ? row['size'] as int : 0;
+          await database.storeMediaBlobReference(
+            sha256: hash,
+            mimeType: mime,
+            size: size,
+            createdAt: DateTime.tryParse(row['createdAt'] as String? ?? ''),
+            cached: false,
+          );
+          await database.recordSyncedBlob(hash, size);
           continue;
         }
         await database.storeMediaBlob(
@@ -945,9 +1194,12 @@ class SnapshotDocument {
 
       for (final row in attachments) {
         final bytes = snapshotBlobBytes(row['bytes']);
-        if (bytes == null) {
+        if (bytes == null && !externalBlobs) {
           continue;
         }
+        final sha = row['sha256'] as String? ?? '';
+        final cached = bytes != null;
+        final size = row['size'] as int? ?? bytes?.length ?? 0;
         await database
             .into(database.attachments)
             .insert(
@@ -963,12 +1215,16 @@ class SnapshotDocument {
                 mimeType: Value(
                   row['mimeType'] as String? ?? 'application/octet-stream',
                 ),
-                size: Value(row['size'] as int? ?? bytes.length),
-                sha256: Value(row['sha256'] as String? ?? ''),
-                bytes: Value(bytes),
+                size: Value(size),
+                sha256: Value(sha),
+                bytes: Value(bytes ?? Uint8List(0)),
+                cached: Value(cached),
                 createdAt: Value(_date(row['createdAt'])),
               ),
             );
+        if (!cached && sha.isNotEmpty) {
+          await database.recordSyncedBlob(sha, size);
+        }
       }
 
       // Recreate pending extraction rows for restored attachments. Metadata
@@ -982,6 +1238,59 @@ class SnapshotDocument {
                 noteId: attachment.noteId,
               ),
               mode: InsertMode.insertOrIgnore,
+            );
+      }
+      final restoredAttachmentIds = {
+        for (final attachment in await database.allAttachmentMetadata())
+          attachment.id: attachment.noteId,
+      };
+      for (final row in attachmentTexts) {
+        final attachmentId = row['attachmentId'] as String?;
+        if (attachmentId == null) {
+          continue;
+        }
+        final noteId =
+            row['noteId'] as int? ?? restoredAttachmentIds[attachmentId];
+        if (noteId == null) {
+          continue;
+        }
+        await database
+            .into(database.attachmentTexts)
+            .insertOnConflictUpdate(
+              AttachmentTextsCompanion.insert(
+                attachmentId: attachmentId,
+                noteId: noteId,
+                content: Value(row['content'] as String? ?? ''),
+                status: Value(row['status'] as String? ?? 'pending'),
+                source: Value(row['source'] as String? ?? ''),
+                pageStarts: Value(row['pageStarts'] as String? ?? '[]'),
+                updatedAt: row['updatedAt'] is String
+                    ? Value(_date(row['updatedAt']))
+                    : const Value.absent(),
+              ),
+            );
+      }
+      final restoredNoteIds = await database.allNoteIds();
+      for (final row in noteImageTexts) {
+        final noteId = row['noteId'] as int?;
+        final imageHash = row['imageHash'] as String?;
+        if (noteId == null ||
+            imageHash == null ||
+            !restoredNoteIds.contains(noteId)) {
+          continue;
+        }
+        await database
+            .into(database.noteImageTexts)
+            .insertOnConflictUpdate(
+              NoteImageTextsCompanion.insert(
+                noteId: noteId,
+                imageHash: imageHash,
+                content: Value(row['content'] as String? ?? ''),
+                status: Value(row['status'] as String? ?? 'pending'),
+                updatedAt: row['updatedAt'] is String
+                    ? Value(_date(row['updatedAt']))
+                    : const Value.absent(),
+              ),
             );
       }
 
@@ -1056,12 +1365,38 @@ class SnapshotDocument {
 
       for (final row in noteVersions) {
         final noteId = row['noteId'] as int?;
-        final content = row['content'] as String?;
-        if (noteId == null || content == null) {
+        if (noteId == null) {
+          continue;
+        }
+        final rawContent = row['content'] as String?;
+        final contentSha = row['contentSha256'] as String?;
+        if (rawContent == null) {
+          if (!externalBlobs || contentSha == null || contentSha.isEmpty) {
+            continue;
+          }
+          await database
+              .into(database.noteVersions)
+              .insert(
+                NoteVersionsCompanion.insert(
+                  noteId: noteId,
+                  title: row['title'] as String? ?? '',
+                  content: '',
+                  plainText: row['plainText'] as String? ?? '',
+                  contentSha256: Value(contentSha),
+                  contentCached: const Value(false),
+                  label: Value(row['label'] as String?),
+                  isCheckpoint: Value(row['isCheckpoint'] as bool? ?? false),
+                  createdAt: Value(_date(row['createdAt'])),
+                ),
+              );
+          await database.recordSyncedBlob(
+            contentSha,
+            row['contentSize'] is int ? row['contentSize'] as int : 0,
+          );
           continue;
         }
         final safeContent = sanitizeDeltaLinks(
-          isValidDeltaJson(content) ? content : emptyDeltaJson,
+          isValidDeltaJson(rawContent) ? rawContent : emptyDeltaJson,
         );
         final storedContent = await database.dehydrateContentMedia(safeContent);
         await database
@@ -1072,6 +1407,11 @@ class SnapshotDocument {
                 title: row['title'] as String? ?? '',
                 content: storedContent,
                 plainText: plainTextFromDeltaJson(storedContent),
+                contentSha256: Value(
+                  contentSha ??
+                      sha256.convert(utf8.encode(storedContent)).toString(),
+                ),
+                contentCached: const Value(true),
                 label: Value(row['label'] as String?),
                 isCheckpoint: Value(row['isCheckpoint'] as bool? ?? false),
                 createdAt: Value(_date(row['createdAt'])),

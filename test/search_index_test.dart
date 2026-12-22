@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -593,5 +592,90 @@ void main() {
         .getSingle();
     expect(noteRows.read<int>('total'), 0);
     expect(imageRows.read<int>('total'), 0);
+  });
+
+  test('does not download lazy attachments or images while indexing; synced text is searchable', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Busca lazy',
+      content: '[{"insert":"texto da nota\\n"}]',
+    );
+    final sha = 'a' * 64;
+    await database
+        .into(database.attachments)
+        .insert(
+          AttachmentsCompanion.insert(
+            id: 'att-lazy-search',
+            noteId: noteId,
+            name: 'remoto.pdf',
+            mimeType: 'application/pdf',
+            size: 100,
+            sha256: sha,
+            bytes: Uint8List(0),
+            cached: const Value(false),
+          ),
+        );
+    await database
+        .into(database.attachmentTexts)
+        .insert(
+          AttachmentTextsCompanion.insert(
+            attachmentId: 'att-lazy-search',
+            noteId: noteId,
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+    final extractor = _FakeExtractor('não deveria extrair');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+    expect(extractor.calls, 0);
+    final pending = await database.getAttachmentText('att-lazy-search');
+    expect(pending?.status, 'pending');
+
+    // Extracted text arrived from another device through sync.
+    await database.mergeAttachmentText(
+      attachmentId: 'att-lazy-search',
+      noteId: noteId,
+      content: 'contrato sincronizado',
+      status: 'done',
+      source: 'sync',
+    );
+    final matches = await database
+        .customSelect(
+          "SELECT note_id FROM attachment_search "
+          "WHERE attachment_search MATCH 'contrato'",
+        )
+        .get();
+    expect(matches.map((row) => row.read<int>('note_id')), contains(noteId));
+
+    // Lazy inline image OCR rows stay pending (not deleted/failed) until
+    // the image blob is cached.
+    final imageHash = 'b' * 64;
+    final imageNote = await database.createNote(
+      title: 'Imagem lazy',
+      content: jsonEncode([
+        {
+          'insert': {'image': 'fnmedia:$imageHash'},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    await database.upsertNoteImageTextRow(
+      noteId: imageNote,
+      imageHash: imageHash,
+      content: '',
+      status: 'pending',
+    );
+    await service.processPendingInlineImages();
+    expect(extractor.calls, 0);
+    final rows = await (database.select(
+      database.noteImageTexts,
+    )..where((row) => row.noteId.equals(imageNote))).get();
+    expect(rows.single.status, 'pending');
+    expect(rows.single.content, '');
   });
 }

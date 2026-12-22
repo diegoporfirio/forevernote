@@ -122,7 +122,7 @@ class SyncManifest {
     this.vaultMetadataVersion,
   });
 
-  static const int currentFormatVersion = 2;
+  static const int currentFormatVersion = 3;
 
   final String vaultId;
   final int sequence;

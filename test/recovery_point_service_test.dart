@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
@@ -109,7 +110,11 @@ void main() {
         keep: 5,
       );
     }
-    final document = await SnapshotDocument.capture(database);
+    final document = await SnapshotDocument.capture(
+      database,
+      externalBlobs: true,
+      embedUnsyncedBlobs: true,
+    );
     final encodedLength = encodeSnapshotJson(document).length;
     final tooSmall = RecoveryPointService(
       database,
@@ -162,5 +167,74 @@ void main() {
     final points = await database.allRecoveryPoints();
     expect(points, hasLength(1));
     expect(points.single.reason, 'Antes de restaurar backup');
+  });
+
+  test('recovery points embed unsynced local blobs and reference synced ones lazily', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    addTearDown(target.close);
+    final noteId = await source.createNote(
+      title: 'Com anexos',
+      content: _delta('texto'),
+    );
+    final localBytes = Uint8List.fromList([1, 2, 3]);
+    final localSha = sha256.convert(localBytes).toString();
+    await source.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-local-only',
+        noteId: noteId,
+        name: 'local.bin',
+        mimeType: 'application/octet-stream',
+        size: localBytes.length,
+        sha256: localSha,
+        bytes: localBytes,
+      ),
+    );
+    final syncedBytes = Uint8List.fromList([7, 8, 9, 10]);
+    final syncedSha = sha256.convert(syncedBytes).toString();
+    await source.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-synced',
+        noteId: noteId,
+        name: 'synced.bin',
+        mimeType: 'application/octet-stream',
+        size: syncedBytes.length,
+        sha256: syncedSha,
+        bytes: syncedBytes,
+      ),
+    );
+    await source.recordSyncedBlob(syncedSha, syncedBytes.length);
+
+    final service = RecoveryPointService(source);
+    final point = await service.capture('Antes de sincronizar');
+    final decoded = await service.decode(point);
+    final localRow = decoded.attachments.singleWhere(
+      (row) => row['id'] == 'att-local-only',
+    );
+    final syncedRow = decoded.attachments.singleWhere(
+      (row) => row['id'] == 'att-synced',
+    );
+    expect(snapshotBlobBytes(localRow['bytes']), localBytes);
+    expect(syncedRow.containsKey('bytes'), isFalse);
+
+    target.remoteBlobLoader = (sha) async =>
+        sha == syncedSha ? syncedBytes : null;
+    await decoded.restoreInto(target);
+    final restoredLocal = await target.getAttachment(
+      'att-local-only',
+      allowRemoteFetch: false,
+    );
+    expect(restoredLocal?.cached, isTrue);
+    expect(restoredLocal?.bytes, localBytes);
+    final restoredSynced = await target.getAttachment(
+      'att-synced',
+      allowRemoteFetch: false,
+    );
+    expect(restoredSynced?.cached, isFalse);
+    expect(restoredSynced?.bytes, isEmpty);
+    expect(await target.isBlobSynced(syncedSha), isTrue);
+    final fetched = await target.getAttachment('att-synced');
+    expect(fetched?.bytes, syncedBytes);
   });
 }

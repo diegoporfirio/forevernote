@@ -306,6 +306,7 @@ class SyncSettings {
     this.backupRetention = 20,
     this.deltaRetentionDays = 30,
     this.syncIntegrityCheck = true,
+    this.blobCacheLimitMb = 1024,
   });
 
   final bool autoSyncOnOpen;
@@ -314,6 +315,7 @@ class SyncSettings {
   final int backupRetention;
   final int deltaRetentionDays;
   final bool syncIntegrityCheck;
+  final int blobCacheLimitMb;
 
   SyncSettings copyWith({
     bool? autoSyncOnOpen,
@@ -322,6 +324,7 @@ class SyncSettings {
     int? backupRetention,
     int? deltaRetentionDays,
     bool? syncIntegrityCheck,
+    int? blobCacheLimitMb,
   }) {
     return SyncSettings(
       autoSyncOnOpen: autoSyncOnOpen ?? this.autoSyncOnOpen,
@@ -331,6 +334,7 @@ class SyncSettings {
       backupRetention: backupRetention ?? this.backupRetention,
       deltaRetentionDays: deltaRetentionDays ?? this.deltaRetentionDays,
       syncIntegrityCheck: syncIntegrityCheck ?? this.syncIntegrityCheck,
+      blobCacheLimitMb: blobCacheLimitMb ?? this.blobCacheLimitMb,
     );
   }
 }
@@ -356,6 +360,14 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
         30;
     final integrity =
         (await database.getSetting('syncIntegrityCheck') ?? 'true') != 'false';
+    final cacheLimit =
+        int.tryParse(
+          await database.getSetting(
+                AppDatabaseBlobs.blobCacheLimitSettingKey,
+              ) ??
+              '',
+        ) ??
+        1024;
     return SyncSettings(
       autoSyncOnOpen: auto,
       autoSyncOnChange: autoOnChange,
@@ -363,6 +375,7 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
       backupRetention: retention.clamp(0, 500).toInt(),
       deltaRetentionDays: deltaRetention.clamp(0, 3650).toInt(),
       syncIntegrityCheck: integrity,
+      blobCacheLimitMb: cacheLimit.clamp(0, 1024 * 1024).toInt(),
     );
   }
 
@@ -435,6 +448,20 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
       current.copyWith(backupRetention: normalized),
       'backupRetentionCount',
       '$normalized',
+    );
+  }
+
+  Future<void> setBlobCacheLimitMb(int value) async {
+    final current = state.value ?? await future;
+    final normalized = value.clamp(0, 1024 * 1024).toInt();
+    await _apply(
+      current.copyWith(blobCacheLimitMb: normalized),
+      AppDatabaseBlobs.blobCacheLimitSettingKey,
+      '$normalized',
+    );
+    final database = ref.read(databaseProvider);
+    await database.runInternalWrite(
+      () => database.enforceBlobCacheLimit(limitMb: normalized),
     );
   }
 }

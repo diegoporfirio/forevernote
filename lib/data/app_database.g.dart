@@ -1577,6 +1577,31 @@ class $AttachmentsTable extends Attachments
     type: DriftSqlType.blob,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _cachedMeta = const VerificationMeta('cached');
+  @override
+  late final GeneratedColumn<bool> cached = GeneratedColumn<bool>(
+    'cached',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("cached" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _lastAccessedAtMeta = const VerificationMeta(
+    'lastAccessedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastAccessedAt =
+      GeneratedColumn<DateTime>(
+        'last_accessed_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -1598,6 +1623,8 @@ class $AttachmentsTable extends Attachments
     size,
     sha256,
     bytes,
+    cached,
+    lastAccessedAt,
     createdAt,
   ];
   @override
@@ -1665,6 +1692,21 @@ class $AttachmentsTable extends Attachments
     } else if (isInserting) {
       context.missing(_bytesMeta);
     }
+    if (data.containsKey('cached')) {
+      context.handle(
+        _cachedMeta,
+        cached.isAcceptableOrUnknown(data['cached']!, _cachedMeta),
+      );
+    }
+    if (data.containsKey('last_accessed_at')) {
+      context.handle(
+        _lastAccessedAtMeta,
+        lastAccessedAt.isAcceptableOrUnknown(
+          data['last_accessed_at']!,
+          _lastAccessedAtMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -1708,6 +1750,14 @@ class $AttachmentsTable extends Attachments
         DriftSqlType.blob,
         data['${effectivePrefix}bytes'],
       )!,
+      cached: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}cached'],
+      )!,
+      lastAccessedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_accessed_at'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -1729,6 +1779,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
   final int size;
   final String sha256;
   final Uint8List bytes;
+  final bool cached;
+  final DateTime? lastAccessedAt;
   final DateTime createdAt;
   const Attachment({
     required this.id,
@@ -1738,6 +1790,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     required this.size,
     required this.sha256,
     required this.bytes,
+    required this.cached,
+    this.lastAccessedAt,
     required this.createdAt,
   });
   @override
@@ -1750,6 +1804,10 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     map['size'] = Variable<int>(size);
     map['sha256'] = Variable<String>(sha256);
     map['bytes'] = Variable<Uint8List>(bytes);
+    map['cached'] = Variable<bool>(cached);
+    if (!nullToAbsent || lastAccessedAt != null) {
+      map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -1763,6 +1821,10 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       size: Value(size),
       sha256: Value(sha256),
       bytes: Value(bytes),
+      cached: Value(cached),
+      lastAccessedAt: lastAccessedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastAccessedAt),
       createdAt: Value(createdAt),
     );
   }
@@ -1780,6 +1842,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       size: serializer.fromJson<int>(json['size']),
       sha256: serializer.fromJson<String>(json['sha256']),
       bytes: serializer.fromJson<Uint8List>(json['bytes']),
+      cached: serializer.fromJson<bool>(json['cached']),
+      lastAccessedAt: serializer.fromJson<DateTime?>(json['lastAccessedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -1794,6 +1858,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       'size': serializer.toJson<int>(size),
       'sha256': serializer.toJson<String>(sha256),
       'bytes': serializer.toJson<Uint8List>(bytes),
+      'cached': serializer.toJson<bool>(cached),
+      'lastAccessedAt': serializer.toJson<DateTime?>(lastAccessedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -1806,6 +1872,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     int? size,
     String? sha256,
     Uint8List? bytes,
+    bool? cached,
+    Value<DateTime?> lastAccessedAt = const Value.absent(),
     DateTime? createdAt,
   }) => Attachment(
     id: id ?? this.id,
@@ -1815,6 +1883,10 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     size: size ?? this.size,
     sha256: sha256 ?? this.sha256,
     bytes: bytes ?? this.bytes,
+    cached: cached ?? this.cached,
+    lastAccessedAt: lastAccessedAt.present
+        ? lastAccessedAt.value
+        : this.lastAccessedAt,
     createdAt: createdAt ?? this.createdAt,
   );
   Attachment copyWithCompanion(AttachmentsCompanion data) {
@@ -1826,6 +1898,10 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       size: data.size.present ? data.size.value : this.size,
       sha256: data.sha256.present ? data.sha256.value : this.sha256,
       bytes: data.bytes.present ? data.bytes.value : this.bytes,
+      cached: data.cached.present ? data.cached.value : this.cached,
+      lastAccessedAt: data.lastAccessedAt.present
+          ? data.lastAccessedAt.value
+          : this.lastAccessedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -1840,6 +1916,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
           ..write('size: $size, ')
           ..write('sha256: $sha256, ')
           ..write('bytes: $bytes, ')
+          ..write('cached: $cached, ')
+          ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -1854,6 +1932,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     size,
     sha256,
     $driftBlobEquality.hash(bytes),
+    cached,
+    lastAccessedAt,
     createdAt,
   );
   @override
@@ -1867,6 +1947,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
           other.size == this.size &&
           other.sha256 == this.sha256 &&
           $driftBlobEquality.equals(other.bytes, this.bytes) &&
+          other.cached == this.cached &&
+          other.lastAccessedAt == this.lastAccessedAt &&
           other.createdAt == this.createdAt);
 }
 
@@ -1878,6 +1960,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
   final Value<int> size;
   final Value<String> sha256;
   final Value<Uint8List> bytes;
+  final Value<bool> cached;
+  final Value<DateTime?> lastAccessedAt;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AttachmentsCompanion({
@@ -1888,6 +1972,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     this.size = const Value.absent(),
     this.sha256 = const Value.absent(),
     this.bytes = const Value.absent(),
+    this.cached = const Value.absent(),
+    this.lastAccessedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1899,6 +1985,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     required int size,
     required String sha256,
     required Uint8List bytes,
+    this.cached = const Value.absent(),
+    this.lastAccessedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1916,6 +2004,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     Expression<int>? size,
     Expression<String>? sha256,
     Expression<Uint8List>? bytes,
+    Expression<bool>? cached,
+    Expression<DateTime>? lastAccessedAt,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -1927,6 +2017,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
       if (size != null) 'size': size,
       if (sha256 != null) 'sha256': sha256,
       if (bytes != null) 'bytes': bytes,
+      if (cached != null) 'cached': cached,
+      if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -1940,6 +2032,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     Value<int>? size,
     Value<String>? sha256,
     Value<Uint8List>? bytes,
+    Value<bool>? cached,
+    Value<DateTime?>? lastAccessedAt,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -1951,6 +2045,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
       size: size ?? this.size,
       sha256: sha256 ?? this.sha256,
       bytes: bytes ?? this.bytes,
+      cached: cached ?? this.cached,
+      lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -1980,6 +2076,12 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     if (bytes.present) {
       map['bytes'] = Variable<Uint8List>(bytes.value);
     }
+    if (cached.present) {
+      map['cached'] = Variable<bool>(cached.value);
+    }
+    if (lastAccessedAt.present) {
+      map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -1999,6 +2101,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
           ..write('size: $size, ')
           ..write('sha256: $sha256, ')
           ..write('bytes: $bytes, ')
+          ..write('cached: $cached, ')
+          ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -3783,6 +3887,44 @@ class $NoteVersionsTable extends NoteVersions
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _contentSha256Meta = const VerificationMeta(
+    'contentSha256',
+  );
+  @override
+  late final GeneratedColumn<String> contentSha256 = GeneratedColumn<String>(
+    'content_sha256',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _contentCachedMeta = const VerificationMeta(
+    'contentCached',
+  );
+  @override
+  late final GeneratedColumn<bool> contentCached = GeneratedColumn<bool>(
+    'content_cached',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("content_cached" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _lastAccessedAtMeta = const VerificationMeta(
+    'lastAccessedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastAccessedAt =
+      GeneratedColumn<DateTime>(
+        'last_accessed_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _labelMeta = const VerificationMeta('label');
   @override
   late final GeneratedColumn<String> label = GeneratedColumn<String>(
@@ -3826,6 +3968,9 @@ class $NoteVersionsTable extends NoteVersions
     title,
     content,
     plainText,
+    contentSha256,
+    contentCached,
+    lastAccessedAt,
     label,
     isCheckpoint,
     createdAt,
@@ -3877,6 +4022,33 @@ class $NoteVersionsTable extends NoteVersions
     } else if (isInserting) {
       context.missing(_plainTextMeta);
     }
+    if (data.containsKey('content_sha256')) {
+      context.handle(
+        _contentSha256Meta,
+        contentSha256.isAcceptableOrUnknown(
+          data['content_sha256']!,
+          _contentSha256Meta,
+        ),
+      );
+    }
+    if (data.containsKey('content_cached')) {
+      context.handle(
+        _contentCachedMeta,
+        contentCached.isAcceptableOrUnknown(
+          data['content_cached']!,
+          _contentCachedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_accessed_at')) {
+      context.handle(
+        _lastAccessedAtMeta,
+        lastAccessedAt.isAcceptableOrUnknown(
+          data['last_accessed_at']!,
+          _lastAccessedAtMeta,
+        ),
+      );
+    }
     if (data.containsKey('label')) {
       context.handle(
         _labelMeta,
@@ -3927,6 +4099,18 @@ class $NoteVersionsTable extends NoteVersions
         DriftSqlType.string,
         data['${effectivePrefix}plain_text'],
       )!,
+      contentSha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content_sha256'],
+      ),
+      contentCached: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}content_cached'],
+      )!,
+      lastAccessedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_accessed_at'],
+      ),
       label: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}label'],
@@ -3954,6 +4138,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
   final String title;
   final String content;
   final String plainText;
+  final String? contentSha256;
+  final bool contentCached;
+  final DateTime? lastAccessedAt;
   final String? label;
   final bool isCheckpoint;
   final DateTime createdAt;
@@ -3963,6 +4150,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     required this.title,
     required this.content,
     required this.plainText,
+    this.contentSha256,
+    required this.contentCached,
+    this.lastAccessedAt,
     this.label,
     required this.isCheckpoint,
     required this.createdAt,
@@ -3975,6 +4165,13 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     map['title'] = Variable<String>(title);
     map['content'] = Variable<String>(content);
     map['plain_text'] = Variable<String>(plainText);
+    if (!nullToAbsent || contentSha256 != null) {
+      map['content_sha256'] = Variable<String>(contentSha256);
+    }
+    map['content_cached'] = Variable<bool>(contentCached);
+    if (!nullToAbsent || lastAccessedAt != null) {
+      map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt);
+    }
     if (!nullToAbsent || label != null) {
       map['label'] = Variable<String>(label);
     }
@@ -3990,6 +4187,13 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: Value(title),
       content: Value(content),
       plainText: Value(plainText),
+      contentSha256: contentSha256 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(contentSha256),
+      contentCached: Value(contentCached),
+      lastAccessedAt: lastAccessedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastAccessedAt),
       label: label == null && nullToAbsent
           ? const Value.absent()
           : Value(label),
@@ -4009,6 +4213,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: serializer.fromJson<String>(json['title']),
       content: serializer.fromJson<String>(json['content']),
       plainText: serializer.fromJson<String>(json['plainText']),
+      contentSha256: serializer.fromJson<String?>(json['contentSha256']),
+      contentCached: serializer.fromJson<bool>(json['contentCached']),
+      lastAccessedAt: serializer.fromJson<DateTime?>(json['lastAccessedAt']),
       label: serializer.fromJson<String?>(json['label']),
       isCheckpoint: serializer.fromJson<bool>(json['isCheckpoint']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -4023,6 +4230,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       'title': serializer.toJson<String>(title),
       'content': serializer.toJson<String>(content),
       'plainText': serializer.toJson<String>(plainText),
+      'contentSha256': serializer.toJson<String?>(contentSha256),
+      'contentCached': serializer.toJson<bool>(contentCached),
+      'lastAccessedAt': serializer.toJson<DateTime?>(lastAccessedAt),
       'label': serializer.toJson<String?>(label),
       'isCheckpoint': serializer.toJson<bool>(isCheckpoint),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -4035,6 +4245,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     String? title,
     String? content,
     String? plainText,
+    Value<String?> contentSha256 = const Value.absent(),
+    bool? contentCached,
+    Value<DateTime?> lastAccessedAt = const Value.absent(),
     Value<String?> label = const Value.absent(),
     bool? isCheckpoint,
     DateTime? createdAt,
@@ -4044,6 +4257,13 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     title: title ?? this.title,
     content: content ?? this.content,
     plainText: plainText ?? this.plainText,
+    contentSha256: contentSha256.present
+        ? contentSha256.value
+        : this.contentSha256,
+    contentCached: contentCached ?? this.contentCached,
+    lastAccessedAt: lastAccessedAt.present
+        ? lastAccessedAt.value
+        : this.lastAccessedAt,
     label: label.present ? label.value : this.label,
     isCheckpoint: isCheckpoint ?? this.isCheckpoint,
     createdAt: createdAt ?? this.createdAt,
@@ -4055,6 +4275,15 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
       title: data.title.present ? data.title.value : this.title,
       content: data.content.present ? data.content.value : this.content,
       plainText: data.plainText.present ? data.plainText.value : this.plainText,
+      contentSha256: data.contentSha256.present
+          ? data.contentSha256.value
+          : this.contentSha256,
+      contentCached: data.contentCached.present
+          ? data.contentCached.value
+          : this.contentCached,
+      lastAccessedAt: data.lastAccessedAt.present
+          ? data.lastAccessedAt.value
+          : this.lastAccessedAt,
       label: data.label.present ? data.label.value : this.label,
       isCheckpoint: data.isCheckpoint.present
           ? data.isCheckpoint.value
@@ -4071,6 +4300,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
+          ..write('contentSha256: $contentSha256, ')
+          ..write('contentCached: $contentCached, ')
+          ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('label: $label, ')
           ..write('isCheckpoint: $isCheckpoint, ')
           ..write('createdAt: $createdAt')
@@ -4085,6 +4317,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
     title,
     content,
     plainText,
+    contentSha256,
+    contentCached,
+    lastAccessedAt,
     label,
     isCheckpoint,
     createdAt,
@@ -4098,6 +4333,9 @@ class NoteVersion extends DataClass implements Insertable<NoteVersion> {
           other.title == this.title &&
           other.content == this.content &&
           other.plainText == this.plainText &&
+          other.contentSha256 == this.contentSha256 &&
+          other.contentCached == this.contentCached &&
+          other.lastAccessedAt == this.lastAccessedAt &&
           other.label == this.label &&
           other.isCheckpoint == this.isCheckpoint &&
           other.createdAt == this.createdAt);
@@ -4109,6 +4347,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
   final Value<String> title;
   final Value<String> content;
   final Value<String> plainText;
+  final Value<String?> contentSha256;
+  final Value<bool> contentCached;
+  final Value<DateTime?> lastAccessedAt;
   final Value<String?> label;
   final Value<bool> isCheckpoint;
   final Value<DateTime> createdAt;
@@ -4118,6 +4359,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     this.title = const Value.absent(),
     this.content = const Value.absent(),
     this.plainText = const Value.absent(),
+    this.contentSha256 = const Value.absent(),
+    this.contentCached = const Value.absent(),
+    this.lastAccessedAt = const Value.absent(),
     this.label = const Value.absent(),
     this.isCheckpoint = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -4128,6 +4372,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     required String title,
     required String content,
     required String plainText,
+    this.contentSha256 = const Value.absent(),
+    this.contentCached = const Value.absent(),
+    this.lastAccessedAt = const Value.absent(),
     this.label = const Value.absent(),
     this.isCheckpoint = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -4141,6 +4388,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     Expression<String>? title,
     Expression<String>? content,
     Expression<String>? plainText,
+    Expression<String>? contentSha256,
+    Expression<bool>? contentCached,
+    Expression<DateTime>? lastAccessedAt,
     Expression<String>? label,
     Expression<bool>? isCheckpoint,
     Expression<DateTime>? createdAt,
@@ -4151,6 +4401,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
       if (title != null) 'title': title,
       if (content != null) 'content': content,
       if (plainText != null) 'plain_text': plainText,
+      if (contentSha256 != null) 'content_sha256': contentSha256,
+      if (contentCached != null) 'content_cached': contentCached,
+      if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
       if (label != null) 'label': label,
       if (isCheckpoint != null) 'is_checkpoint': isCheckpoint,
       if (createdAt != null) 'created_at': createdAt,
@@ -4163,6 +4416,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     Value<String>? title,
     Value<String>? content,
     Value<String>? plainText,
+    Value<String?>? contentSha256,
+    Value<bool>? contentCached,
+    Value<DateTime?>? lastAccessedAt,
     Value<String?>? label,
     Value<bool>? isCheckpoint,
     Value<DateTime>? createdAt,
@@ -4173,6 +4429,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
       title: title ?? this.title,
       content: content ?? this.content,
       plainText: plainText ?? this.plainText,
+      contentSha256: contentSha256 ?? this.contentSha256,
+      contentCached: contentCached ?? this.contentCached,
+      lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       label: label ?? this.label,
       isCheckpoint: isCheckpoint ?? this.isCheckpoint,
       createdAt: createdAt ?? this.createdAt,
@@ -4197,6 +4456,15 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
     if (plainText.present) {
       map['plain_text'] = Variable<String>(plainText.value);
     }
+    if (contentSha256.present) {
+      map['content_sha256'] = Variable<String>(contentSha256.value);
+    }
+    if (contentCached.present) {
+      map['content_cached'] = Variable<bool>(contentCached.value);
+    }
+    if (lastAccessedAt.present) {
+      map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt.value);
+    }
     if (label.present) {
       map['label'] = Variable<String>(label.value);
     }
@@ -4217,6 +4485,9 @@ class NoteVersionsCompanion extends UpdateCompanion<NoteVersion> {
           ..write('title: $title, ')
           ..write('content: $content, ')
           ..write('plainText: $plainText, ')
+          ..write('contentSha256: $contentSha256, ')
+          ..write('contentCached: $contentCached, ')
+          ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('label: $label, ')
           ..write('isCheckpoint: $isCheckpoint, ')
           ..write('createdAt: $createdAt')
@@ -5169,6 +5440,31 @@ class $MediaBlobsTable extends MediaBlobs
     type: DriftSqlType.blob,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _cachedMeta = const VerificationMeta('cached');
+  @override
+  late final GeneratedColumn<bool> cached = GeneratedColumn<bool>(
+    'cached',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("cached" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _lastAccessedAtMeta = const VerificationMeta(
+    'lastAccessedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastAccessedAt =
+      GeneratedColumn<DateTime>(
+        'last_accessed_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -5187,6 +5483,8 @@ class $MediaBlobsTable extends MediaBlobs
     mimeType,
     size,
     bytes,
+    cached,
+    lastAccessedAt,
     createdAt,
   ];
   @override
@@ -5233,6 +5531,21 @@ class $MediaBlobsTable extends MediaBlobs
     } else if (isInserting) {
       context.missing(_bytesMeta);
     }
+    if (data.containsKey('cached')) {
+      context.handle(
+        _cachedMeta,
+        cached.isAcceptableOrUnknown(data['cached']!, _cachedMeta),
+      );
+    }
+    if (data.containsKey('last_accessed_at')) {
+      context.handle(
+        _lastAccessedAtMeta,
+        lastAccessedAt.isAcceptableOrUnknown(
+          data['last_accessed_at']!,
+          _lastAccessedAtMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -5264,6 +5577,14 @@ class $MediaBlobsTable extends MediaBlobs
         DriftSqlType.blob,
         data['${effectivePrefix}bytes'],
       )!,
+      cached: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}cached'],
+      )!,
+      lastAccessedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_accessed_at'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -5282,12 +5603,16 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
   final String mimeType;
   final int size;
   final Uint8List bytes;
+  final bool cached;
+  final DateTime? lastAccessedAt;
   final DateTime createdAt;
   const MediaBlob({
     required this.sha256,
     required this.mimeType,
     required this.size,
     required this.bytes,
+    required this.cached,
+    this.lastAccessedAt,
     required this.createdAt,
   });
   @override
@@ -5297,6 +5622,10 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
     map['mime_type'] = Variable<String>(mimeType);
     map['size'] = Variable<int>(size);
     map['bytes'] = Variable<Uint8List>(bytes);
+    map['cached'] = Variable<bool>(cached);
+    if (!nullToAbsent || lastAccessedAt != null) {
+      map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -5307,6 +5636,10 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
       mimeType: Value(mimeType),
       size: Value(size),
       bytes: Value(bytes),
+      cached: Value(cached),
+      lastAccessedAt: lastAccessedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastAccessedAt),
       createdAt: Value(createdAt),
     );
   }
@@ -5321,6 +5654,8 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
       mimeType: serializer.fromJson<String>(json['mimeType']),
       size: serializer.fromJson<int>(json['size']),
       bytes: serializer.fromJson<Uint8List>(json['bytes']),
+      cached: serializer.fromJson<bool>(json['cached']),
+      lastAccessedAt: serializer.fromJson<DateTime?>(json['lastAccessedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -5332,6 +5667,8 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
       'mimeType': serializer.toJson<String>(mimeType),
       'size': serializer.toJson<int>(size),
       'bytes': serializer.toJson<Uint8List>(bytes),
+      'cached': serializer.toJson<bool>(cached),
+      'lastAccessedAt': serializer.toJson<DateTime?>(lastAccessedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -5341,12 +5678,18 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
     String? mimeType,
     int? size,
     Uint8List? bytes,
+    bool? cached,
+    Value<DateTime?> lastAccessedAt = const Value.absent(),
     DateTime? createdAt,
   }) => MediaBlob(
     sha256: sha256 ?? this.sha256,
     mimeType: mimeType ?? this.mimeType,
     size: size ?? this.size,
     bytes: bytes ?? this.bytes,
+    cached: cached ?? this.cached,
+    lastAccessedAt: lastAccessedAt.present
+        ? lastAccessedAt.value
+        : this.lastAccessedAt,
     createdAt: createdAt ?? this.createdAt,
   );
   MediaBlob copyWithCompanion(MediaBlobsCompanion data) {
@@ -5355,6 +5698,10 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
       mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
       size: data.size.present ? data.size.value : this.size,
       bytes: data.bytes.present ? data.bytes.value : this.bytes,
+      cached: data.cached.present ? data.cached.value : this.cached,
+      lastAccessedAt: data.lastAccessedAt.present
+          ? data.lastAccessedAt.value
+          : this.lastAccessedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -5366,6 +5713,8 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
           ..write('mimeType: $mimeType, ')
           ..write('size: $size, ')
           ..write('bytes: $bytes, ')
+          ..write('cached: $cached, ')
+          ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -5377,6 +5726,8 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
     mimeType,
     size,
     $driftBlobEquality.hash(bytes),
+    cached,
+    lastAccessedAt,
     createdAt,
   );
   @override
@@ -5387,6 +5738,8 @@ class MediaBlob extends DataClass implements Insertable<MediaBlob> {
           other.mimeType == this.mimeType &&
           other.size == this.size &&
           $driftBlobEquality.equals(other.bytes, this.bytes) &&
+          other.cached == this.cached &&
+          other.lastAccessedAt == this.lastAccessedAt &&
           other.createdAt == this.createdAt);
 }
 
@@ -5395,6 +5748,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
   final Value<String> mimeType;
   final Value<int> size;
   final Value<Uint8List> bytes;
+  final Value<bool> cached;
+  final Value<DateTime?> lastAccessedAt;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const MediaBlobsCompanion({
@@ -5402,6 +5757,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
     this.mimeType = const Value.absent(),
     this.size = const Value.absent(),
     this.bytes = const Value.absent(),
+    this.cached = const Value.absent(),
+    this.lastAccessedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -5410,6 +5767,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
     required String mimeType,
     required int size,
     required Uint8List bytes,
+    this.cached = const Value.absent(),
+    this.lastAccessedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : sha256 = Value(sha256),
@@ -5421,6 +5780,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
     Expression<String>? mimeType,
     Expression<int>? size,
     Expression<Uint8List>? bytes,
+    Expression<bool>? cached,
+    Expression<DateTime>? lastAccessedAt,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -5429,6 +5790,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
       if (mimeType != null) 'mime_type': mimeType,
       if (size != null) 'size': size,
       if (bytes != null) 'bytes': bytes,
+      if (cached != null) 'cached': cached,
+      if (lastAccessedAt != null) 'last_accessed_at': lastAccessedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -5439,6 +5802,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
     Value<String>? mimeType,
     Value<int>? size,
     Value<Uint8List>? bytes,
+    Value<bool>? cached,
+    Value<DateTime?>? lastAccessedAt,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -5447,6 +5812,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
       mimeType: mimeType ?? this.mimeType,
       size: size ?? this.size,
       bytes: bytes ?? this.bytes,
+      cached: cached ?? this.cached,
+      lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -5467,6 +5834,12 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
     if (bytes.present) {
       map['bytes'] = Variable<Uint8List>(bytes.value);
     }
+    if (cached.present) {
+      map['cached'] = Variable<bool>(cached.value);
+    }
+    if (lastAccessedAt.present) {
+      map['last_accessed_at'] = Variable<DateTime>(lastAccessedAt.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -5483,6 +5856,8 @@ class MediaBlobsCompanion extends UpdateCompanion<MediaBlob> {
           ..write('mimeType: $mimeType, ')
           ..write('size: $size, ')
           ..write('bytes: $bytes, ')
+          ..write('cached: $cached, ')
+          ..write('lastAccessedAt: $lastAccessedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -6895,6 +7270,266 @@ class NoteConflictsCompanion extends UpdateCompanion<NoteConflict> {
   }
 }
 
+class $SyncedBlobsTable extends SyncedBlobs
+    with TableInfo<$SyncedBlobsTable, SyncedBlob> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncedBlobsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sha256Meta = const VerificationMeta('sha256');
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sizeMeta = const VerificationMeta('size');
+  @override
+  late final GeneratedColumn<int> size = GeneratedColumn<int>(
+    'size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _uploadedAtMeta = const VerificationMeta(
+    'uploadedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> uploadedAt = GeneratedColumn<DateTime>(
+    'uploaded_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [sha256, size, uploadedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'synced_blobs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncedBlob> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('sha256')) {
+      context.handle(
+        _sha256Meta,
+        sha256.isAcceptableOrUnknown(data['sha256']!, _sha256Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_sha256Meta);
+    }
+    if (data.containsKey('size')) {
+      context.handle(
+        _sizeMeta,
+        size.isAcceptableOrUnknown(data['size']!, _sizeMeta),
+      );
+    }
+    if (data.containsKey('uploaded_at')) {
+      context.handle(
+        _uploadedAtMeta,
+        uploadedAt.isAcceptableOrUnknown(data['uploaded_at']!, _uploadedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sha256};
+  @override
+  SyncedBlob map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncedBlob(
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      )!,
+      size: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size'],
+      )!,
+      uploadedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}uploaded_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncedBlobsTable createAlias(String alias) {
+    return $SyncedBlobsTable(attachedDatabase, alias);
+  }
+}
+
+class SyncedBlob extends DataClass implements Insertable<SyncedBlob> {
+  final String sha256;
+  final int size;
+  final DateTime uploadedAt;
+  const SyncedBlob({
+    required this.sha256,
+    required this.size,
+    required this.uploadedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['sha256'] = Variable<String>(sha256);
+    map['size'] = Variable<int>(size);
+    map['uploaded_at'] = Variable<DateTime>(uploadedAt);
+    return map;
+  }
+
+  SyncedBlobsCompanion toCompanion(bool nullToAbsent) {
+    return SyncedBlobsCompanion(
+      sha256: Value(sha256),
+      size: Value(size),
+      uploadedAt: Value(uploadedAt),
+    );
+  }
+
+  factory SyncedBlob.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncedBlob(
+      sha256: serializer.fromJson<String>(json['sha256']),
+      size: serializer.fromJson<int>(json['size']),
+      uploadedAt: serializer.fromJson<DateTime>(json['uploadedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'sha256': serializer.toJson<String>(sha256),
+      'size': serializer.toJson<int>(size),
+      'uploadedAt': serializer.toJson<DateTime>(uploadedAt),
+    };
+  }
+
+  SyncedBlob copyWith({String? sha256, int? size, DateTime? uploadedAt}) =>
+      SyncedBlob(
+        sha256: sha256 ?? this.sha256,
+        size: size ?? this.size,
+        uploadedAt: uploadedAt ?? this.uploadedAt,
+      );
+  SyncedBlob copyWithCompanion(SyncedBlobsCompanion data) {
+    return SyncedBlob(
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      size: data.size.present ? data.size.value : this.size,
+      uploadedAt: data.uploadedAt.present
+          ? data.uploadedAt.value
+          : this.uploadedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncedBlob(')
+          ..write('sha256: $sha256, ')
+          ..write('size: $size, ')
+          ..write('uploadedAt: $uploadedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(sha256, size, uploadedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncedBlob &&
+          other.sha256 == this.sha256 &&
+          other.size == this.size &&
+          other.uploadedAt == this.uploadedAt);
+}
+
+class SyncedBlobsCompanion extends UpdateCompanion<SyncedBlob> {
+  final Value<String> sha256;
+  final Value<int> size;
+  final Value<DateTime> uploadedAt;
+  final Value<int> rowid;
+  const SyncedBlobsCompanion({
+    this.sha256 = const Value.absent(),
+    this.size = const Value.absent(),
+    this.uploadedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncedBlobsCompanion.insert({
+    required String sha256,
+    this.size = const Value.absent(),
+    this.uploadedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : sha256 = Value(sha256);
+  static Insertable<SyncedBlob> custom({
+    Expression<String>? sha256,
+    Expression<int>? size,
+    Expression<DateTime>? uploadedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sha256 != null) 'sha256': sha256,
+      if (size != null) 'size': size,
+      if (uploadedAt != null) 'uploaded_at': uploadedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncedBlobsCompanion copyWith({
+    Value<String>? sha256,
+    Value<int>? size,
+    Value<DateTime>? uploadedAt,
+    Value<int>? rowid,
+  }) {
+    return SyncedBlobsCompanion(
+      sha256: sha256 ?? this.sha256,
+      size: size ?? this.size,
+      uploadedAt: uploadedAt ?? this.uploadedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (size.present) {
+      map['size'] = Variable<int>(size.value);
+    }
+    if (uploadedAt.present) {
+      map['uploaded_at'] = Variable<DateTime>(uploadedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncedBlobsCompanion(')
+          ..write('sha256: $sha256, ')
+          ..write('size: $size, ')
+          ..write('uploadedAt: $uploadedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -6918,6 +7553,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $NoteImageTextsTable noteImageTexts = $NoteImageTextsTable(this);
   late final $NoteConflictsTable noteConflicts = $NoteConflictsTable(this);
+  late final $SyncedBlobsTable syncedBlobs = $SyncedBlobsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6941,6 +7577,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     attachmentTexts,
     noteImageTexts,
     noteConflicts,
+    syncedBlobs,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -8916,6 +9553,8 @@ typedef $$AttachmentsTableCreateCompanionBuilder =
       required int size,
       required String sha256,
       required Uint8List bytes,
+      Value<bool> cached,
+      Value<DateTime?> lastAccessedAt,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -8928,6 +9567,8 @@ typedef $$AttachmentsTableUpdateCompanionBuilder =
       Value<int> size,
       Value<String> sha256,
       Value<Uint8List> bytes,
+      Value<bool> cached,
+      Value<DateTime?> lastAccessedAt,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -9010,6 +9651,16 @@ class $$AttachmentsTableFilterComposer
 
   ColumnFilters<Uint8List> get bytes => $composableBuilder(
     column: $table.bytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get cached => $composableBuilder(
+    column: $table.cached,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9106,6 +9757,16 @@ class $$AttachmentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get cached => $composableBuilder(
+    column: $table.cached,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -9161,6 +9822,14 @@ class $$AttachmentsTableAnnotationComposer
 
   GeneratedColumn<Uint8List> get bytes =>
       $composableBuilder(column: $table.bytes, builder: (column) => column);
+
+  GeneratedColumn<bool> get cached =>
+      $composableBuilder(column: $table.cached, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -9249,6 +9918,8 @@ class $$AttachmentsTableTableManager
                 Value<int> size = const Value.absent(),
                 Value<String> sha256 = const Value.absent(),
                 Value<Uint8List> bytes = const Value.absent(),
+                Value<bool> cached = const Value.absent(),
+                Value<DateTime?> lastAccessedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AttachmentsCompanion(
@@ -9259,6 +9930,8 @@ class $$AttachmentsTableTableManager
                 size: size,
                 sha256: sha256,
                 bytes: bytes,
+                cached: cached,
+                lastAccessedAt: lastAccessedAt,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -9271,6 +9944,8 @@ class $$AttachmentsTableTableManager
                 required int size,
                 required String sha256,
                 required Uint8List bytes,
+                Value<bool> cached = const Value.absent(),
+                Value<DateTime?> lastAccessedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AttachmentsCompanion.insert(
@@ -9281,6 +9956,8 @@ class $$AttachmentsTableTableManager
                 size: size,
                 sha256: sha256,
                 bytes: bytes,
+                cached: cached,
+                lastAccessedAt: lastAccessedAt,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -10437,6 +11114,9 @@ typedef $$NoteVersionsTableCreateCompanionBuilder =
       required String title,
       required String content,
       required String plainText,
+      Value<String?> contentSha256,
+      Value<bool> contentCached,
+      Value<DateTime?> lastAccessedAt,
       Value<String?> label,
       Value<bool> isCheckpoint,
       Value<DateTime> createdAt,
@@ -10448,6 +11128,9 @@ typedef $$NoteVersionsTableUpdateCompanionBuilder =
       Value<String> title,
       Value<String> content,
       Value<String> plainText,
+      Value<String?> contentSha256,
+      Value<bool> contentCached,
+      Value<DateTime?> lastAccessedAt,
       Value<String?> label,
       Value<bool> isCheckpoint,
       Value<DateTime> createdAt,
@@ -10501,6 +11184,21 @@ class $$NoteVersionsTableFilterComposer
 
   ColumnFilters<String> get plainText => $composableBuilder(
     column: $table.plainText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get contentSha256 => $composableBuilder(
+    column: $table.contentSha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get contentCached => $composableBuilder(
+    column: $table.contentCached,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10572,6 +11270,21 @@ class $$NoteVersionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get contentSha256 => $composableBuilder(
+    column: $table.contentSha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get contentCached => $composableBuilder(
+    column: $table.contentCached,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get label => $composableBuilder(
     column: $table.label,
     builder: (column) => ColumnOrderings(column),
@@ -10631,6 +11344,21 @@ class $$NoteVersionsTableAnnotationComposer
 
   GeneratedColumn<String> get plainText =>
       $composableBuilder(column: $table.plainText, builder: (column) => column);
+
+  GeneratedColumn<String> get contentSha256 => $composableBuilder(
+    column: $table.contentSha256,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get contentCached => $composableBuilder(
+    column: $table.contentCached,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get label =>
       $composableBuilder(column: $table.label, builder: (column) => column);
@@ -10700,6 +11428,9 @@ class $$NoteVersionsTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String> content = const Value.absent(),
                 Value<String> plainText = const Value.absent(),
+                Value<String?> contentSha256 = const Value.absent(),
+                Value<bool> contentCached = const Value.absent(),
+                Value<DateTime?> lastAccessedAt = const Value.absent(),
                 Value<String?> label = const Value.absent(),
                 Value<bool> isCheckpoint = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -10709,6 +11440,9 @@ class $$NoteVersionsTableTableManager
                 title: title,
                 content: content,
                 plainText: plainText,
+                contentSha256: contentSha256,
+                contentCached: contentCached,
+                lastAccessedAt: lastAccessedAt,
                 label: label,
                 isCheckpoint: isCheckpoint,
                 createdAt: createdAt,
@@ -10720,6 +11454,9 @@ class $$NoteVersionsTableTableManager
                 required String title,
                 required String content,
                 required String plainText,
+                Value<String?> contentSha256 = const Value.absent(),
+                Value<bool> contentCached = const Value.absent(),
+                Value<DateTime?> lastAccessedAt = const Value.absent(),
                 Value<String?> label = const Value.absent(),
                 Value<bool> isCheckpoint = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -10729,6 +11466,9 @@ class $$NoteVersionsTableTableManager
                 title: title,
                 content: content,
                 plainText: plainText,
+                contentSha256: contentSha256,
+                contentCached: contentCached,
+                lastAccessedAt: lastAccessedAt,
                 label: label,
                 isCheckpoint: isCheckpoint,
                 createdAt: createdAt,
@@ -11395,6 +12135,8 @@ typedef $$MediaBlobsTableCreateCompanionBuilder = MediaBlobsCompanion Function({
   required String mimeType,
   required int size,
   required Uint8List bytes,
+  Value<bool> cached,
+  Value<DateTime?> lastAccessedAt,
   Value<DateTime> createdAt,
   Value<int> rowid,
 });
@@ -11403,6 +12145,8 @@ typedef $$MediaBlobsTableUpdateCompanionBuilder = MediaBlobsCompanion Function({
   Value<String> mimeType,
   Value<int> size,
   Value<Uint8List> bytes,
+  Value<bool> cached,
+  Value<DateTime?> lastAccessedAt,
   Value<DateTime> createdAt,
   Value<int> rowid,
 });
@@ -11433,6 +12177,16 @@ class $$MediaBlobsTableFilterComposer
 
   ColumnFilters<Uint8List> get bytes => $composableBuilder(
     column: $table.bytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get cached => $composableBuilder(
+    column: $table.cached,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11471,6 +12225,16 @@ class $$MediaBlobsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get cached => $composableBuilder(
+    column: $table.cached,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -11497,6 +12261,14 @@ class $$MediaBlobsTableAnnotationComposer
 
   GeneratedColumn<Uint8List> get bytes =>
       $composableBuilder(column: $table.bytes, builder: (column) => column);
+
+  GeneratedColumn<bool> get cached =>
+      $composableBuilder(column: $table.cached, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastAccessedAt => $composableBuilder(
+    column: $table.lastAccessedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -11537,6 +12309,8 @@ class $$MediaBlobsTableTableManager
                 Value<String> mimeType = const Value.absent(),
                 Value<int> size = const Value.absent(),
                 Value<Uint8List> bytes = const Value.absent(),
+                Value<bool> cached = const Value.absent(),
+                Value<DateTime?> lastAccessedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MediaBlobsCompanion(
@@ -11544,6 +12318,8 @@ class $$MediaBlobsTableTableManager
                 mimeType: mimeType,
                 size: size,
                 bytes: bytes,
+                cached: cached,
+                lastAccessedAt: lastAccessedAt,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -11553,6 +12329,8 @@ class $$MediaBlobsTableTableManager
                 required String mimeType,
                 required int size,
                 required Uint8List bytes,
+                Value<bool> cached = const Value.absent(),
+                Value<DateTime?> lastAccessedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MediaBlobsCompanion.insert(
@@ -11560,6 +12338,8 @@ class $$MediaBlobsTableTableManager
                 mimeType: mimeType,
                 size: size,
                 bytes: bytes,
+                cached: cached,
+                lastAccessedAt: lastAccessedAt,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -12845,6 +13625,179 @@ typedef $$NoteConflictsTableProcessedTableManager =
       NoteConflict,
       PrefetchHooks Function({bool noteId, bool otherNoteId})
     >;
+typedef $$SyncedBlobsTableCreateCompanionBuilder =
+    SyncedBlobsCompanion Function({
+      required String sha256,
+      Value<int> size,
+      Value<DateTime> uploadedAt,
+      Value<int> rowid,
+    });
+typedef $$SyncedBlobsTableUpdateCompanionBuilder =
+    SyncedBlobsCompanion Function({
+      Value<String> sha256,
+      Value<int> size,
+      Value<DateTime> uploadedAt,
+      Value<int> rowid,
+    });
+
+class $$SyncedBlobsTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncedBlobsTable> {
+  $$SyncedBlobsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get uploadedAt => $composableBuilder(
+    column: $table.uploadedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncedBlobsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncedBlobsTable> {
+  $$SyncedBlobsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get uploadedAt => $composableBuilder(
+    column: $table.uploadedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncedBlobsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncedBlobsTable> {
+  $$SyncedBlobsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<int> get size =>
+      $composableBuilder(column: $table.size, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get uploadedAt => $composableBuilder(
+    column: $table.uploadedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncedBlobsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncedBlobsTable,
+          SyncedBlob,
+          $$SyncedBlobsTableFilterComposer,
+          $$SyncedBlobsTableOrderingComposer,
+          $$SyncedBlobsTableAnnotationComposer,
+          $$SyncedBlobsTableCreateCompanionBuilder,
+          $$SyncedBlobsTableUpdateCompanionBuilder,
+          (
+            SyncedBlob,
+            BaseReferences<_$AppDatabase, $SyncedBlobsTable, SyncedBlob>,
+          ),
+          SyncedBlob,
+          PrefetchHooks Function()
+        > {
+  $$SyncedBlobsTableTableManager(_$AppDatabase db, $SyncedBlobsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncedBlobsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncedBlobsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncedBlobsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> sha256 = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<DateTime> uploadedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncedBlobsCompanion(
+                sha256: sha256,
+                size: size,
+                uploadedAt: uploadedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String sha256,
+                Value<int> size = const Value.absent(),
+                Value<DateTime> uploadedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncedBlobsCompanion.insert(
+                sha256: sha256,
+                size: size,
+                uploadedAt: uploadedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncedBlobsTable, SyncedBlob>(table),
+                  BaseReferences<_$AppDatabase, $SyncedBlobsTable, SyncedBlob>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncedBlobsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncedBlobsTable,
+      SyncedBlob,
+      $$SyncedBlobsTableFilterComposer,
+      $$SyncedBlobsTableOrderingComposer,
+      $$SyncedBlobsTableAnnotationComposer,
+      $$SyncedBlobsTableCreateCompanionBuilder,
+      $$SyncedBlobsTableUpdateCompanionBuilder,
+      (
+        SyncedBlob,
+        BaseReferences<_$AppDatabase, $SyncedBlobsTable, SyncedBlob>,
+      ),
+      SyncedBlob,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -12884,4 +13837,6 @@ class $AppDatabaseManager {
       $$NoteImageTextsTableTableManager(_db, _db.noteImageTexts);
   $$NoteConflictsTableTableManager get noteConflicts =>
       $$NoteConflictsTableTableManager(_db, _db.noteConflicts);
+  $$SyncedBlobsTableTableManager get syncedBlobs =>
+      $$SyncedBlobsTableTableManager(_db, _db.syncedBlobs);
 }

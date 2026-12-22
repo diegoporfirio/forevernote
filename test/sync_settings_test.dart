@@ -22,6 +22,7 @@ void main() {
     expect(initial.backupRetention, 20);
     expect(initial.deltaRetentionDays, 30);
     expect(initial.syncIntegrityCheck, isTrue);
+    expect(initial.blobCacheLimitMb, 1024);
 
     await container
         .read(syncSettingsProvider.notifier)
@@ -35,6 +36,9 @@ void main() {
         .read(syncSettingsProvider.notifier)
         .setSyncIntegrityCheck(false);
     await container.read(syncSettingsProvider.notifier).setBackupRetention(5);
+    await container
+        .read(syncSettingsProvider.notifier)
+        .setBlobCacheLimitMb(512);
 
     expect(await database.getSetting('autoSyncOnOpen'), 'false');
     expect(await database.getSetting('autoSyncOnChange'), 'false');
@@ -42,6 +46,7 @@ void main() {
     expect(await database.getSetting('deltaRetentionDays'), '90');
     expect(await database.getSetting('syncIntegrityCheck'), 'false');
     expect(await database.getSetting('backupRetentionCount'), '5');
+    expect(await database.getSetting('blobCacheLimitMb'), '512');
 
     final updated = await container.read(syncSettingsProvider.future);
     expect(updated.autoSyncOnOpen, isFalse);
@@ -50,6 +55,7 @@ void main() {
     expect(updated.deltaRetentionDays, 90);
     expect(updated.syncIntegrityCheck, isFalse);
     expect(updated.backupRetention, 5);
+    expect(updated.blobCacheLimitMb, 512);
   });
 
   test('preference writes do not emit local changes for sync', () async {

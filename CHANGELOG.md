@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.37] - 2026-12-22
+
+### Added
+
+- On-demand sync blobs: attachments, embedded images and note-version contents
+  are stored once as encrypted content-addressed blobs in Google Drive's
+  `ForeverNote/blobs/` folder and downloaded only when opened/restored. The
+  local cache has a configurable LRU limit (`Settings → Data → Local attachment
+  cache`, default 1 GB) that evicts only blobs confirmed on Drive.
+- Extracted attachment text and inline-image OCR text sync independently so
+  full-text search still covers notes, PDFs and images before their original
+  blobs are downloaded.
+
+### Fixed
+
+- Sync skips downloading a newer full snapshot when the manifest proves all
+  deltas it covers are already applied or pending in the current sync.
+- Only one shared full snapshot is uploaded per 24 hours across devices
+  (based on the newest remote snapshot instead of each device's own timer).
+- Editing a note no longer re-uploads unchanged attachments/images: deltas
+  reference content-addressed blobs and upload only missing hashes.
+- Recovery points no longer embed already-synced heavy blobs; they keep local
+  unsynced bytes and reference synced blobs lazily.
+- Search indexing no longer downloads lazy attachments/images in the
+  background; it waits for cached blobs or synced extracted text.
+- Conflict copies are reused/updated instead of creating one copy per pending
+  delta (preserving user-edited copies).
+- Restoring a recovery point marks the restored state as the sync truth.
+
+### Changed
+
+- Sync manifest format is now v3 (lazy blobs) and snapshots are schema v8.
+  Every device sharing a vault must be updated before syncing again; older
+  builds reject the manifest with an unsupported-format error. Local `.fnec`
+  backups remain self-contained, and old v1/v2 backups remain restorable.
+- Version bumped to `0.22.37+63`.
+
 ## [0.22.36] - 2026-12-22
 
 ### Fixed

@@ -469,6 +469,65 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                     _SettingsTile(
+                      icon: Icons.cloud_download_outlined,
+                      title: context.tr('Cache local de anexos'),
+                      subtitle: syncSettings.blobCacheLimitMb <= 0
+                          ? context.tr(
+                              'Sem limite: anexos baixados ficam no aparelho.',
+                            )
+                          : context.tr(
+                              'Anexos e imagens sob demanda até {mb} MB; os mais antigos são baixados de novo quando abertos.',
+                              args: {'mb': syncSettings.blobCacheLimitMb},
+                            ),
+                      trailing: PopupMenuButton<int>(
+                        tooltip: context.tr('Limite do cache de anexos'),
+                        onSelected: (value) => ref
+                            .read(syncSettingsProvider.notifier)
+                            .setBlobCacheLimitMb(value),
+                        itemBuilder: (context) => [
+                          for (final value in const [
+                            256,
+                            512,
+                            1024,
+                            2048,
+                            4096,
+                            0,
+                          ])
+                            PopupMenuItem(
+                              value: value,
+                              child: Text(_cacheLimitLabel(value)),
+                            ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.surfaceMuted,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: palette.divider),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _cacheLimitLabel(syncSettings.blobCacheLimitMb),
+                                style: context.texts.bodySmall?.copyWith(
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_drop_down,
+                                size: 16,
+                                color: palette.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    _SettingsTile(
                       icon: Icons.document_scanner_outlined,
                       title: context.tr('Reindexar PDFs e imagens'),
                       subtitle: context.tr(
@@ -644,6 +703,17 @@ class SettingsScreen extends ConsumerWidget {
       return AppStrings.tr('Nunca');
     }
     return AppStrings.tr('{count} dias', args: {'count': days});
+  }
+
+  String _cacheLimitLabel(int mb) {
+    if (mb <= 0) {
+      return AppStrings.tr('Sem limite');
+    }
+    if (mb >= 1024 && mb % 1024 == 0) {
+      final gb = mb ~/ 1024;
+      return AppStrings.tr('{gb} GB', args: {'gb': gb});
+    }
+    return AppStrings.tr('{mb} MB', args: {'mb': mb});
   }
 
   String _intervalLabel(int minutes) {

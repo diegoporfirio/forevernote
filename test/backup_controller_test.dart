@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/data/vault_database_installer.dart';
@@ -106,6 +107,9 @@ class _FakeDrive extends GoogleDriveService {
 
   final Map<String, Uint8List> snapshots = {};
   final Map<String, Uint8List> deltas = {};
+  final Map<String, Uint8List> blobs = {};
+  int blobUploadCalls = 0;
+  int snapshotDownloadCalls = 0;
   final Map<String, DateTime> snapshotDates = {};
   final Map<String, DateTime> deltaDates = {};
   Uint8List? manifestBytes;
@@ -231,6 +235,7 @@ class _FakeDrive extends GoogleDriveService {
     String fileId, {
     int? expectedSize,
   }) async* {
+    snapshotDownloadCalls++;
     final bytes = snapshots[fileId];
     if (bytes == null) {
       throw const DriveException('Snapshot não encontrado.');
@@ -324,6 +329,58 @@ class _FakeDrive extends GoogleDriveService {
         (a, b) =>
             (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)),
       );
+  }
+
+  @override
+  Future<DriveBackupFile?> findBlob(String sha256Hex) async {
+    final bytes = blobs[sha256Hex];
+    if (bytes == null) {
+      return null;
+    }
+    return DriveBackupFile(
+      id: 'blob_$sha256Hex',
+      name: 'blob_$sha256Hex.fnb',
+      size: bytes.length,
+      createdAt: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<DriveBackupFile> uploadBlobStream({
+    required String sha256Hex,
+    required Stream<List<int>> Function() bytes,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in bytes()) {
+      builder.add(chunk);
+    }
+    final data = builder.takeBytes();
+    blobUploadCalls++;
+    blobs[sha256Hex] = data;
+    return DriveBackupFile(
+      id: 'blob_$sha256Hex',
+      name: 'blob_$sha256Hex.fnb',
+      size: data.length,
+      createdAt: DateTime.now(),
+    );
+  }
+
+  @override
+  Stream<List<int>> downloadBlobStream(
+    String fileId, {
+    int? expectedSize,
+  }) async* {
+    final sha = fileId.startsWith('blob_')
+        ? fileId.substring('blob_'.length)
+        : fileId;
+    final bytes = blobs[sha];
+    if (bytes == null) {
+      throw const DriveException('Blob não encontrado.');
+    }
+    for (var offset = 0; offset < bytes.length; offset += 29) {
+      final end = offset + 29 < bytes.length ? offset + 29 : bytes.length;
+      yield Uint8List.sublistView(bytes, offset, end);
+    }
   }
 
   @override
@@ -702,6 +759,9 @@ void main() {
       document: remoteSnapshot,
       metadata: creation.metadata,
       masterKey: creation.masterKey,
+    );
+    drive.snapshotDates['remoto.fnec'] = DateTime.now().subtract(
+      const Duration(hours: 30),
     );
 
     await _waitUntilReady(container);
@@ -3266,6 +3326,11 @@ void main() {
           .toIso8601String(),
     );
     await dbA.createNote(title: 'Pendente', content: _delta('pendente'));
+    for (final name in drive.snapshotDates.keys.toList()) {
+      drive.snapshotDates[name] = DateTime.now().subtract(
+        const Duration(hours: 30),
+      );
+    }
     final oldManifest = drive.manifestBytes!;
     final deltaCountBefore = drive.deltas.length;
     final snapshotCountBefore = drive.snapshots.length;
@@ -3571,6 +3636,267 @@ void main() {
         (artifact) => artifact.id == 'own_snap.fnec',
       );
       expect(entry.sha256, sha256.convert(bytes).toString());
+    },
+  );
+
+  test('sync uploads content-addressed blobs once and merges them as lazy placeholders', () async {
+    const tinyPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final dbA = AppDatabase(NativeDatabase.memory());
+    final dbB = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    final storageB = _FakeVaultStorage();
+    addTearDown(dbA.close);
+    addTearDown(dbB.close);
+    final containerA = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(dbA),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    final containerB = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(dbB),
+        googleDriveServiceProvider.overrideWithValue(drive),
+        vaultStorageProvider.overrideWithValue(storageB),
+      ],
+    );
+    addTearDown(containerA.dispose);
+    addTearDown(containerB.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-blobs');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    final noteId = await dbA.createNote(
+      title: 'Nota com mídia',
+      content: jsonEncode([
+        {'insert': 'foto\n'},
+        {
+          'insert': {'image': tinyPng},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    final attachmentBytes = Uint8List.fromList(List.generate(2048, (i) => i));
+    final attachmentSha = sha256.convert(attachmentBytes).toString();
+    await dbA.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-blob',
+        noteId: noteId,
+        name: 'dados.bin',
+        mimeType: 'application/octet-stream',
+        size: attachmentBytes.length,
+        sha256: attachmentSha,
+        bytes: attachmentBytes,
+      ),
+    );
+    await dbA.mergeAttachmentText(
+      attachmentId: 'att-blob',
+      noteId: noteId,
+      content: 'texto pesquisável do anexo',
+      status: 'done',
+      source: 'text',
+    );
+    final mediaHash = inlineImageHash(tinyPng);
+
+    await _waitUntilReady(containerA);
+    final controllerA = containerA.read(backupControllerProvider.notifier);
+    expect(await controllerA.syncNow(session), isTrue);
+    expect(drive.blobs.keys, containsAll([attachmentSha, mediaHash]));
+    expect(drive.blobUploadCalls, 2);
+
+    // Cloud delta/snapshot documents carry metadata only (no blob bytes).
+    final deltaName = drive.deltas.keys.firstWhere(
+      (name) =>
+          name.contains(creation.metadata.vaultId) || !name.startsWith('outro'),
+    );
+    final deltaFile = SnapshotFile.parse(drive.deltas[deltaName]!);
+    final deltaDocument = await deltaFile.decrypt(creation.masterKey);
+    expect(deltaDocument.externalBlobs, isTrue);
+    expect(deltaDocument.attachments, isNotEmpty);
+    expect(deltaDocument.attachments.single.containsKey('bytes'), isFalse);
+    expect(deltaDocument.media.single.containsKey('bytes'), isFalse);
+    expect(
+      deltaDocument.attachmentTexts.single['content'],
+      'texto pesquisável do anexo',
+    );
+
+    // Second device syncs the external snapshot/delta.
+    storageB.metadata = creation.metadata;
+    await _waitUntilReady(containerB);
+    await _waitForVaultMetadata(containerB, creation.metadata.vaultId);
+    await containerB
+        .read(vaultControllerProvider.notifier)
+        .unlockWithPassword('senha-blobs');
+    expect(containerB.read(vaultControllerProvider).isUnlocked, isTrue);
+    final controllerB = containerB.read(backupControllerProvider.notifier);
+    expect(await controllerB.syncNow(session), isTrue);
+
+    final remoteAttachment = await dbB.getAttachment(
+      'att-blob',
+      allowRemoteFetch: false,
+    );
+    expect(remoteAttachment, isNotNull);
+    expect(remoteAttachment!.cached, isFalse);
+    expect(remoteAttachment.bytes, isEmpty);
+    expect(remoteAttachment.size, attachmentBytes.length);
+    expect(
+      (await dbB.getAttachmentText('att-blob'))?.content,
+      'texto pesquisável do anexo',
+    );
+    final noteB = (await dbB.allNotes()).singleWhere(
+      (note) => note.title == 'Nota com mídia',
+    );
+    expect(noteB.content, contains(mediaReferencePrefix));
+    expect(await dbB.isBlobSynced(attachmentSha), isTrue);
+    expect(await dbB.isBlobSynced(mediaHash), isTrue);
+
+    // Opening/loading on demand downloads and verifies the blob once.
+    final fetched = await dbB.getAttachment('att-blob');
+    expect(fetched?.cached, isTrue);
+    expect(fetched?.bytes, attachmentBytes);
+
+    final hydrated = await dbB.hydrateContentMedia(noteB.content);
+    expect(hydrated, contains(tinyPng));
+    final cachedMedia = await dbB.getMediaDataUri(mediaHash);
+    expect(cachedMedia, tinyPng);
+
+    // Editing only the title must not re-upload unchanged blobs.
+    await dbA.updateNoteTitle(noteId, 'Título alterado');
+    await dbA.setSetting(
+      'lastSyncAt',
+      DateTime.now()
+          .subtract(const Duration(minutes: 1))
+          .toUtc()
+          .toIso8601String(),
+    );
+    expect(await controllerA.syncNow(session), isTrue);
+    expect(drive.blobUploadCalls, 2);
+  });
+
+  test(
+    'sync skips a newer snapshot whose covered deltas are already applied',
+    () async {
+      final dbA = AppDatabase(NativeDatabase.memory());
+      final dbB = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(dbA.close);
+      addTearDown(dbB.close);
+      final containerA = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(dbA),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      final containerB = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(dbB),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(containerA.dispose);
+      addTearDown(containerB.dispose);
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-skip-snap');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+
+      await _waitUntilReady(containerA);
+      await _waitUntilReady(containerB);
+      final controllerA = containerA.read(backupControllerProvider.notifier);
+      final controllerB = containerB.read(backupControllerProvider.notifier);
+      // B establishes its lastSyncAt and a snapshot on Drive.
+      expect(await controllerB.syncNow(session), isTrue);
+      for (final name in drive.snapshotDates.keys.toList()) {
+        drive.snapshotDates[name] = DateTime.now().subtract(
+          const Duration(hours: 30),
+        );
+      }
+      // Snapshot filenames have one-second resolution; avoid overwriting the
+      // previous snapshot file with the new one.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final snapshotCountBefore = drive.snapshots.length;
+
+      // A adds a note and syncs: creates a delta and a snapshot covering it.
+      await dbA.createNote(
+        title: 'Delta sem snapshot',
+        content: _delta('conteúdo vindo do delta'),
+      );
+      expect(await controllerA.syncNow(session), isTrue);
+      expect(drive.snapshots.length, greaterThan(snapshotCountBefore));
+      expect(drive.deltas.length, greaterThanOrEqualTo(1));
+      final snapshotDownloadsAfterA = drive.snapshotDownloadCalls;
+
+      // B sees the newer snapshot but the manifest coverage proves its only
+      // change is the pending delta it is about to apply, so it must skip the
+      // full snapshot download.
+      expect(await controllerB.syncNow(session), isTrue);
+      expect(drive.snapshotDownloadCalls, snapshotDownloadsAfterA);
+      final titles = (await dbB.allNotes()).map((note) => note.title);
+      expect(titles, contains('Delta sem snapshot'));
+      final syncedNote = (await dbB.allNotes()).singleWhere(
+        (note) => note.title == 'Delta sem snapshot',
+      );
+      expect(syncedNote.plainText, contains('delta'));
+      expect(await dbB.unresolvedConflictCount(), 0);
+    },
+  );
+
+  test(
+    'device does not upload a second full snapshot within 24 hours',
+    () async {
+      final dbA = AppDatabase(NativeDatabase.memory());
+      final dbB = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(dbA.close);
+      addTearDown(dbB.close);
+      final containerA = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(dbA),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      final containerB = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(dbB),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(containerA.dispose);
+      addTearDown(containerB.dispose);
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-um-snap');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(containerA);
+      await _waitUntilReady(containerB);
+      final controllerA = containerA.read(backupControllerProvider.notifier);
+      final controllerB = containerB.read(backupControllerProvider.notifier);
+      expect(await controllerA.syncNow(session), isTrue);
+      expect(drive.snapshots, hasLength(1));
+      await dbB.createNote(title: 'Só em B', content: _delta('b'));
+      expect(await controllerB.syncNow(session), isTrue);
+      expect(drive.snapshots, hasLength(1));
     },
   );
 }

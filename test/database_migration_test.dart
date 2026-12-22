@@ -235,7 +235,7 @@ void main() {
     final version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.data.values.first, 17);
+    expect(version.data.values.first, 18);
 
     final duplicates = await upgraded
         .customSelect(
@@ -332,7 +332,7 @@ void main() {
     final versionRow = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(versionRow.data.values.first, 17);
+    expect(versionRow.data.values.first, 18);
     final blobs = await upgraded.allMediaBlobs();
     expect(blobs, hasLength(1));
     expect(blobs.single.sha256, canonicalHash);

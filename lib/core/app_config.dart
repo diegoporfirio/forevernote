@@ -14,7 +14,7 @@ class AppConfig {
 
   static const String appName = 'ForeverNote';
   static const String appTagline = 'Your notes, forever.';
-  static const String appVersion = '0.22.36';
+  static const String appVersion = '0.22.37';
 
   static const String googleAndroidClientId = String.fromEnvironment(
     'GOOGLE_ANDROID_CLIENT_ID',
@@ -53,6 +53,8 @@ class AppConfig {
   static const String driveSyncManifestFileName = 'sync-manifest.fnmn';
   static const String driveSnapshotsFolderName = 'snapshots';
   static const String driveDeltasFolderName = 'deltas';
+  static const String driveBlobsFolderName = 'blobs';
+  static const int defaultBlobCacheLimitMb = 1024;
 
   /// Name of the local backup file, without extension.
   static const String backupFilePrefix = 'forevernote-backup';

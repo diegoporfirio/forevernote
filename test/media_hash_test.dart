@@ -47,6 +47,7 @@ void main() {
         title: 'Com imagem',
         content: dehydrated,
         plainText: '',
+        contentCached: true,
         isCheckpoint: false,
         createdAt: DateTime.now(),
       ),

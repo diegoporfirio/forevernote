@@ -25,6 +25,7 @@ class SnapshotMergeResult {
   int notesUpdated = 0;
   int notesDeleted = 0;
   int conflicts = 0;
+  int searchTextsUpdated = 0;
   int notebooksAdded = 0;
   int notebooksUpdated = 0;
   int tagsAdded = 0;
@@ -59,6 +60,7 @@ class SnapshotMergeResult {
     notesUpdated += other.notesUpdated;
     notesDeleted += other.notesDeleted;
     conflicts += other.conflicts;
+    searchTextsUpdated += other.searchTextsUpdated;
     notebooksAdded += other.notebooksAdded;
     notebooksUpdated += other.notebooksUpdated;
     tagsAdded += other.tagsAdded;
@@ -469,10 +471,31 @@ class SnapshotMergeService {
         final hash = row['sha256'] as String?;
         final mime = row['mimeType'] as String?;
         final bytes = snapshotBlobBytes(row['bytes']);
-        if (hash == null || hash.isEmpty || mime == null || bytes == null) {
+        if (hash == null || hash.isEmpty || mime == null) {
           throw SnapshotMergeException(
             AppStrings.tr('O backup remoto está corrompido: imagem inválida.'),
           );
+        }
+        if (bytes == null) {
+          if (!remoteData.externalBlobs) {
+            throw SnapshotMergeException(
+              AppStrings.tr(
+                'O backup remoto está corrompido: imagem inválida.',
+              ),
+            );
+          }
+          final size = row['size'] is int ? row['size'] as int : 0;
+          await _db.storeMediaBlobReference(
+            sha256: hash,
+            mimeType: mime,
+            size: size,
+            createdAt: row['createdAt'] is String
+                ? _date(row['createdAt'])
+                : null,
+            cached: false,
+          );
+          await _db.recordSyncedBlob(hash, size);
+          continue;
         }
         // Media blob IDs are the hash of the canonical image data URI.
         if (mediaDataUriHash(mime, bytes) != hash) {
@@ -513,7 +536,7 @@ class SnapshotMergeService {
             .toSet();
         final remoteHash = NoteSyncBaselines.hashNoteState(
           title: remoteNote.title,
-          content: remoteNote.content,
+          content: dehydrateInlineImages(remoteNote.content),
           notebookSyncId: remoteNote.notebookSyncId,
           isPinned: remoteNote.isPinned,
           isTrashed: remoteNote.isTrashed,
@@ -688,6 +711,93 @@ class SnapshotMergeService {
             revision: remoteNote.revision,
           );
         }
+      }
+
+      // 5b. Merge extracted search text (attachment text/OCR and inline
+      // image OCR) so search works without downloading the original blobs.
+      for (final row in remoteData.attachmentTextRows) {
+        final attachmentId = row['attachmentId'] as String?;
+        if (attachmentId == null || attachmentId.isEmpty) {
+          continue;
+        }
+        final attachment = await (_db.select(
+          _db.attachments,
+        )..where((item) => item.id.equals(attachmentId))).getSingleOrNull();
+        if (attachment == null) {
+          continue;
+        }
+        final localRow =
+            await (_db.select(_db.attachmentTexts)
+                  ..where((item) => item.attachmentId.equals(attachmentId)))
+                .getSingleOrNull();
+        final remoteStatus = row['status'] as String? ?? 'pending';
+        final remoteContent = row['content'] as String? ?? '';
+        final remoteUpdatedAt = row['updatedAt'] is String
+            ? _date(row['updatedAt'])
+            : null;
+        final shouldApply =
+            localRow == null ||
+            (remoteStatus == 'done' && localRow.status != 'done') ||
+            (remoteStatus == localRow.status &&
+                (remoteContent.isNotEmpty || localRow.content.isEmpty) &&
+                (remoteUpdatedAt == null ||
+                    !remoteUpdatedAt.isBefore(localRow.updatedAt)));
+        if (!shouldApply) {
+          continue;
+        }
+        await _db.mergeAttachmentText(
+          attachmentId: attachmentId,
+          noteId: attachment.noteId,
+          content: remoteContent,
+          status: remoteStatus,
+          source: row['source'] as String? ?? '',
+          pageStarts: row['pageStarts'] as String? ?? '[]',
+          updatedAt: remoteUpdatedAt,
+        );
+        result.searchTextsUpdated++;
+      }
+      for (final row in remoteData.noteImageTextRows) {
+        final imageHash = row['imageHash'] as String?;
+        if (imageHash == null || imageHash.isEmpty) {
+          continue;
+        }
+        final noteSyncId = row['noteSyncId'] as String?;
+        final noteId =
+            (noteSyncId == null ? null : local.noteIdBySyncId[noteSyncId]) ??
+            (row['noteSyncId'] == null ? row['noteId'] as int? : null);
+        if (noteId == null) {
+          continue;
+        }
+        final localRow =
+            await (_db.select(_db.noteImageTexts)..where(
+                  (item) =>
+                      item.noteId.equals(noteId) &
+                      item.imageHash.equals(imageHash),
+                ))
+                .getSingleOrNull();
+        final remoteStatus = row['status'] as String? ?? 'pending';
+        final remoteContent = row['content'] as String? ?? '';
+        final remoteUpdatedAt = row['updatedAt'] is String
+            ? _date(row['updatedAt'])
+            : null;
+        final shouldApply =
+            localRow == null ||
+            (remoteStatus == 'done' && localRow.status != 'done') ||
+            (remoteStatus == localRow.status &&
+                (remoteContent.isNotEmpty || localRow.content.isEmpty) &&
+                (remoteUpdatedAt == null ||
+                    !remoteUpdatedAt.isBefore(localRow.updatedAt)));
+        if (!shouldApply) {
+          continue;
+        }
+        await _db.upsertNoteImageTextRow(
+          noteId: noteId,
+          imageHash: imageHash,
+          content: remoteContent,
+          status: remoteStatus,
+          updatedAt: remoteUpdatedAt,
+        );
+        result.searchTextsUpdated++;
       }
 
       // 6. Merge reminders (last write wins by updatedAt).
@@ -1037,7 +1147,9 @@ class SnapshotMergeService {
   /// Queues inline images of merged content for OCR/search instead of
   /// waiting for the next app-start backfill.
   Future<void> _queueInlineImages(int noteId, String content) async {
-    for (final hash in inlineImageHashes(content)) {
+    final hashes = inlineImageHashes(content);
+    await _db.deleteObsoleteNoteImageTexts(noteId, hashes);
+    for (final hash in hashes) {
       await _db
           .into(_db.noteImageTexts)
           .insert(
@@ -1111,33 +1223,37 @@ class SnapshotMergeService {
     };
     for (final row in attachments) {
       final bytes = snapshotBlobBytes(row['bytes']);
-      if (bytes == null) {
-        throw SnapshotMergeException(
-          AppStrings.tr(
-            'O backup remoto está corrompido: anexo {id} inválido.',
-            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
-          ),
-        );
-      }
+      final rowSha256 = row['sha256'] as String? ?? '';
       final expectedSha = row['sha256'] as String?;
-      if (expectedSha != null &&
-          expectedSha.isNotEmpty &&
-          sha256.convert(bytes).toString() != expectedSha) {
-        throw SnapshotMergeException(
-          AppStrings.tr(
-            'O backup remoto está corrompido: anexo {id} com hash divergente.',
-            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
-          ),
-        );
-      }
-      final expectedSize = row['size'];
-      if (expectedSize is int && expectedSize != bytes.length) {
-        throw SnapshotMergeException(
-          AppStrings.tr(
-            'O backup remoto está corrompido: anexo {id} com tamanho divergente.',
-            args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
-          ),
-        );
+      if (bytes == null) {
+        if (rowSha256.isEmpty) {
+          throw SnapshotMergeException(
+            AppStrings.tr(
+              'O backup remoto está corrompido: anexo {id} inválido.',
+              args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+            ),
+          );
+        }
+      } else {
+        if (expectedSha != null &&
+            expectedSha.isNotEmpty &&
+            sha256.convert(bytes).toString() != expectedSha) {
+          throw SnapshotMergeException(
+            AppStrings.tr(
+              'O backup remoto está corrompido: anexo {id} com hash divergente.',
+              args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+            ),
+          );
+        }
+        final expectedSize = row['size'];
+        if (expectedSize is int && expectedSize != bytes.length) {
+          throw SnapshotMergeException(
+            AppStrings.tr(
+              'O backup remoto está corrompido: anexo {id} com tamanho divergente.',
+              args: {'id': '${row['id'] ?? row['name'] ?? '?'}'},
+            ),
+          );
+        }
       }
       final remoteId = row['id'];
       if (remoteId is String &&
@@ -1146,8 +1262,7 @@ class SnapshotMergeService {
         continue;
       }
       final name = safeAttachmentFileName(row['name'] as String? ?? 'anexo');
-      final size = row['size'] as int? ?? bytes.length;
-      final rowSha256 = row['sha256'] as String? ?? '';
+      final size = row['size'] as int? ?? bytes?.length ?? 0;
       final key = '$rowSha256|$name|$size';
       if (known.contains(key)) {
         continue;
@@ -1160,11 +1275,17 @@ class SnapshotMergeService {
       )..where((item) => item.id.equals(id))).getSingleOrNull();
       if (collision != null) {
         if (collision.noteId == noteId) {
+          if (bytes != null &&
+              collision.sha256 == rowSha256 &&
+              !collision.cached) {
+            await _db.cacheAttachmentBytes(id, bytes);
+          }
           known.add(key);
           continue;
         }
         id = const Uuid().v4();
       }
+      final cached = bytes != null;
       await _db
           .into(_db.attachments)
           .insert(
@@ -1176,10 +1297,14 @@ class SnapshotMergeService {
                   row['mimeType'] as String? ?? 'application/octet-stream',
               size: size,
               sha256: rowSha256,
-              bytes: bytes,
+              bytes: bytes ?? Uint8List(0),
+              cached: Value(cached),
               createdAt: Value(_date(row['createdAt'])),
             ),
           );
+      if (!cached && rowSha256.isNotEmpty) {
+        await _db.recordSyncedBlob(rowSha256, size);
+      }
       await _db
           .into(_db.attachmentTexts)
           .insert(
@@ -1726,7 +1851,7 @@ class _LocalState {
   String hashNote(Note note) {
     return NoteSyncBaselines.hashNoteState(
       title: note.title,
-      content: note.content,
+      content: dehydrateInlineImages(note.content),
       notebookSyncId: note.notebookId == null
           ? null
           : notebookSyncIdByLocalId[note.notebookId!],
@@ -1761,6 +1886,8 @@ class ParsedSnapshotData {
     required this.reminders,
     required this.templateRows,
     required this.mediaRows,
+    required this.attachmentTextRows,
+    required this.noteImageTextRows,
     required this.syncIdAliases,
     required this.mediaBytesByHash,
     required this.mediaMimeByHash,
@@ -1769,6 +1896,7 @@ class ParsedSnapshotData {
     required this.createdAt,
     required this.coversDeltaIds,
     required this.legacyDocumentKind,
+    required this.externalBlobs,
     required this.documentKind,
     required this.hasSyncIds,
   });
@@ -1780,6 +1908,8 @@ class ParsedSnapshotData {
   final List<RemoteReminder> reminders;
   final List<Map<String, dynamic>> templateRows;
   final List<Map<String, dynamic>> mediaRows;
+  final List<Map<String, dynamic>> attachmentTextRows;
+  final List<Map<String, dynamic>> noteImageTextRows;
   final List<Map<String, dynamic>> syncIdAliases;
   final Map<String, Uint8List> mediaBytesByHash;
   final Map<String, String> mediaMimeByHash;
@@ -1788,6 +1918,7 @@ class ParsedSnapshotData {
   final DateTime createdAt;
   final List<String> coversDeltaIds;
   final bool legacyDocumentKind;
+  final bool externalBlobs;
   final SnapshotDocumentKind documentKind;
   final bool hasSyncIds;
 
@@ -1830,12 +1961,15 @@ class ParsedSnapshotData {
       templatesRows: remote.templates,
       remindersRows: remote.reminders,
       mediaRows: remote.media,
+      attachmentTextRows: remote.attachmentTexts,
+      noteImageTextRows: remote.noteImageTexts,
       syncIdAliasesRows: remote.syncIdAliases,
       schemaVersion: remote.schemaVersion,
       deviceId: remote.deviceId,
       createdAt: remote.createdAt,
       coversDeltaIds: remote.coversDeltaIds,
       legacyDocumentKind: remote.legacyDocumentKind,
+      externalBlobs: remote.externalBlobs,
       documentKind: remote.documentKind,
     );
   }
@@ -1854,12 +1988,15 @@ class ParsedSnapshotData {
     required List<Map<String, dynamic>> templatesRows,
     required List<Map<String, dynamic>> remindersRows,
     required List<Map<String, dynamic>> mediaRows,
+    List<Map<String, dynamic>> attachmentTextRows = const [],
+    List<Map<String, dynamic>> noteImageTextRows = const [],
     required List<Map<String, dynamic>> syncIdAliasesRows,
     required int schemaVersion,
     required String deviceId,
     required DateTime createdAt,
     required List<String> coversDeltaIds,
     required bool legacyDocumentKind,
+    bool externalBlobs = false,
     required SnapshotDocumentKind documentKind,
   }) {
     final mediaBytesByHash = <String, Uint8List>{};
@@ -2051,6 +2188,8 @@ class ParsedSnapshotData {
       reminders: reminders,
       templateRows: templatesRows,
       mediaRows: mediaRows,
+      attachmentTextRows: attachmentTextRows,
+      noteImageTextRows: noteImageTextRows,
       syncIdAliases: syncIdAliasesRows,
       mediaBytesByHash: mediaBytesByHash,
       mediaMimeByHash: mediaMimeByHash,
@@ -2059,6 +2198,7 @@ class ParsedSnapshotData {
       createdAt: createdAt,
       coversDeltaIds: coversDeltaIds,
       legacyDocumentKind: legacyDocumentKind,
+      externalBlobs: externalBlobs,
       documentKind: documentKind,
       hasSyncIds: syncIdsRows.isNotEmpty,
     );
@@ -2081,6 +2221,8 @@ class ParsedSnapshotData {
     final templatesRows = <Map<String, dynamic>>[];
     final remindersRows = <Map<String, dynamic>>[];
     final mediaRows = <Map<String, dynamic>>[];
+    final attachmentTextRows = <Map<String, dynamic>>[];
+    final noteImageTextRows = <Map<String, dynamic>>[];
     final syncIdAliasesRows = <Map<String, dynamic>>[];
     final unknownRows = <Map<String, dynamic>>[];
 
@@ -2095,6 +2237,8 @@ class ParsedSnapshotData {
       'templates' => templatesRows,
       'reminders' => remindersRows,
       'media' => mediaRows,
+      'attachmentTexts' => attachmentTextRows,
+      'noteImageTexts' => noteImageTextRows,
       'syncIdAliases' => syncIdAliasesRows,
       _ => unknownRows,
     };
@@ -2104,6 +2248,7 @@ class ParsedSnapshotData {
     var deviceId = '';
     var documentKind = SnapshotDocumentKind.snapshot;
     var legacyDocumentKind = true;
+    var externalBlobs = false;
     final covers = <String>[];
 
     await for (final event in parseSnapshotJsonStream(plaintext)) {
@@ -2128,6 +2273,10 @@ class ParsedSnapshotData {
             case 'deviceId':
               if (value is String) {
                 deviceId = value;
+              }
+            case 'externalBlobs':
+              if (value == true) {
+                externalBlobs = true;
               }
           }
         case SnapshotJsonElement(:final key, :final value):
@@ -2165,12 +2314,15 @@ class ParsedSnapshotData {
       templatesRows: templatesRows,
       remindersRows: remindersRows,
       mediaRows: mediaRows,
+      attachmentTextRows: attachmentTextRows,
+      noteImageTextRows: noteImageTextRows,
       syncIdAliasesRows: syncIdAliasesRows,
       schemaVersion: schemaVersion,
       deviceId: deviceId,
       createdAt: createdAt ?? DateTime.now(),
       coversDeltaIds: covers,
       legacyDocumentKind: legacyDocumentKind,
+      externalBlobs: externalBlobs,
       documentKind: documentKind,
     );
   }

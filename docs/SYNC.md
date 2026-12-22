@@ -1,4 +1,4 @@
-# Device synchronization (v3 — incremental with integrity checks)
+# Device synchronization (manifest v3 — incremental, lazy blobs, integrity checks)
 
 Sync uses Google Drive as transport and the same `.fnec` format as backups, but
 each device publishes only what changed since its last sync. The app syncs when
@@ -13,13 +13,28 @@ it opens or resumes, periodically while open, and shortly after local changes.
    `lastSyncAt`, download and merge the full snapshot first. Snapshots uploaded
    by this device are skipped (tracked by file ID and by the document
    `deviceId`), so an older local snapshot is never merged back as if it came
-   from another device.
-3. List `ForeverNote/deltas`, ignore this device's own deltas (by filename and
+   from another device. A synced device also skips a newer snapshot when the
+   manifest's `coversDeltaIds` are all in its applied-delta set or in the
+   pending deltas it is about to apply in this sync (the snapshot would only
+   repeat the same state).
+3. Lazy blobs: cloud snapshots/deltas (`externalBlobs: true`) carry metadata
+   and references only for attachments, embedded media and note versions.
+   Their content lives encrypted in `ForeverNote/blobs/blob_<sha256>.fnb`
+   (chunked AES-256-GCM, AAD binds vault ID + SHA-256) and is deduplicated by
+   hash across notes, versions, snapshots and deltas. Receiving devices store
+   lazy placeholders (`cached = false`) and sync extracted search text
+   (`attachment_texts` / `note_image_texts`) separately so full-text search
+   works before the original blob is downloaded. Opening an attachment, image
+   or history version fetches and verifies the blob on demand; a configurable
+   LRU cache (`blobCacheLimitMb`, default 1024 MB) evicts only blobs confirmed
+   on Drive. Local `.fnec` backups and recovery points still embed bytes for
+   self-containment (recovery points embed only blobs not yet synced).
+4. List `ForeverNote/deltas`, ignore this device's own deltas (by filename and
    by the document `deviceId`) and deltas already applied, decrypt each one
    with the master key, and merge in chronological order (oldest first). Drive
    lists files newest-first; replaying an older delta after a newer one used
    to roll back a note edited more than once before another device synced.
-4. Merge rules:
+5. Merge rules:
    - notebooks and tags are created or updated;
    - new notes are imported with attachments and tags;
    - existing notes compare their content hash with the per-note sync baseline
@@ -47,14 +62,20 @@ it opens or resumes, periodically while open, and shortly after local changes.
    - edits made in the same second as a remote deletion are preserved as a copy
      before the original goes to the trash when the local content diverged from
      the baseline.
-5. Capture a delta with everything changed since `lastSyncAt` minus two seconds
-   and upload it as `<deviceId>_<timestamp>.fnec`.
-6. If there is no full snapshot or the last one is older than 24 hours, upload a
-   full snapshot and refresh `vault.json`.
-7. Prune deltas that are older than both the configured retention and the
+6. Capture a delta with everything changed since `lastSyncAt` minus two seconds
+   (including extracted search text changes), upload any referenced blobs not
+   already known on Drive, and upload the delta as
+   `<deviceId>_<timestamp>.fnec`.
+7. If there is no full snapshot or the newest snapshot on Drive (from any
+   device) is older than 24 hours, upload a new full snapshot and refresh
+   `vault.json`. A stale local `lastCloudSnapshotAt` no longer makes every
+   device upload its own daily snapshot.
+8. Prune deltas that are older than both the configured retention and the
    latest full snapshot. Deltas not covered by a snapshot are never deleted.
-8. Seal and upload a new sync manifest with a higher sequence.
-9. Store `lastSyncAt`, the applied-delta list, and the manifest sequence.
+   Applied-delta IDs are kept locally so snapshot coverage checks remain valid
+   after pruning.
+9. Seal and upload a new sync manifest (format v3) with a higher sequence.
+10. Store `lastSyncAt`, the applied-delta list, and the manifest sequence.
 
 ## Automatic sync and retention
 
@@ -69,6 +90,8 @@ it opens or resumes, periodically while open, and shortly after local changes.
   deletes them.
 - **Check for rollback** compares the manifest sequence. Disable it only when
   you intentionally reset or replace the Drive folder.
+- **Local attachment cache** chooses the eviction limit for on-demand blobs
+  (256 MB, 512 MB, 1 GB, 2 GB, 4 GB or no limit).
 
 ## Data-loss safeguards
 
@@ -100,7 +123,11 @@ sync. Attachment IDs are UUIDs carried in the snapshot itself.
 ## Conflicts
 
 - Both sides edited: a copy is created with a `(local conflict …)` or
-  `(remote conflict …)` suffix.
+  `(remote conflict …)` suffix. When several pending deltas for the same note
+  arrive in one sync, the existing unresolved conflict copy is reused and
+  updated to the losing side's latest version instead of creating a new copy
+  per revision; a copy edited by the user is left untouched and a new copy is
+  preserved instead.
 - A permanent deletion wins over an older edit; a newer edit "resurrects" the
   note.
 - A remote deletion moves the note to the local trash instead of erasing it.
@@ -168,7 +195,15 @@ sync. Attachment IDs are UUIDs carried in the snapshot itself.
 - Old backups v1 remain restorable; merging requires snapshots v2+. Snapshots
   and deltas from newer builds store inline images once in a `media` section
   and reference them as `fnmedia:<sha256>`; legacy inline payloads remain
-  readable and are converted when restored or captured.
+  readable and are converted when restored or captured. Cloud sync documents
+  are schema v8 / manifest v3 and require all devices sharing the vault to be
+  updated; older builds reject the manifest cleanly.
+- Blobs in `ForeverNote/blobs/` are content-addressed and never pruned
+  automatically; orphaned blobs from deleted notes may remain until manual
+  cleanup/delete-all.
+- Restoring a backup or recovery point keeps lazy placeholders for synced
+  blobs; opening those attachments/images/versions offline reports that a
+  Google Drive connection is needed.
 
 ## Tests
 

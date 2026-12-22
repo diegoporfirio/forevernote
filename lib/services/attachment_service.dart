@@ -84,6 +84,7 @@ class AttachmentService {
       size: bytes.length,
       sha256: digest,
       bytes: bytes,
+      cached: true,
       createdAt: DateTime.now(),
     );
     await _database.insertAttachment(

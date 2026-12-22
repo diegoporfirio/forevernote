@@ -50,7 +50,9 @@ lib/
     from the vault master key.
 - Services encapsulate integrations and algorithms:
   - `services/backup` — `.fnec` sealing, Google Drive, snapshots (inline images
-    are content-addressed in `media_blobs` and referenced by hash).
+    are content-addressed in `media_blobs` and referenced by hash), and
+    `sync_blob_file.dart` encrypted content-addressed Drive blobs for lazy
+    attachments/media/note versions on demand.
   - `services/sync` — merge algorithm, sync manifest, rollback policy.
   - `services/reminders` — reminder scheduling behind an interface.
   - `services/search` — FTS index, PDF text extraction, OCR, attachment text.

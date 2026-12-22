@@ -33,6 +33,7 @@ Attachment _attachment(String name, String mime) => Attachment(
   size: 1,
   sha256: 'x',
   bytes: Uint8List.fromList([1]),
+  cached: true,
   createdAt: DateTime.now(),
 );
 

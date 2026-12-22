@@ -215,7 +215,6 @@ class NoteSyncBaselines {
     SnapshotDocument document,
   ) {
     final noteSyncIds = _noteSyncIds(document);
-    final mediaUris = document.mediaDataUris();
     final notebookSyncIds = <int, String>{};
     final tagSyncIds = <int, String>{};
     for (final row in document.syncIds) {
@@ -270,14 +269,10 @@ class NoteSyncBaselines {
         continue;
       }
       final notebookLocalId = row['notebookId'];
-      // Captured documents store inline images as dehydrated `fnmedia:`
-      // references, while merged notes are hydrated back to data URIs. Hash
-      // the hydrated form so the baseline matches the note the merge compares
-      // against; otherwise every edit to a note with an image false-conflicts.
-      final rawContent = row['content'] as String? ?? '';
-      final content = mediaUris.isEmpty
-          ? rawContent
-          : hydrateMediaReferences(rawContent, mediaUris);
+      // Captured documents may dehydrate inline images to `fnmedia:`
+      // references while live note rows can hold hydrated data URIs. Hash the
+      // canonical dehydrated form so both sides compare equal.
+      final content = dehydrateInlineImages(row['content'] as String? ?? '');
       record(
         baselines,
         syncId,
@@ -378,7 +373,7 @@ class NoteSyncBaselines {
       for (final note in notes)
         note.id: hashNoteState(
           title: note.title,
-          content: note.content,
+          content: dehydrateInlineImages(note.content),
           notebookSyncId: note.notebookId == null
               ? null
               : notebookSyncIds[note.notebookId!],

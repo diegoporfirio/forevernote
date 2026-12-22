@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
@@ -38,6 +40,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
   var schemaVersion = 1;
   var notesInserted = 0;
   var attachmentsInserted = 0;
+  var externalBlobs = false;
   final bufferedSyncIds = <Map<String, dynamic>>[];
   final bufferedAliases = <Map<String, dynamic>>[];
   final notesToHydrate = <int>[];
@@ -56,6 +59,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
     await database.delete(database.syncIds).go();
     await database.delete(database.syncIdAliases).go();
     await database.delete(database.appliedDeltas).go();
+    await database.delete(database.syncedBlobs).go();
     await database.delete(database.noteTemplates).go();
     await database.delete(database.noteVersions).go();
     await database.delete(database.mediaBlobs).go();
@@ -89,6 +93,10 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
               if (value == true && !allowPartial) {
                 // Rolls back via the surrounding transaction.
                 throw SnapshotDocument.partialBackupError();
+              }
+            case 'externalBlobs':
+              if (value == true) {
+                externalBlobs = true;
               }
             case 'documentKind':
               if (value == 'delta') {
@@ -188,31 +196,40 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
             case 'attachments':
               final bytes = snapshotBlobBytes(row['bytes']);
               final label = '${row['id'] ?? row['name'] ?? '?'}';
-              if (bytes == null) {
+              if (bytes == null && !externalBlobs) {
                 throw _corrupt(
                   AppStrings.tr('anexo {id} inválido', args: {'id': label}),
                 );
               }
               final expectedSha = row['sha256'] as String?;
-              if (expectedSha != null &&
-                  expectedSha.isNotEmpty &&
-                  sha256.convert(bytes).toString() != expectedSha) {
+              if (bytes != null) {
+                if (expectedSha != null &&
+                    expectedSha.isNotEmpty &&
+                    sha256.convert(bytes).toString() != expectedSha) {
+                  throw _corrupt(
+                    AppStrings.tr(
+                      'anexo {id} com hash divergente',
+                      args: {'id': label},
+                    ),
+                  );
+                }
+                final size = row['size'];
+                if (size is int && size != bytes.length) {
+                  throw _corrupt(
+                    AppStrings.tr(
+                      'anexo {id} com tamanho divergente',
+                      args: {'id': label},
+                    ),
+                  );
+                }
+              } else if (expectedSha == null || expectedSha.isEmpty) {
                 throw _corrupt(
-                  AppStrings.tr(
-                    'anexo {id} com hash divergente',
-                    args: {'id': label},
-                  ),
+                  AppStrings.tr('anexo {id} inválido', args: {'id': label}),
                 );
               }
-              final size = row['size'];
-              if (size is int && size != bytes.length) {
-                throw _corrupt(
-                  AppStrings.tr(
-                    'anexo {id} com tamanho divergente',
-                    args: {'id': label},
-                  ),
-                );
-              }
+              final sha = expectedSha ?? '';
+              final cached = bytes != null;
+              final size = row['size'] as int? ?? bytes?.length ?? 0;
               await database
                   .into(database.attachments)
                   .insert(
@@ -230,12 +247,16 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                         row['mimeType'] as String? ??
                             'application/octet-stream',
                       ),
-                      size: Value(row['size'] as int? ?? bytes.length),
-                      sha256: Value(row['sha256'] as String? ?? ''),
-                      bytes: Value(bytes),
+                      size: Value(size),
+                      sha256: Value(sha),
+                      bytes: Value(bytes ?? Uint8List(0)),
+                      cached: Value(cached),
                       createdAt: Value(_date(row['createdAt'])),
                     ),
                   );
+              if (!cached && sha.isNotEmpty) {
+                await database.recordSyncedBlob(sha, size);
+              }
               attachmentsInserted++;
             case 'settings':
               final key = row['key'] as String?;
@@ -309,7 +330,37 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
             case 'noteVersions':
               final noteId = row['noteId'] as int?;
               final content = row['content'] as String?;
-              if (noteId == null || content == null) {
+              final contentSha = row['contentSha256'] as String?;
+              if (noteId == null) {
+                continue;
+              }
+              if (content == null) {
+                if (!externalBlobs ||
+                    contentSha == null ||
+                    contentSha.isEmpty) {
+                  continue;
+                }
+                await database
+                    .into(database.noteVersions)
+                    .insert(
+                      NoteVersionsCompanion.insert(
+                        noteId: noteId,
+                        title: row['title'] as String? ?? '',
+                        content: '',
+                        plainText: row['plainText'] as String? ?? '',
+                        contentSha256: Value(contentSha),
+                        contentCached: const Value(false),
+                        label: Value(row['label'] as String?),
+                        isCheckpoint: Value(
+                          row['isCheckpoint'] as bool? ?? false,
+                        ),
+                        createdAt: Value(_date(row['createdAt'])),
+                      ),
+                    );
+                await database.recordSyncedBlob(
+                  contentSha,
+                  row['contentSize'] is int ? row['contentSize'] as int : 0,
+                );
                 continue;
               }
               if (!isValidDeltaJson(content)) {
@@ -331,6 +382,13 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                       title: row['title'] as String? ?? '',
                       content: storedContent,
                       plainText: plainTextFromDeltaJson(storedContent),
+                      contentSha256: Value(
+                        contentSha ??
+                            sha256
+                                .convert(utf8.encode(storedContent))
+                                .toString(),
+                      ),
+                      contentCached: const Value(true),
                       label: Value(row['label'] as String?),
                       isCheckpoint: Value(
                         row['isCheckpoint'] as bool? ?? false,
@@ -369,11 +427,25 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
               final hash = row['sha256'] as String?;
               final mime = row['mimeType'] as String?;
               final bytes = snapshotBlobBytes(row['bytes']);
-              if (hash == null ||
-                  hash.isEmpty ||
-                  mime == null ||
-                  bytes == null) {
+              if (hash == null || hash.isEmpty || mime == null) {
                 throw _corrupt(AppStrings.tr('imagem incorporada inválida'));
+              }
+              if (bytes == null) {
+                if (!externalBlobs) {
+                  throw _corrupt(AppStrings.tr('imagem incorporada inválida'));
+                }
+                final size = row['size'] is int ? row['size'] as int : 0;
+                await database.storeMediaBlobReference(
+                  sha256: hash,
+                  mimeType: mime,
+                  size: size,
+                  createdAt: row['createdAt'] is String
+                      ? _date(row['createdAt'])
+                      : null,
+                  cached: false,
+                );
+                await database.recordSyncedBlob(hash, size);
+                continue;
               }
               if (mediaDataUriHash(mime, bytes) != hash) {
                 throw _corrupt(
@@ -394,6 +466,52 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                     ? _date(row['createdAt'])
                     : null,
               );
+            case 'attachmentTexts':
+              final attachmentId = row['attachmentId'] as String?;
+              if (attachmentId == null) {
+                continue;
+              }
+              final attachment =
+                  await (database.select(database.attachments)
+                        ..where((item) => item.id.equals(attachmentId)))
+                      .getSingleOrNull();
+              if (attachment == null) {
+                continue;
+              }
+              await database
+                  .into(database.attachmentTexts)
+                  .insertOnConflictUpdate(
+                    AttachmentTextsCompanion.insert(
+                      attachmentId: attachmentId,
+                      noteId: attachment.noteId,
+                      content: Value(row['content'] as String? ?? ''),
+                      status: Value(row['status'] as String? ?? 'pending'),
+                      source: Value(row['source'] as String? ?? ''),
+                      pageStarts: Value(row['pageStarts'] as String? ?? '[]'),
+                      updatedAt: row['updatedAt'] is String
+                          ? Value(_date(row['updatedAt']))
+                          : const Value.absent(),
+                    ),
+                  );
+            case 'noteImageTexts':
+              final noteId = row['noteId'] as int?;
+              final imageHash = row['imageHash'] as String?;
+              if (noteId == null || imageHash == null) {
+                continue;
+              }
+              await database
+                  .into(database.noteImageTexts)
+                  .insertOnConflictUpdate(
+                    NoteImageTextsCompanion.insert(
+                      noteId: noteId,
+                      imageHash: imageHash,
+                      content: Value(row['content'] as String? ?? ''),
+                      status: Value(row['status'] as String? ?? 'pending'),
+                      updatedAt: row['updatedAt'] is String
+                          ? Value(_date(row['updatedAt']))
+                          : const Value.absent(),
+                    ),
+                  );
             default:
               // Unknown section (newer document): ignored for forward
               // compatibility; elements were still consumed by the parser.

@@ -20,6 +20,7 @@ Attachment _attachment({
     size: bytes.length,
     sha256: 'x',
     bytes: bytes,
+    cached: true,
     createdAt: DateTime.now(),
   );
 }
