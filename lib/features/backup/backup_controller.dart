@@ -1676,13 +1676,7 @@ class BackupController extends Notifier<BackupState> {
     // The restored state is the new local truth: pre-restore cloud snapshots
     // and deltas must not be merged back on the next sync.
     final restoredAt = DateTime.now().toUtc();
-    await _db.setSetting(
-      'syncRestoreWatermarkAt',
-      restoredAt.toIso8601String(),
-    );
-    await _db.setSetting('lastSyncAt', restoredAt.toIso8601String());
-    // Force the next sync to upload a fresh snapshot of the restored state.
-    await _db.setSetting('lastCloudSnapshotAt', '');
+    await markRestoredSyncState(_db, restoredAt: restoredAt);
     await _manifestService.publishAfterRestore(
       masterKey: masterKey,
       vaultId: metadata.vaultId,
@@ -1690,6 +1684,7 @@ class BackupController extends Notifier<BackupState> {
     );
 
     state = state.copyWith(
+      lastSyncAt: restoredAt,
       message: AppStrings.tr(
         'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
         args: {'notes': noteCount, 'attachments': attachmentCount},

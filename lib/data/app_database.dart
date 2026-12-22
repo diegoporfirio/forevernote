@@ -2106,6 +2106,25 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<void> updateNoteConflict({
+    required int id,
+    int? otherNoteId,
+    required String localTitle,
+    required String localContent,
+    required String remoteTitle,
+    required String remoteContent,
+  }) {
+    return (update(noteConflicts)..where((row) => row.id.equals(id))).write(
+      NoteConflictsCompanion(
+        otherNoteId: Value(otherNoteId),
+        localTitle: Value(localTitle),
+        localContent: Value(localContent),
+        remoteTitle: Value(remoteTitle),
+        remoteContent: Value(remoteContent),
+      ),
+    );
+  }
+
   Stream<List<NoteConflict>> watchNoteConflicts(int noteId) {
     return (select(noteConflicts)
           ..where((row) => row.noteId.equals(noteId) & row.resolvedAt.isNull()))

@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.36] - 2026-12-22
+
+### Fixed
+
+- Sync no longer piles up one copy per remote delta when a note diverged
+  from the cloud: pending deltas for the same note reuse and update a single
+  conflict copy (latest remote version) instead of creating a new
+  `(conflito remoto ...)` / `(conflito local ...)` note for every revision.
+  A conflict copy edited by the user is left untouched and a new copy is
+  created instead.
+- Restoring a recovery point (and adopting another vault on the web) now
+  marks the restored state as the new sync truth (`syncRestoreWatermarkAt`,
+  `lastSyncAt`, forced snapshot upload), matching backup restore. Previously
+  the next sync after reconnecting Google Drive replayed pre-restore cloud
+  snapshots and deltas over the restored data, producing a storm of conflict
+  copies.
+- Sync baselines remembered from uploaded/captured documents now hash the
+  hydrated note content (inline images as data URIs), so notes with embedded
+  images no longer false-conflict on every remote edit.
+- `lastSyncAt` in the backup state is refreshed right after a restore.
+- Version bumped to `0.22.36+62`.
+
 ## [0.22.35] - 2026-12-22
 
 ### Changed

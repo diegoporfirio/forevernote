@@ -59,6 +59,19 @@ const Set<String> nonPortableSettings = {
   'backupHealthLastOperation',
 };
 
+/// Marks a full restore as the new local truth on the next sync: older cloud
+/// snapshots and deltas (captured before [restoredAt]) must not be merged back
+/// over the restored state, and a fresh snapshot of it is uploaded right away.
+Future<void> markRestoredSyncState(
+  AppDatabase database, {
+  DateTime? restoredAt,
+}) async {
+  final moment = (restoredAt ?? DateTime.now()).toUtc();
+  await database.setSetting('syncRestoreWatermarkAt', moment.toIso8601String());
+  await database.setSetting('lastSyncAt', moment.toIso8601String());
+  await database.setSetting('lastCloudSnapshotAt', '');
+}
+
 /// Purpose of a sealed `.fnec` payload. Snapshots replace all local data on
 /// restore; deltas are partial documents that may only be merged.
 enum SnapshotDocumentKind { snapshot, delta }

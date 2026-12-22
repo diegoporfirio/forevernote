@@ -15,6 +15,7 @@ import 'package:forevernote/security/vault_models.dart';
 import 'package:forevernote/security/vault_storage.dart';
 import 'package:forevernote/services/backup/google_auth.dart';
 import 'package:forevernote/services/backup/google_drive_service.dart';
+import 'package:forevernote/services/backup/recovery_point_service.dart';
 import 'package:forevernote/services/backup/selective_export_service.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
 import 'package:forevernote/services/backup/snapshot_file.dart';
@@ -848,6 +849,111 @@ void main() {
       isNotEmpty,
     );
   });
+
+  test(
+    'a sync after restoring a recovery point does not replay old cloud state',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-ponto-sync');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+
+      final base = DateTime.utc(2025, 1, 1, 10);
+      final remoteId = await remote.createNote(
+        title: 'Novembro/Dezembro - 26',
+        content: _delta('r0'),
+        createdAt: base,
+        updatedAt: base,
+      );
+      drive.snapshots['old_snapshot.fnec'] = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.snapshotDates['old_snapshot.fnec'] = base;
+      for (var index = 1; index <= 3; index++) {
+        await remote.updateNoteContent(
+          remoteId,
+          _delta('r$index'),
+          updatedAt: base.add(Duration(minutes: index)),
+        );
+        final delta = await SnapshotDocument.captureDelta(
+          remote,
+          since: base.add(Duration(minutes: index - 1)),
+        );
+        final name = 'outro_delta_$index.fnec';
+        drive.deltas[name] = await SnapshotFile.seal(
+          document: delta!,
+          metadata: creation.metadata,
+          masterKey: creation.masterKey,
+        );
+        drive.deltaDates[name] = base.add(Duration(minutes: index));
+      }
+
+      // Local vault holds a diverged, newer version of the same note and
+      // captures a recovery point of it.
+      final localNoteId = await database.createNote(
+        title: 'Novembro/Dezembro - 26',
+        content: _delta('versão local'),
+        updatedAt: base.add(const Duration(hours: 2)),
+      );
+      final remoteSyncId = await remote.ensureSyncId('note', remoteId);
+      await database
+          .into(database.syncIds)
+          .insertOnConflictUpdate(
+            SyncIdsCompanion.insert(
+              entity: 'note',
+              localId: localNoteId,
+              syncId: remoteSyncId,
+            ),
+          );
+      final service = RecoveryPointService(database);
+      final point = await service.capture('Antes de sincronizar');
+      await database.updateNoteContent(
+        localNoteId,
+        _delta('alterada depois do ponto'),
+        updatedAt: base.add(const Duration(hours: 3)),
+      );
+
+      await _waitUntilReady(container);
+      await service.restore(point);
+      final synced = await container
+          .read(backupControllerProvider.notifier)
+          .syncNow(session);
+
+      expect(synced, isTrue);
+      expect(await database.unresolvedConflictCount(), 0);
+      final notes = await database.allNotes();
+      expect(notes.where((note) => note.title.contains('(conflito')), isEmpty);
+      final restored = notes.singleWhere(
+        (note) => note.title == 'Novembro/Dezembro - 26',
+      );
+      expect(restored.plainText, contains('versão local'));
+      expect(
+        (await database.getSetting('lastCloudSnapshotAt')) ?? '',
+        isNotEmpty,
+      );
+    },
+  );
 
   test('restoring another vault into a separate database never touches the open vault database', () async {
     final database = AppDatabase(NativeDatabase.memory());

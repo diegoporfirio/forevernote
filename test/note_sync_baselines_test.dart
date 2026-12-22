@@ -128,6 +128,41 @@ void main() {
     expect(notes.where((note) => note.title.contains('preservada')), isEmpty);
   });
 
+  test('remembered baseline matches notes with inline images', () async {
+    const tinyPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final remote = AppDatabase(NativeDatabase.memory());
+    final local = AppDatabase(NativeDatabase.memory());
+    addTearDown(remote.close);
+    addTearDown(local.close);
+
+    final remoteNoteId = await remote.createNote(
+      title: 'Nota com imagem',
+      content: jsonEncode([
+        {'insert': 'foto\n'},
+        {
+          'insert': {'image': tinyPng},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    await SnapshotMergeService(local)
+        .merge(await SnapshotDocument.capture(remote));
+    // Simulate the upload path: the baseline is remembered from the captured
+    // document, whose note content stores dehydrated `fnmedia:` references.
+    await NoteSyncBaselines(local)
+        .rememberDocument(await SnapshotDocument.capture(local));
+
+    await remote.updateNoteContent(remoteNoteId, _delta('editada'));
+    final result = await SnapshotMergeService(local)
+        .merge(await SnapshotDocument.capture(remote));
+
+    expect(result.conflicts, 0);
+    expect(await local.unresolvedConflictCount(), 0);
+    final note = await _noteByTitle(local, 'Nota com imagem');
+    expect(note.plainText, contains('editada'));
+  });
+
   test(
     'sync baselines and own snapshot marker do not travel in backups',
     () async {

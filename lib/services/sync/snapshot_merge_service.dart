@@ -606,21 +606,16 @@ class SnapshotMergeService {
         if (remoteWins) {
           await _db.recordNoteVersion(localId);
           if (bothChangedDifferently) {
-            final copyId = await _createConflictCopyFromLocal(
+            if (await _preserveLocalConflictVersion(
               localNote,
-              local,
-              suffix: ' (conflito local ${_conflictSuffix(moment)})',
-              now: moment,
-            );
-            await _db.recordNoteConflict(
               noteId: localId,
-              otherNoteId: copyId,
-              localTitle: localNote.title,
-              localContent: localNote.content,
-              remoteTitle: remoteNote.title,
-              remoteContent: remoteNote.content,
-            );
-            result.conflicts++;
+              remoteNote: remoteNote,
+              titleSuffix: ' (conflito local ${_conflictSuffix(moment)})',
+              moment: moment,
+              local: local,
+            )) {
+              result.conflicts++;
+            }
           }
           await _applyRemoteNote(
             localId,
@@ -640,26 +635,18 @@ class SnapshotMergeService {
           result.notesUpdated++;
         } else if (localNote.updatedAt.isAfter(remoteNote.updatedAt)) {
           if (bothChangedDifferently) {
-            final copySyncId = const Uuid().v4();
-            final copyId = await _insertRemoteNote(
+            if (await _preserveRemoteConflictVersion(
               remoteNote,
+              noteId: localId,
+              localNote: localNote,
+              titleSuffix: ' (conflito remoto ${_conflictSuffix(moment)})',
+              moment: moment,
               notebookId: notebookId,
               tagIds: tagIds,
-              syncId: copySyncId,
-              titleSuffix: ' (conflito remoto ${_conflictSuffix(moment)})',
-              updatedAt: moment,
-              attachments: remoteNote.attachments,
               local: local,
-            );
-            await _db.recordNoteConflict(
-              noteId: localId,
-              otherNoteId: copyId,
-              localTitle: localNote.title,
-              localContent: localNote.content,
-              remoteTitle: remoteNote.title,
-              remoteContent: remoteNote.content,
-            );
-            result.conflicts++;
+            )) {
+              result.conflicts++;
+            }
           }
           NoteSyncBaselines.record(
             baselines,
@@ -671,25 +658,18 @@ class SnapshotMergeService {
         } else if (differs) {
           // Equal timestamps with different contents: preserve the remote
           // as a copy and mark the local one as changed so it wins next time.
-          final copySyncId = const Uuid().v4();
-          final copyId = await _insertRemoteNote(
+          if (await _preserveRemoteConflictVersion(
             remoteNote,
+            noteId: localId,
+            localNote: localNote,
+            titleSuffix: ' (conflito ${_conflictSuffix(moment)})',
+            moment: moment,
             notebookId: notebookId,
             tagIds: tagIds,
-            syncId: copySyncId,
-            titleSuffix: ' (conflito ${_conflictSuffix(moment)})',
-            updatedAt: moment,
-            attachments: remoteNote.attachments,
             local: local,
-          );
-          await _db.recordNoteConflict(
-            noteId: localId,
-            otherNoteId: copyId,
-            localTitle: localNote.title,
-            localContent: localNote.content,
-            remoteTitle: remoteNote.title,
-            remoteContent: remoteNote.content,
-          );
+          )) {
+            result.conflicts++;
+          }
           await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
               .write(NotesCompanion(updatedAt: Value(moment)));
           NoteSyncBaselines.record(
@@ -699,7 +679,6 @@ class SnapshotMergeService {
             remoteNote.updatedAt,
             revision: remoteNote.revision,
           );
-          result.conflicts++;
         } else {
           NoteSyncBaselines.record(
             baselines,
@@ -1209,6 +1188,217 @@ class SnapshotMergeService {
           );
       known.add(key);
     }
+  }
+
+  /// Finds an unresolved conflict of [noteId] whose copy note still exists
+  /// untouched, so a newer remote revision can replace that copy instead of
+  /// piling up one copy per pending delta/snapshot.
+  Future<({NoteConflict conflict, Note copy})?> _findReusableConflictCopy(
+    int noteId,
+  ) async {
+    final conflicts = await _db.unresolvedNoteConflicts(noteId);
+    for (final conflict in conflicts.reversed) {
+      final otherId = conflict.otherNoteId;
+      if (otherId == null || otherId == noteId) {
+        continue;
+      }
+      final copy = await _db.getNote(otherId);
+      if (copy == null || copy.isTrashed) {
+        continue;
+      }
+      if (!copy.title.contains('(conflito ')) {
+        continue;
+      }
+      if (copy.content != conflict.localContent &&
+          copy.content != conflict.remoteContent) {
+        continue;
+      }
+      return (conflict: conflict, copy: copy);
+    }
+    return null;
+  }
+
+  Future<bool> _preserveLocalConflictVersion(
+    Note localNote, {
+    required int noteId,
+    required RemoteNote remoteNote,
+    required String titleSuffix,
+    required DateTime moment,
+    required _LocalState local,
+  }) async {
+    final tagIds = local.tagIdsByNote[localNote.id] ?? const <int>{};
+    final reusable = await _findReusableConflictCopy(noteId);
+    if (reusable != null) {
+      final attachments = await _localAttachmentRows(localNote.id);
+      await _updateConflictCopy(
+        reusable.copy.id,
+        title: '${localNote.title}$titleSuffix',
+        content: localNote.content,
+        isPinned: localNote.isPinned,
+        isTrashed: localNote.isTrashed,
+        notebookId: localNote.notebookId,
+        tagIds: tagIds,
+        attachments: attachments,
+        updatedAt: moment,
+        local: local,
+      );
+      await _db.updateNoteConflict(
+        id: reusable.conflict.id,
+        otherNoteId: reusable.copy.id,
+        localTitle: localNote.title,
+        localContent: localNote.content,
+        remoteTitle: remoteNote.title,
+        remoteContent: remoteNote.content,
+      );
+      return false;
+    }
+    final copyId = await _createConflictCopyFromLocal(
+      localNote,
+      local,
+      suffix: titleSuffix,
+      now: moment,
+    );
+    await _db.recordNoteConflict(
+      noteId: noteId,
+      otherNoteId: copyId,
+      localTitle: localNote.title,
+      localContent: localNote.content,
+      remoteTitle: remoteNote.title,
+      remoteContent: remoteNote.content,
+    );
+    return true;
+  }
+
+  Future<bool> _preserveRemoteConflictVersion(
+    RemoteNote remoteNote, {
+    required int noteId,
+    required Note localNote,
+    required String titleSuffix,
+    required DateTime moment,
+    required int? notebookId,
+    required Set<int> tagIds,
+    required _LocalState local,
+  }) async {
+    final reusable = await _findReusableConflictCopy(noteId);
+    if (reusable != null) {
+      await _updateConflictCopy(
+        reusable.copy.id,
+        title: '${remoteNote.title}$titleSuffix',
+        content: remoteNote.content,
+        isPinned: remoteNote.isPinned,
+        isTrashed: remoteNote.isTrashed,
+        notebookId: notebookId,
+        tagIds: tagIds,
+        attachments: _freshAttachmentRows(remoteNote.attachments),
+        updatedAt: moment,
+        local: local,
+      );
+      await _db.updateNoteConflict(
+        id: reusable.conflict.id,
+        otherNoteId: reusable.copy.id,
+        localTitle: localNote.title,
+        localContent: localNote.content,
+        remoteTitle: remoteNote.title,
+        remoteContent: remoteNote.content,
+      );
+      return false;
+    }
+    final copyId = await _insertRemoteNote(
+      remoteNote,
+      notebookId: notebookId,
+      tagIds: tagIds,
+      syncId: const Uuid().v4(),
+      titleSuffix: titleSuffix,
+      updatedAt: moment,
+      attachments: remoteNote.attachments,
+      local: local,
+    );
+    await _db.recordNoteConflict(
+      noteId: noteId,
+      otherNoteId: copyId,
+      localTitle: localNote.title,
+      localContent: localNote.content,
+      remoteTitle: remoteNote.title,
+      remoteContent: remoteNote.content,
+    );
+    return true;
+  }
+
+  Future<void> _updateConflictCopy(
+    int copyId, {
+    required String title,
+    required String content,
+    required bool isPinned,
+    required bool isTrashed,
+    required int? notebookId,
+    required Set<int> tagIds,
+    required List<Map<String, dynamic>> attachments,
+    required DateTime updatedAt,
+    required _LocalState local,
+  }) async {
+    final existing = await _db.getNote(copyId);
+    if (existing == null) {
+      return;
+    }
+    await (_db.update(_db.notes)..where((row) => row.id.equals(copyId))).write(
+      NotesCompanion(
+        notebookId: Value(notebookId),
+        title: Value(title),
+        content: Value(content),
+        plainText: Value(plainTextFromDeltaJson(content)),
+        isPinned: Value(isPinned),
+        isTrashed: Value(isTrashed),
+        updatedAt: Value(updatedAt),
+        revision: Value(existing.revision + 1),
+      ),
+    );
+    final previousAttachments = await (_db.select(
+      _db.attachments,
+    )..where((row) => row.noteId.equals(copyId))).get();
+    for (final attachment in previousAttachments) {
+      await _db.recordTombstone(
+        'attachment',
+        attachment.id,
+        deletedAt: updatedAt,
+      );
+      await (_db.delete(
+        _db.attachments,
+      )..where((row) => row.id.equals(attachment.id))).go();
+    }
+    await (_db.delete(
+      _db.attachmentTexts,
+    )..where((row) => row.noteId.equals(copyId))).go();
+    await _replaceAttachments(copyId, attachments, local);
+    await _db.setNoteTags(copyId, tagIds);
+    await _queueInlineImages(copyId, content);
+  }
+
+  Future<List<Map<String, dynamic>>> _localAttachmentRows(int noteId) async {
+    final rows = await _db.attachmentsForNotes([noteId]);
+    return [
+      for (final row in rows)
+        <String, dynamic>{
+          'id': const Uuid().v4(),
+          'name': row.name,
+          'mimeType': row.mimeType,
+          'size': row.size,
+          'sha256': row.sha256,
+          'bytes': row.bytes,
+          'createdAt': row.createdAt.toUtc().toIso8601String(),
+        },
+    ];
+  }
+
+  /// Conflict copies own independent attachment IDs so replacing their
+  /// contents never collides with the original note's attachments or with
+  /// tombstones recorded for the copy's previous attachments.
+  static List<Map<String, dynamic>> _freshAttachmentRows(
+    List<Map<String, dynamic>> attachments,
+  ) {
+    return [
+      for (final row in attachments)
+        <String, dynamic>{...row, 'id': const Uuid().v4()},
+    ];
   }
 
   Future<int> _createConflictCopyFromLocal(

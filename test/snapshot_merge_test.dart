@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/services/backup/snapshot_document.dart';
+import 'package:forevernote/services/sync/note_sync_baselines.dart';
 import 'package:forevernote/services/sync/snapshot_merge_service.dart';
 
 String _delta(String text) {
@@ -1051,6 +1052,184 @@ void main() {
       isTrue,
     );
   });
+
+  test('reuses one conflict copy across pending remote revisions', () async {
+    final remote = AppDatabase(NativeDatabase.memory());
+    final local = AppDatabase(NativeDatabase.memory());
+    addTearDown(remote.close);
+    addTearDown(local.close);
+
+    final base = DateTime.utc(2026, 1, 1, 10);
+    final remoteId = await remote.createNote(
+      title: 'Novembro/Dezembro - 26',
+      content: _delta('v0'),
+      updatedAt: base,
+    );
+    await SnapshotMergeService(local)
+        .merge(await SnapshotDocument.capture(remote));
+    final localNote = await _noteByTitle(local, 'Novembro/Dezembro - 26');
+    // Simulates a restored backup whose local edit diverged from the cloud
+    // and whose sync baselines were cleared by the restore.
+    await local.updateNoteContent(
+      localNote.id,
+      _delta('versão local'),
+      updatedAt: base.add(const Duration(hours: 2)),
+    );
+    await NoteSyncBaselines(local).saveBaselines({});
+
+    final deltas = <SnapshotDocument>[];
+    for (var index = 1; index <= 4; index++) {
+      await remote.updateNoteContent(
+        remoteId,
+        _delta('remota $index'),
+        updatedAt: base.add(Duration(minutes: index)),
+      );
+      final delta = await SnapshotDocument.captureDelta(
+        remote,
+        since: base.add(Duration(minutes: index - 1)),
+      );
+      if (delta != null) {
+        deltas.add(delta);
+      }
+    }
+
+    var conflicts = 0;
+    for (final delta in deltas) {
+      conflicts += (await SnapshotMergeService(local).merge(delta)).conflicts;
+    }
+
+    expect(conflicts, 1);
+    expect(await local.unresolvedConflictCount(), 1);
+    final notes = await local.allNotes();
+    final copies = notes.where((note) => note.title.contains('(conflito'));
+    expect(copies, hasLength(1));
+    expect(copies.single.plainText, contains('remota 4'));
+    expect(copies.single.title, contains('conflito remoto'));
+    expect(
+      (await local.getNote(localNote.id))?.plainText,
+      contains('versão local'),
+    );
+    final conflict = (await local.unresolvedNoteConflicts(localNote.id)).single;
+    expect(conflict.localContent, contains('versão local'));
+    expect(conflict.remoteContent, contains('remota 4'));
+  });
+
+  test(
+    'reuses the conflict copy when a later remote revision overtakes local',
+    () async {
+      final remote = AppDatabase(NativeDatabase.memory());
+      final local = AppDatabase(NativeDatabase.memory());
+      addTearDown(remote.close);
+      addTearDown(local.close);
+
+      final base = DateTime.utc(2026, 1, 1, 10);
+      final remoteId = await remote.createNote(
+        title: 'Nota disputada',
+        content: _delta('v0'),
+        updatedAt: base,
+      );
+      await SnapshotMergeService(local)
+          .merge(await SnapshotDocument.capture(remote));
+      final localNote = await _noteByTitle(local, 'Nota disputada');
+      await local.updateNoteContent(
+        localNote.id,
+        _delta('local'),
+        updatedAt: base.add(const Duration(minutes: 30)),
+      );
+      await NoteSyncBaselines(local).saveBaselines({});
+
+      await remote.updateNoteContent(
+        remoteId,
+        _delta('remota antiga'),
+        updatedAt: base.add(const Duration(minutes: 10)),
+      );
+      final older = await SnapshotDocument.captureDelta(remote, since: base);
+      expect(older, isNotNull);
+      await SnapshotMergeService(local).merge(older!);
+
+      await remote.updateNoteContent(
+        remoteId,
+        _delta('remota final'),
+        updatedAt: base.add(const Duration(hours: 3)),
+      );
+      final newer = await SnapshotDocument.captureDelta(
+        remote,
+        since: base.add(const Duration(minutes: 10)),
+      );
+      expect(newer, isNotNull);
+      await SnapshotMergeService(local).merge(newer!);
+
+      final notes = await local.allNotes();
+      final copies = notes.where((note) => note.title.contains('(conflito'));
+      expect(copies, hasLength(1));
+      expect(copies.single.plainText, contains('local'));
+      expect(copies.single.title, contains('conflito local'));
+      expect(
+        (await local.getNote(localNote.id))?.plainText,
+        contains('remota final'),
+      );
+      expect(await local.unresolvedConflictCount(), 1);
+    },
+  );
+
+  test(
+    'preserves a user-edited conflict copy instead of overwriting it',
+    () async {
+      final remote = AppDatabase(NativeDatabase.memory());
+      final local = AppDatabase(NativeDatabase.memory());
+      addTearDown(remote.close);
+      addTearDown(local.close);
+
+      final base = DateTime.utc(2026, 1, 1, 10);
+      final remoteId = await remote.createNote(
+        title: 'Nota',
+        content: _delta('v0'),
+        updatedAt: base,
+      );
+      await SnapshotMergeService(local)
+          .merge(await SnapshotDocument.capture(remote));
+      final localNote = await _noteByTitle(local, 'Nota');
+      await local.updateNoteContent(
+        localNote.id,
+        _delta('local'),
+        updatedAt: base.add(const Duration(hours: 2)),
+      );
+      await NoteSyncBaselines(local).saveBaselines({});
+
+      await remote.updateNoteContent(
+        remoteId,
+        _delta('remota 1'),
+        updatedAt: base.add(const Duration(minutes: 1)),
+      );
+      final first = await SnapshotDocument.captureDelta(remote, since: base);
+      await SnapshotMergeService(local).merge(first!);
+      final copy = (await local.allNotes()).singleWhere(
+        (note) => note.title.contains('(conflito'),
+      );
+      await local.updateNoteContent(copy.id, _delta('cópia editada por mim'));
+
+      await remote.updateNoteContent(
+        remoteId,
+        _delta('remota 2'),
+        updatedAt: base.add(const Duration(minutes: 2)),
+      );
+      final second = await SnapshotDocument.captureDelta(
+        remote,
+        since: base.add(const Duration(minutes: 1)),
+      );
+      await SnapshotMergeService(local).merge(second!);
+
+      final copies = (await local.allNotes())
+          .where((note) => note.title.contains('(conflito'))
+          .toList();
+      expect(copies, hasLength(2));
+      expect(
+        copies.any((note) => note.plainText.contains('cópia editada por mim')),
+        isTrue,
+      );
+      expect(copies.any((note) => note.plainText.contains('remota 2')), isTrue);
+    },
+  );
 
   test('merges snapshots containing content-addressed media references', () async {
     const tinyPng =

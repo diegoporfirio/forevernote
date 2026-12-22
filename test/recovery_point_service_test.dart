@@ -48,6 +48,35 @@ void main() {
     );
   });
 
+  test(
+    'restoring a point marks the restored state as the sync truth',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final service = RecoveryPointService(database);
+
+      await database.createNote(title: 'Nota', content: _delta('texto'));
+      final point = await service.capture('Antes de sincronizar');
+      await database.setSetting('lastSyncAt', '2025-01-01T00:00:00.000Z');
+      await database.setSetting(
+        'lastCloudSnapshotAt',
+        '2025-01-01T00:00:00.000Z',
+      );
+      await database.setSetting('syncRestoreWatermarkAt', '');
+      await database.setSetting('deviceId', 'aparelho-antigo');
+
+      await service.restore(point);
+
+      expect(await database.getSetting('deviceId'), isNull);
+      expect(await database.getSetting('syncRestoreWatermarkAt'), isNotNull);
+      expect(
+        DateTime.parse((await database.getSetting('lastSyncAt'))!),
+        isA<DateTime>(),
+      );
+      expect(await database.getSetting('lastCloudSnapshotAt'), '');
+    },
+  );
+
   test('keeps at most five points and deletes the oldest ones', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

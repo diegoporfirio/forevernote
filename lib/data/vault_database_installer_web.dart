@@ -116,6 +116,7 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
     final database = AppDatabase(WasmDatabase.opened(openedRaw));
     try {
       await document.restoreInto(database);
+      await markRestoredSyncState(database);
       await database.customSelect('SELECT count(*) FROM sqlite_master').get();
     } finally {
       await database.close();

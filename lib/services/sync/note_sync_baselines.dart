@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../../core/delta_utils.dart';
 import '../../data/app_database.dart';
 import '../backup/snapshot_document.dart';
 
@@ -214,6 +215,7 @@ class NoteSyncBaselines {
     SnapshotDocument document,
   ) {
     final noteSyncIds = _noteSyncIds(document);
+    final mediaUris = document.mediaDataUris();
     final notebookSyncIds = <int, String>{};
     final tagSyncIds = <int, String>{};
     for (final row in document.syncIds) {
@@ -268,12 +270,20 @@ class NoteSyncBaselines {
         continue;
       }
       final notebookLocalId = row['notebookId'];
+      // Captured documents store inline images as dehydrated `fnmedia:`
+      // references, while merged notes are hydrated back to data URIs. Hash
+      // the hydrated form so the baseline matches the note the merge compares
+      // against; otherwise every edit to a note with an image false-conflicts.
+      final rawContent = row['content'] as String? ?? '';
+      final content = mediaUris.isEmpty
+          ? rawContent
+          : hydrateMediaReferences(rawContent, mediaUris);
       record(
         baselines,
         syncId,
         hashNoteState(
           title: row['title'] as String? ?? '',
-          content: row['content'] as String? ?? '',
+          content: content,
           notebookSyncId: notebookLocalId is int
               ? notebookSyncIds[notebookLocalId]
               : null,
