@@ -87,20 +87,24 @@ class NotesFilterState {
   };
 
   factory NotesFilterState.fromJson(Map<String, dynamic> json) {
+    int? intOrNull(Object? value) => value is int ? value : null;
+    bool boolOr(Object? value, bool fallback) =>
+        value is bool ? value : fallback;
+    final query = json['query'];
     return NotesFilterState(
-      notebookId: json['notebookId'] as int?,
-      tagId: json['tagId'] as int?,
+      notebookId: intOrNull(json['notebookId']),
+      tagId: intOrNull(json['tagId']),
       view: switch (json['view']) {
         'pinned' => NotesView.pinned,
         'trash' => NotesView.trash,
         _ => NotesView.all,
       },
-      query: json['query'] as String? ?? '',
-      noNotebook: json['noNotebook'] as bool? ?? false,
-      noTag: json['noTag'] as bool? ?? false,
-      hasAttachments: json['hasAttachments'] as bool? ?? false,
-      overdueReminder: json['overdueReminder'] as bool? ?? false,
-      updatedWithinDays: json['updatedWithinDays'] as int?,
+      query: query is String ? query : '',
+      noNotebook: boolOr(json['noNotebook'], false),
+      noTag: boolOr(json['noTag'], false),
+      hasAttachments: boolOr(json['hasAttachments'], false),
+      overdueReminder: boolOr(json['overdueReminder'], false),
+      updatedWithinDays: intOrNull(json['updatedWithinDays']),
       sort: switch (json['sort']) {
         'updatedAsc' => NoteSortOrder.updatedAsc,
         'createdDesc' => NoteSortOrder.createdDesc,
@@ -130,9 +134,11 @@ class SavedSearch {
 
   factory SavedSearch.fromJson(Map<String, dynamic> json) {
     final rawFilter = json['filter'];
+    final id = json['id'];
+    final name = json['name'];
     return SavedSearch(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
+      id: id is String ? id : '',
+      name: name is String ? name : '',
       filter: NotesFilterState.fromJson(
         rawFilter is Map
             ? rawFilter.cast<String, dynamic>()
@@ -241,6 +247,11 @@ class SavedSearchesController extends AsyncNotifier<List<SavedSearch>> {
     }
   }
 
+  Future<List<SavedSearch>> _current() async {
+    final loaded = state.value;
+    return loaded ?? await future;
+  }
+
   Future<SavedSearch> save({
     required String name,
     required NotesFilterState filter,
@@ -249,7 +260,7 @@ class SavedSearchesController extends AsyncNotifier<List<SavedSearch>> {
     if (trimmed.isEmpty) {
       throw ArgumentError.value(name, 'name', 'must not be empty');
     }
-    final current = state.value ?? const <SavedSearch>[];
+    final current = await _current();
     final entry = SavedSearch(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       name: trimmed,
@@ -261,7 +272,7 @@ class SavedSearchesController extends AsyncNotifier<List<SavedSearch>> {
   }
 
   Future<void> remove(String id) async {
-    final current = state.value ?? const <SavedSearch>[];
+    final current = await _current();
     await _persist(current.where((item) => item.id != id).toList());
   }
 

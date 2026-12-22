@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.17] - 2026-12-21
+
+### Reliability
+
+- Tag and notebook first-use creation is serialized, so concurrent callers can
+  no longer trip the tag UNIQUE constraint or create duplicate notebooks.
+- App preferences (theme, locale, auto-lock, privacy, sync settings) and backup
+  bookkeeping are written as internal operations: toggling a setting or saving
+  a backup no longer marks pending sync/local changes. Failed preference writes
+  roll back their optimistic UI state.
+- Saved searches now wait for the initial load before saving/removing (preventing
+  stored searches from being overwritten on startup), tolerate malformed setting
+  rows, and report write failures instead of throwing.
+- Backup restore onboarding rejects oversized local/Drive backups earlier,
+  guards re-entry and disables credential fields while restoring.
+- Vault metadata parsing converts malformed JSON value types into a
+  `FormatException` instead of leaking `TypeError` from untrusted backup headers.
+- Reminder edit dialog shows the edit title/error, and tag picker/reminder/
+  history deletion failures are reported without unhandled async errors.
+
+### Fixed
+
+- Link insertion validates against the shared URL policy (blocked schemes such
+  as `tel:`/`javascript:` are no longer stored as broken links), and invalid
+  stored YouTube video IDs are rejected before opening the player; insertion
+  index/length are clamped to the document.
+- Attachment names are sanitized on file/bytes ingest, attachment save, and
+  sync merge; extracted attachment text truncation is surrogate-safe.
+- Version bumped to `0.22.17+43`.
+
 ## [0.22.16] - 2026-12-21
 
 ### Fixed

@@ -940,6 +940,7 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Cabeçalho de backup truncado.': 'Truncated backup header.',
 
+  'Metadados do cofre inválidos.': 'Invalid vault metadata.',
   'Metadados do cofre não encontrados.': 'Vault metadata not found.',
   'Tipo de arquivo de backup inválido.': 'Invalid backup file type.',
   'Este arquivo é um delta de sincronização e não pode ser restaurado como backup completo.':
@@ -1176,8 +1177,12 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Lembrete criado.': 'Reminder created.',
 
+  'Não foi possível salvar a busca: {error}':
+      'Could not save the search: {error}',
   'Não foi possível criar o lembrete: {error}':
       'Could not create the reminder: {error}',
+  'Não foi possível atualizar o lembrete: {error}':
+      'Could not update the reminder: {error}',
 
   'O aviso aparece no aparelho mesmo com o app fechado, quando as notificações estiverem permitidas.': 'The alert appears on the device even when the app is closed, if notifications are allowed.',
 

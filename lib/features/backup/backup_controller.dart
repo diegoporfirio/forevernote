@@ -1281,13 +1281,19 @@ class BackupController extends Notifier<BackupState> {
   }
 
   Future<Uint8List> buildBackupBytes(VaultSession session) async {
-    final document = await SnapshotDocument.capture(_db);
+    // Capturing assigns missing sync IDs/device ID bookkeeping; it must not
+    // look like a user edit to auto-sync.
+    final document = await _db.runInternalWrite(
+      () => SnapshotDocument.capture(_db),
+    );
     return _sealSnapshot(document, session);
   }
 
   /// Streams a sealed backup file with bounded memory for folder backups.
   Stream<List<int>> buildBackupStream(VaultSession session) async* {
-    final document = await SnapshotDocument.capture(_db);
+    final document = await _db.runInternalWrite(
+      () => SnapshotDocument.capture(_db),
+    );
     yield* SnapshotFile.sealStream(
       document: document,
       metadata: session.metadata,
@@ -1297,7 +1303,9 @@ class BackupController extends Notifier<BackupState> {
 
   Future<void> markLocalBackup(int bytes) async {
     final now = DateTime.now();
-    await _db.setSetting('lastBackupAt', now.toUtc().toIso8601String());
+    await _db.runInternalWrite(
+      () => _db.setSetting('lastBackupAt', now.toUtc().toIso8601String()),
+    );
     state = state.copyWith(
       lastBackupAt: now,
       message: AppStrings.tr(

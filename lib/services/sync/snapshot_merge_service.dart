@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/delta_utils.dart';
+import '../../core/safe_file_name.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../backup/snapshot_document.dart';
@@ -1150,7 +1151,7 @@ class SnapshotMergeService {
           local.tombstoneAt('attachment', remoteId) != null) {
         continue;
       }
-      final name = row['name'] as String? ?? 'anexo';
+      final name = safeAttachmentFileName(row['name'] as String? ?? 'anexo');
       final size = row['size'] as int? ?? bytes.length;
       final rowSha256 = row['sha256'] as String? ?? '';
       final key = '$rowSha256|$name|$size';

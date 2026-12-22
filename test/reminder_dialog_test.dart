@@ -148,6 +148,61 @@ void main() {
     await _closeDialogTest(tester, database);
   });
 
+  testWidgets('edit dialog is titled as editing and prefilled', (tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final service = ReminderService(
+      database: database,
+      scheduler: _FailingScheduler(),
+    );
+    final note = await _createNote(tester, database);
+    final reminder = await tester.runAsync(
+      () => database.createReminder(
+        noteId: note.id,
+        remindAt: DateTime.now().add(const Duration(days: 1)),
+        message: 'Mensagem existente',
+      ),
+    );
+    expect(reminder, isNotNull);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          reminderServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () =>
+                    showEditReminderDialog(context, ref, reminder!, note.title),
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Editar lembrete'), findsOneWidget);
+    expect(find.text('Adicionar lembrete'), findsNothing);
+    expect(find.text('Mensagem existente'), findsOneWidget);
+
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    await _closeDialogTest(tester, database);
+  });
+
   testWidgets('opens with message and recurrence fields and cancel closes it', (
     tester,
   ) async {

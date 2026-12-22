@@ -137,6 +137,51 @@ void main() {
     expect(second.read(savedSearchesProvider).value, isEmpty);
   });
 
+  test('saved searches tolerate malformed setting rows', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    await database.setSetting(
+      SavedSearchesController.settingsKey,
+      '[{"id":1,"name":2,"filter":{"notebookId":"x","query":3}},'
+      '{"id":"ok","name":"Válida","filter":{"hasAttachments":true}},'
+      '{"id":"ok2","name":"Fallback",'
+      '"filter":{"notebookId":"x","query":3,"hasAttachments":true}}]',
+    );
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(database)],
+    );
+    addTearDown(container.dispose);
+    final loaded = await container.read(savedSearchesProvider.future);
+    expect(loaded, hasLength(2));
+    expect(loaded.first.id, 'ok');
+    expect(loaded.first.filter.hasAttachments, isTrue);
+    final fallback = loaded.last;
+    expect(fallback.filter.notebookId, isNull);
+    expect(fallback.filter.query, '');
+    expect(fallback.filter.hasAttachments, isTrue);
+  });
+
+  test(
+    'save waits for the initial load instead of dropping stored rows',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      await database.setSetting(
+        SavedSearchesController.settingsKey,
+        '[{"id":"old","name":"Antiga","filter":{}}]',
+      );
+      final container = ProviderContainer(
+        overrides: [databaseProvider.overrideWithValue(database)],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(savedSearchesProvider.notifier)
+          .save(name: 'Nova', filter: const NotesFilterState(noTag: true));
+      final loaded = await container.read(savedSearchesProvider.future);
+      expect(loaded.map((item) => item.name), containsAll(['Antiga', 'Nova']));
+    },
+  );
+
   testWidgets('filter dialog applies structural filters and saves a search', (
     tester,
   ) async {

@@ -521,6 +521,11 @@ void main() {
       );
       await _waitUntilReady(container);
       final controller = container.read(backupControllerProvider.notifier);
+      final localUpdates = <Object>[];
+      final updatesSubscription = database.localTableUpdates().listen(
+        localUpdates.add,
+      );
+      addTearDown(updatesSubscription.cancel);
       final builder = BytesBuilder(copy: false);
       var chunks = 0;
       await for (final chunk in controller.buildBackupStream(session)) {
@@ -528,6 +533,13 @@ void main() {
         builder.add(chunk);
       }
       expect(chunks, greaterThan(1));
+      await controller.markLocalBackup(999);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        localUpdates,
+        isEmpty,
+        reason: 'backup bookkeeping must not mark local changes for sync',
+      );
 
       final parsed = SnapshotFile.parse(builder.takeBytes());
       final document = await parsed.decrypt(creation.masterKey);

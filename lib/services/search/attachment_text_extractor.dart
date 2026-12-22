@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../core/text_truncation.dart';
 import '../../data/app_database.dart';
 import 'ocr_service.dart';
 import 'page_start.dart';
@@ -99,8 +100,6 @@ class AttachmentTextExtractor implements AttachmentExtractor {
 
   String _limit(String value) {
     final text = normalizeExtractedText(value);
-    return text.length <= maxStoredChars
-        ? text
-        : text.substring(0, maxStoredChars);
+    return truncateText(text, maxStoredChars);
   }
 }

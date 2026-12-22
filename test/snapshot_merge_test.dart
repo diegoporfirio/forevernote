@@ -64,6 +64,28 @@ void main() {
     expect(bAttachments.single.bytes, [1, 2, 3]);
   });
 
+  test('sanitizes untrusted attachment names during merge', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+    final noteId = await a.createNote(title: 'Nome hostil');
+    await a.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'anexo-hostil',
+        noteId: noteId,
+        name: '../../evil?.bin',
+        mimeType: 'application/octet-stream',
+        size: 3,
+        sha256:
+            '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    expect((await b.allAttachments()).single.name, 'evil_.bin');
+  });
+
   test('creates a conflict copy when both sides edited', () async {
     final a = AppDatabase(NativeDatabase.memory());
     final b = AppDatabase(NativeDatabase.memory());

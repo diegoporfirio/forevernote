@@ -80,6 +80,39 @@ class _YoutubeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    if (!_videoIdPattern.hasMatch(videoId)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Material(
+            color: palette.surfaceMuted,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.smart_display_outlined,
+                    size: 20,
+                    color: palette.inkMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      context.tr('Link do YouTube inválido.'),
+                      style: context.texts.bodySmall?.copyWith(
+                        color: palette.inkMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: ConstrainedBox(
@@ -177,12 +210,15 @@ Future<void> showInsertYoutubeDialog(
     return;
   }
   final selection = controller.selection;
-  final index = selection.isValid
-      ? selection.start
-      : controller.document.length;
-  final length = selection.isValid && !selection.isCollapsed
+  final maxIndex = controller.document.length;
+  final rawIndex = selection.isValid ? selection.start : maxIndex;
+  final index = rawIndex < 0 ? 0 : (rawIndex > maxIndex ? maxIndex : rawIndex);
+  final rawLength = selection.isValid && !selection.isCollapsed
       ? selection.end - selection.start
       : 0;
+  final length = rawLength < 0
+      ? 0
+      : (index + rawLength > maxIndex ? maxIndex - index : rawLength);
   controller.replaceText(
     index,
     length,
@@ -195,6 +231,10 @@ Future<void> showYoutubePlayerDialog(
   BuildContext context,
   String videoId,
 ) async {
+  if (!_videoIdPattern.hasMatch(videoId)) {
+    showAppSnack(context, context.tr('Link do YouTube inválido.'), error: true);
+    return;
+  }
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) {
     await showDialog<void>(
       context: context,
@@ -203,7 +243,7 @@ Future<void> showYoutubePlayerDialog(
     );
     return;
   }
-  final uri = Uri.parse('https://www.youtube.com/watch?v=$videoId');
+  final uri = Uri.https('www.youtube.com', '/watch', {'v': videoId});
   final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!opened && context.mounted) {
     showAppSnack(

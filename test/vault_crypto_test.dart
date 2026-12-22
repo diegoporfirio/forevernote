@@ -150,6 +150,20 @@ void main() {
           () => VaultMetadata.fromJson(invalidJson),
           throwsA(isA<FormatException>()),
         );
+
+        // Wrong JSON value types from an untrusted backup/header must fail
+        // as a FormatException rather than a raw TypeError.
+        final wrongTypes = Map<String, dynamic>.from(json)..['version'] = '1';
+        expect(
+          () => VaultMetadata.fromJson(wrongTypes),
+          throwsA(isA<FormatException>()),
+        );
+        final badKdf = Map<String, dynamic>.from(json)
+          ..['kdf'] = {'salt': 'not-base64!!'};
+        expect(
+          () => VaultMetadata.fromJson(badKdf),
+          throwsA(isA<FormatException>()),
+        );
       },
     );
 

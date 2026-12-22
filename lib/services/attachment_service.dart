@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'package:uuid/uuid.dart';
 
+import '../core/safe_file_name.dart';
 import 'search/search_index_service.dart';
 
 import '../core/delta_utils.dart';
@@ -56,7 +57,7 @@ class AttachmentService {
         ),
       );
     }
-    final name = file.name.isEmpty ? 'anexo' : file.name;
+    final name = safeAttachmentFileName(file.name, fallback: 'anexo');
     final mime = file.mimeType ?? _mimeFromName(name);
     final attachment = await _insertAttachment(
       noteId: noteId,
@@ -114,7 +115,7 @@ class AttachmentService {
     }
     return _insertAttachment(
       noteId: noteId,
-      name: name,
+      name: safeAttachmentFileName(name, fallback: 'anexo'),
       mimeType: mimeType,
       bytes: bytes,
     );
@@ -122,7 +123,7 @@ class AttachmentService {
 
   Future<void> saveAttachment(Attachment attachment) async {
     await FileSaver.instance.saveAs(
-      name: attachment.name,
+      name: safeAttachmentFileName(attachment.name, fallback: 'anexo'),
       bytes: attachment.bytes,
       mimeType: MimeType.custom,
       customMimeType: attachment.mimeType,

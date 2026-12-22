@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_providers.dart';
+import '../../core/non_fatal_errors.dart';
+import '../../data/app_database.dart';
+
+/// App preferences are local-only bookkeeping: persist them outside the
+/// local-change stream so toggling a setting does not mark pending sync.
+Future<void> _writeSetting(AppDatabase database, String key, String value) {
+  return database.runInternalWrite(() => database.setSetting(key, value));
+}
 
 // -----------------------------------------------------------------------------
 // Theme
@@ -44,10 +52,23 @@ class ThemeModeController extends Notifier<ThemeMode> {
   }
 
   Future<void> setMode(ThemeMode mode) async {
+    final previousLoaded = _loaded;
+    final previous = _current;
     _loaded = true;
     _current = mode;
     state = mode;
-    await ref.read(databaseProvider).setSetting('themeMode', mode.name);
+    try {
+      await _writeSetting(ref.read(databaseProvider), 'themeMode', mode.name);
+    } catch (error, stackTrace) {
+      _loaded = previousLoaded;
+      _current = previous;
+      state = previous;
+      NonFatalErrors.report(
+        error,
+        context: 'settings:theme',
+        stackTrace: stackTrace,
+      );
+    }
   }
 }
 
@@ -76,8 +97,18 @@ class LocaleModeController extends AsyncNotifier<AppLocaleMode> {
   }
 
   Future<void> setMode(AppLocaleMode mode) async {
+    final previous = state;
     state = AsyncData(mode);
-    await ref.read(databaseProvider).setSetting('localeMode', mode.name);
+    try {
+      await _writeSetting(ref.read(databaseProvider), 'localeMode', mode.name);
+    } catch (error, stackTrace) {
+      state = previous;
+      NonFatalErrors.report(
+        error,
+        context: 'settings:locale',
+        stackTrace: stackTrace,
+      );
+    }
   }
 }
 
@@ -124,18 +155,42 @@ class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
   Future<void> setMinutes(int minutes) async {
     final current = state.value ?? const AutoLockSettings();
     final normalized = minutes.clamp(0, 240).toInt();
+    final previous = state;
     state = AsyncData(current.copyWith(minutes: normalized));
-    await ref
-        .read(databaseProvider)
-        .setSetting('autoLockMinutes', '$normalized');
+    try {
+      await _writeSetting(
+        ref.read(databaseProvider),
+        'autoLockMinutes',
+        '$normalized',
+      );
+    } catch (error, stackTrace) {
+      state = previous;
+      NonFatalErrors.report(
+        error,
+        context: 'settings:auto-lock-minutes',
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> setLockOnBackground(bool value) async {
     final current = state.value ?? const AutoLockSettings();
+    final previous = state;
     state = AsyncData(current.copyWith(lockOnBackground: value));
-    await ref
-        .read(databaseProvider)
-        .setSetting('autoLockOnBackground', value ? 'true' : 'false');
+    try {
+      await _writeSetting(
+        ref.read(databaseProvider),
+        'autoLockOnBackground',
+        value ? 'true' : 'false',
+      );
+    } catch (error, stackTrace) {
+      state = previous;
+      NonFatalErrors.report(
+        error,
+        context: 'settings:auto-lock-background',
+        stackTrace: stackTrace,
+      );
+    }
   }
 }
 
@@ -190,18 +245,42 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
 
   Future<void> setBlockScreenshots(bool value) async {
     final current = state.value ?? const PrivacySettings();
+    final previous = state;
     state = AsyncData(current.copyWith(blockScreenshots: value));
-    await ref
-        .read(databaseProvider)
-        .setSetting(blockScreenshotsKey, value ? 'true' : 'false');
+    try {
+      await _writeSetting(
+        ref.read(databaseProvider),
+        blockScreenshotsKey,
+        value ? 'true' : 'false',
+      );
+    } catch (error, stackTrace) {
+      state = previous;
+      NonFatalErrors.report(
+        error,
+        context: 'settings:block-screenshots',
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> setShowReminderContent(bool value) async {
     final current = state.value ?? const PrivacySettings();
+    final previous = state;
     state = AsyncData(current.copyWith(showReminderContent: value));
-    await ref
-        .read(databaseProvider)
-        .setSetting(reminderShowContentKey, value ? 'true' : 'false');
+    try {
+      await _writeSetting(
+        ref.read(databaseProvider),
+        reminderShowContentKey,
+        value ? 'true' : 'false',
+      );
+    } catch (error, stackTrace) {
+      state = previous;
+      NonFatalErrors.report(
+        error,
+        context: 'settings:reminder-content',
+        stackTrace: stackTrace,
+      );
+    }
   }
 }
 
@@ -278,55 +357,76 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     );
   }
 
-  Future<void> setAutoSyncOnOpen(bool value) async {
-    final current = state.value ?? const SyncSettings();
-    state = AsyncData(current.copyWith(autoSyncOnOpen: value));
-    await ref
-        .read(databaseProvider)
-        .setSetting('autoSyncOnOpen', value ? 'true' : 'false');
+  Future<void> _apply(SyncSettings next, String key, String value) async {
+    final previous = state;
+    state = AsyncData(next);
+    try {
+      await _writeSetting(ref.read(databaseProvider), key, value);
+    } catch (error, stackTrace) {
+      state = previous;
+      NonFatalErrors.report(
+        error,
+        context: 'settings:sync',
+        stackTrace: stackTrace,
+      );
+    }
   }
 
-  Future<void> setAutoSyncOnChange(bool value) async {
+  Future<void> setAutoSyncOnOpen(bool value) {
     final current = state.value ?? const SyncSettings();
-    state = AsyncData(current.copyWith(autoSyncOnChange: value));
-    await ref
-        .read(databaseProvider)
-        .setSetting('autoSyncOnChange', value ? 'true' : 'false');
+    return _apply(
+      current.copyWith(autoSyncOnOpen: value),
+      'autoSyncOnOpen',
+      value ? 'true' : 'false',
+    );
   }
 
-  Future<void> setAutoSyncInterval(int minutes) async {
+  Future<void> setAutoSyncOnChange(bool value) {
+    final current = state.value ?? const SyncSettings();
+    return _apply(
+      current.copyWith(autoSyncOnChange: value),
+      'autoSyncOnChange',
+      value ? 'true' : 'false',
+    );
+  }
+
+  Future<void> setAutoSyncInterval(int minutes) {
     final current = state.value ?? const SyncSettings();
     final normalized = minutes.clamp(0, 120).toInt();
-    state = AsyncData(current.copyWith(autoSyncIntervalMinutes: normalized));
-    await ref
-        .read(databaseProvider)
-        .setSetting('autoSyncIntervalMinutes', '$normalized');
+    return _apply(
+      current.copyWith(autoSyncIntervalMinutes: normalized),
+      'autoSyncIntervalMinutes',
+      '$normalized',
+    );
   }
 
-  Future<void> setSyncIntegrityCheck(bool value) async {
+  Future<void> setSyncIntegrityCheck(bool value) {
     final current = state.value ?? const SyncSettings();
-    state = AsyncData(current.copyWith(syncIntegrityCheck: value));
-    await ref
-        .read(databaseProvider)
-        .setSetting('syncIntegrityCheck', value ? 'true' : 'false');
+    return _apply(
+      current.copyWith(syncIntegrityCheck: value),
+      'syncIntegrityCheck',
+      value ? 'true' : 'false',
+    );
   }
 
-  Future<void> setDeltaRetention(int days) async {
+  Future<void> setDeltaRetention(int days) {
     final current = state.value ?? const SyncSettings();
     final normalized = days.clamp(0, 3650).toInt();
-    state = AsyncData(current.copyWith(deltaRetentionDays: normalized));
-    await ref
-        .read(databaseProvider)
-        .setSetting('deltaRetentionDays', '$normalized');
+    return _apply(
+      current.copyWith(deltaRetentionDays: normalized),
+      'deltaRetentionDays',
+      '$normalized',
+    );
   }
 
-  Future<void> setBackupRetention(int value) async {
+  Future<void> setBackupRetention(int value) {
     final current = state.value ?? const SyncSettings();
     final normalized = value.clamp(0, 500).toInt();
-    state = AsyncData(current.copyWith(backupRetention: normalized));
-    await ref
-        .read(databaseProvider)
-        .setSetting('backupRetentionCount', '$normalized');
+    return _apply(
+      current.copyWith(backupRetention: normalized),
+      'backupRetentionCount',
+      '$normalized',
+    );
   }
 }
 

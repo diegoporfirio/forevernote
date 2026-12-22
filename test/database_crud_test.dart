@@ -76,6 +76,26 @@ void main() {
       expect(await db.watchNoteTags(noteId).first, isEmpty);
     });
 
+    test('concurrent ensureTag/ensureNotebook create a single row', () async {
+      final tags = await Future.wait([
+        for (var index = 0; index < 4; index++) db.ensureTag('Concorrente'),
+      ]);
+      expect(tags.map((tag) => tag.id).toSet(), hasLength(1));
+      expect(
+        (await db.allTags()).where((tag) => tag.name == 'Concorrente'),
+        hasLength(1),
+      );
+
+      final notebookIds = await Future.wait([
+        for (var index = 0; index < 4; index++) db.ensureNotebook('Importadas'),
+      ]);
+      expect(notebookIds.toSet(), hasLength(1));
+      expect(
+        (await db.allNotebooks()).where((row) => row.name == 'Importadas'),
+        hasLength(1),
+      );
+    });
+
     test('attachments, settings, and a stable deviceId', () async {
       final noteId = await db.createNote(title: 'Com anexo');
       await db.insertAttachment(

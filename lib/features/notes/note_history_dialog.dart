@@ -144,7 +144,21 @@ class _NoteHistoryDialog extends ConsumerWidget {
     WidgetRef ref,
     NoteVersionSummary version,
   ) async {
-    await ref.read(databaseProvider).deleteNoteVersions([version.id]);
+    try {
+      await ref.read(databaseProvider).deleteNoteVersions([version.id]);
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     if (context.mounted) {
       showAppSnack(context, context.tr('Checkpoint excluído.'));
     }
@@ -172,18 +186,32 @@ class _NoteHistoryDialog extends ConsumerWidget {
       return;
     }
     // Load the full snapshot only after the user confirms the restore.
-    final stored = await database.getNoteVersion(version.id);
-    if (stored == null) {
+    try {
+      final stored = await database.getNoteVersion(version.id);
+      if (stored == null) {
+        if (context.mounted) {
+          showAppSnack(
+            context,
+            context.tr('Esta versão não está mais disponível.'),
+            error: true,
+          );
+        }
+        return;
+      }
+      await database.restoreNoteVersion(stored);
+    } catch (error) {
       if (context.mounted) {
         showAppSnack(
           context,
-          context.tr('Esta versão não está mais disponível.'),
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
           error: true,
         );
       }
       return;
     }
-    await database.restoreNoteVersion(stored);
     if (context.mounted) {
       Navigator.of(context).pop(true);
     }

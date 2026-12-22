@@ -96,7 +96,23 @@ void main() {
     },
   );
 
-  test('normalizes and limits extracted text', () {
+  test('normalizes and limits extracted text', () async {
     expect(normalizeExtractedText('  a   b\n\n\n\nc  '), 'a b\n\nc');
+    final longText = '${'a' * (AttachmentTextExtractor.maxStoredChars - 1)}😀';
+    final extractor = AttachmentTextExtractor(
+      pdf: _FakePdf(
+        PdfExtractionResult(text: longText, pageCount: 1, usedOcr: false),
+      ),
+      ocr: const NoopOcrService(),
+    );
+    final result = await extractor.extract(
+      _attachment('longo.pdf', 'application/pdf'),
+    );
+    expect(result.text.length, AttachmentTextExtractor.maxStoredChars - 1);
+    expect(
+      result.text.codeUnits.any((unit) => unit >= 0xD800 && unit <= 0xDFFF),
+      isFalse,
+      reason: 'truncation must not leave a lone surrogate',
+    );
   });
 }

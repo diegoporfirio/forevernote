@@ -43,6 +43,7 @@ class _BulkTagPickerDialog extends ConsumerStatefulWidget {
 class _BulkTagPickerDialogState extends ConsumerState<_BulkTagPickerDialog> {
   final Set<int> _selected = {};
   final _newTagController = TextEditingController();
+  bool _adding = false;
 
   @override
   void dispose() {
@@ -51,6 +52,9 @@ class _BulkTagPickerDialogState extends ConsumerState<_BulkTagPickerDialog> {
   }
 
   Future<void> _addTag() async {
+    if (_adding) {
+      return;
+    }
     final name = _newTagController.text.trim();
     if (name.isEmpty) {
       return;
@@ -65,11 +69,13 @@ class _BulkTagPickerDialogState extends ConsumerState<_BulkTagPickerDialog> {
       }
       return;
     }
+    setState(() => _adding = true);
     final Tag tag;
     try {
       tag = await ref.read(databaseProvider).ensureTag(name);
     } catch (_) {
       if (mounted) {
+        setState(() => _adding = false);
         showAppSnack(
           context,
           context.tr('Não foi possível criar a tag.'),
@@ -82,6 +88,7 @@ class _BulkTagPickerDialogState extends ConsumerState<_BulkTagPickerDialog> {
       return;
     }
     setState(() {
+      _adding = false;
       _selected.add(tag.id);
       _newTagController.clear();
     });
@@ -132,17 +139,18 @@ class _BulkTagPickerDialogState extends ConsumerState<_BulkTagPickerDialog> {
                 Expanded(
                   child: TextField(
                     controller: _newTagController,
+                    enabled: !_adding,
                     maxLength: 60,
                     decoration: InputDecoration(
                       labelText: context.tr('Criar tag'),
                       isDense: true,
                     ),
-                    onSubmitted: (_) => _addTag(),
+                    onSubmitted: _adding ? null : (_) => _addTag(),
                   ),
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  onPressed: _addTag,
+                  onPressed: _adding ? null : _addTag,
                   tooltip: context.tr('Adicionar tag'),
                   icon: const Icon(Icons.add),
                 ),
@@ -181,6 +189,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
   late Set<int> _selected;
   final _newTagController = TextEditingController();
   bool _saving = false;
+  bool _adding = false;
 
   @override
   void initState() {
@@ -195,6 +204,9 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
   }
 
   Future<void> _addTag() async {
+    if (_adding || _saving) {
+      return;
+    }
     final name = _newTagController.text.trim();
     if (name.isEmpty) {
       return;
@@ -209,11 +221,13 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
       }
       return;
     }
+    setState(() => _adding = true);
     final Tag tag;
     try {
       tag = await ref.read(databaseProvider).ensureTag(name);
     } catch (_) {
       if (mounted) {
+        setState(() => _adding = false);
         showAppSnack(
           context,
           context.tr('Não foi possível criar a tag.'),
@@ -226,12 +240,16 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
       return;
     }
     setState(() {
+      _adding = false;
       _selected.add(tag.id);
       _newTagController.clear();
     });
   }
 
   Future<void> _apply() async {
+    if (_saving || _adding) {
+      return;
+    }
     setState(() => _saving = true);
     try {
       await ref
@@ -299,17 +317,18 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
                 Expanded(
                   child: TextField(
                     controller: _newTagController,
+                    enabled: !_saving && !_adding,
                     maxLength: 60,
                     decoration: InputDecoration(
                       labelText: context.tr('Criar tag'),
                       isDense: true,
                     ),
-                    onSubmitted: (_) => _addTag(),
+                    onSubmitted: _saving || _adding ? null : (_) => _addTag(),
                   ),
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  onPressed: _addTag,
+                  onPressed: _saving || _adding ? null : _addTag,
                   tooltip: context.tr('Adicionar tag'),
                   icon: const Icon(Icons.add),
                 ),
@@ -324,7 +343,7 @@ class _TagPickerDialogState extends ConsumerState<_TagPickerDialog> {
           child: Text(context.tr('Cancelar')),
         ),
         FilledButton(
-          onPressed: _saving ? null : _apply,
+          onPressed: _saving || _adding ? null : _apply,
           child: _saving
               ? const SizedBox(
                   width: 18,

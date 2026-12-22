@@ -338,6 +338,16 @@ void main() {
       isNull,
     );
 
+    await tester.enterText(find.byType(TextField).at(1), 'tel:+5511999999999');
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Inserir'))
+          .onPressed,
+      isNull,
+      reason: 'schemes blocked by the shared URL policy must not be inserted',
+    );
+
     await tester.enterText(find.byType(TextField).at(1), 'https://exemplo.com');
     await tester.pump();
     expect(

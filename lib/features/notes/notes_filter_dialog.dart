@@ -50,11 +50,24 @@ class _NotesFilterDialogState extends ConsumerState<_NotesFilterDialog> {
     if (name == null || name.trim().isEmpty) {
       return;
     }
-    await ref
-        .read(savedSearchesProvider.notifier)
-        .save(name: name.trim(), filter: _filter);
-    if (mounted) {
-      showAppSnack(context, context.tr('Busca salva.'));
+    try {
+      await ref
+          .read(savedSearchesProvider.notifier)
+          .save(name: name.trim(), filter: _filter);
+      if (mounted) {
+        showAppSnack(context, context.tr('Busca salva.'));
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível salvar a busca: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
     }
   }
 
@@ -204,9 +217,23 @@ class _NotesFilterDialogState extends ConsumerState<_NotesFilterDialog> {
                         tooltip: context.tr('Excluir busca'),
                         icon: const Icon(Icons.close, size: 16),
                         onPressed: () async {
-                          await ref
-                              .read(savedSearchesProvider.notifier)
-                              .remove(search.id);
+                          try {
+                            await ref
+                                .read(savedSearchesProvider.notifier)
+                                .remove(search.id);
+                          } catch (error) {
+                            if (context.mounted) {
+                              showAppSnack(
+                                context,
+                                AppStrings.tr(
+                                  'Não foi possível concluir a ação: {error}',
+                                  args: {'error': error},
+                                ),
+                                error: true,
+                              );
+                            }
+                            return;
+                          }
                           if (context.mounted) {
                             showAppSnack(
                               context,

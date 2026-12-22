@@ -188,36 +188,44 @@ class VaultMetadata {
   };
 
   factory VaultMetadata.fromJson(Map<String, dynamic> json) {
-    final version = json['version'] as int;
-    if (version != currentVersion) {
-      throw FormatException(
-        AppStrings.tr(
-          'Versão de cofre não suportada ({version}).',
-          args: {'version': version},
+    try {
+      final version = json['version'] as int;
+      if (version != currentVersion) {
+        throw FormatException(
+          AppStrings.tr(
+            'Versão de cofre não suportada ({version}).',
+            args: {'version': version},
+          ),
+        );
+      }
+      final vaultId = json['vaultId'] as String;
+      if (vaultId.isEmpty || vaultId.length > 128) {
+        throw _formatError('Identificador de cofre inválido.');
+      }
+      final metadataVersion = json['metadataVersion'] as int? ?? 1;
+      if (metadataVersion < 1 || metadataVersion > 1000000000) {
+        throw _formatError('Versão dos metadados do cofre inválida.');
+      }
+      return VaultMetadata(
+        version: version,
+        metadataVersion: metadataVersion,
+        vaultId: vaultId,
+        createdAt: DateTime.parse(json['createdAt'] as String),
+        kdf: KdfParams.fromJson(json['kdf'] as Map<String, dynamic>),
+        passwordKey: WrappedKey.fromJson(
+          json['passwordKey'] as Map<String, dynamic>,
+        ),
+        recoveryKey: WrappedKey.fromJson(
+          json['recoveryKey'] as Map<String, dynamic>,
         ),
       );
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      // Untrusted JSON (backup headers, vault.json) must fail as a
+      // FormatException, never as a raw TypeError/RangeError.
+      throw _formatError('Metadados do cofre inválidos.');
     }
-    final vaultId = json['vaultId'] as String;
-    if (vaultId.isEmpty || vaultId.length > 128) {
-      throw _formatError('Identificador de cofre inválido.');
-    }
-    final metadataVersion = json['metadataVersion'] as int? ?? 1;
-    if (metadataVersion < 1 || metadataVersion > 1000000000) {
-      throw _formatError('Versão dos metadados do cofre inválida.');
-    }
-    return VaultMetadata(
-      version: version,
-      metadataVersion: metadataVersion,
-      vaultId: vaultId,
-      createdAt: DateTime.parse(json['createdAt'] as String),
-      kdf: KdfParams.fromJson(json['kdf'] as Map<String, dynamic>),
-      passwordKey: WrappedKey.fromJson(
-        json['passwordKey'] as Map<String, dynamic>,
-      ),
-      recoveryKey: WrappedKey.fromJson(
-        json['recoveryKey'] as Map<String, dynamic>,
-      ),
-    );
   }
 }
 

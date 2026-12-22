@@ -178,7 +178,9 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
         setState(() {
           _busy = false;
           _error = AppStrings.tr(
-            'Não foi possível criar o lembrete: {error}',
+            widget.existing != null
+                ? 'Não foi possível atualizar o lembrete: {error}'
+                : 'Não foi possível criar o lembrete: {error}',
             args: {'error': error},
           );
         });
@@ -195,7 +197,11 @@ class _ReminderDialogState extends ConsumerState<_ReminderDialog> {
     return PopScope(
       canPop: !_busy,
       child: AlertDialog(
-        title: Text(context.tr('Adicionar lembrete')),
+        title: Text(
+          context.tr(
+            widget.existing != null ? 'Editar lembrete' : 'Adicionar lembrete',
+          ),
+        ),
         content: SizedBox(
           width: 440,
           // Scrollable so an inline error message can never overflow the

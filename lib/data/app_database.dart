@@ -623,15 +623,17 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Notebook>> allNotebooks() => select(notebooks).get();
 
-  Future<int> ensureNotebook(String rawName) async {
+  Future<int> ensureNotebook(String rawName) {
     final name = rawName.trim().isEmpty ? 'Importadas' : rawName.trim();
-    final existing = await (select(
-      notebooks,
-    )..where((t) => t.name.equals(name))).getSingleOrNull();
-    if (existing != null) {
-      return existing.id;
-    }
-    return createNotebook(name);
+    return transaction(() async {
+      final existing = await (select(
+        notebooks,
+      )..where((t) => t.name.equals(name))).getSingleOrNull();
+      if (existing != null) {
+        return existing.id;
+      }
+      return createNotebook(name);
+    });
   }
 
   Future<int> createNotebook(String name, {String? color}) {
@@ -1604,18 +1606,23 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Tag>> allTags() => select(tags).get();
 
-  Future<Tag> ensureTag(String rawName) async {
+  Future<Tag> ensureTag(String rawName) {
     final name = rawName.trim();
-    final existing = await (select(
-      tags,
-    )..where((t) => t.name.equals(name))).getSingleOrNull();
-    if (existing != null) {
-      return existing;
-    }
-    final id = await into(tags).insert(
-      TagsCompanion.insert(name: name, updatedAt: Value(DateTime.now())),
-    );
-    return (select(tags)..where((t) => t.id.equals(id))).getSingle();
+    // Serialized lookup+insert: concurrent callers for the same new tag must
+    // not race into the UNIQUE(name) constraint.
+    return transaction(() async {
+      final existing = await (select(
+        tags,
+      )..where((t) => t.name.equals(name))).getSingleOrNull();
+      if (existing != null) {
+        return existing;
+      }
+      await into(tags).insert(
+        TagsCompanion.insert(name: name, updatedAt: Value(DateTime.now())),
+        mode: InsertMode.insertOrIgnore,
+      );
+      return (select(tags)..where((t) => t.name.equals(name))).getSingle();
+    });
   }
 
   Future<void> deleteTag(int id) async {

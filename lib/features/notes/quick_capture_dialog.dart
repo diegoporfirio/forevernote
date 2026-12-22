@@ -153,11 +153,9 @@ class _QuickCaptureDialogState extends ConsumerState<_QuickCaptureDialog> {
                         child: Text(notebook.name),
                       ),
                   ],
-                  onChanged: (value) {
-                    if (!_busy) {
-                      setState(() => _notebookId = value ?? -1);
-                    }
-                  },
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _notebookId = value ?? -1),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 10),

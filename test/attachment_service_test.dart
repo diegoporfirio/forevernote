@@ -23,6 +23,15 @@ class _LargeXFile extends XFile {
   }
 }
 
+class _RenamedXFile extends XFile {
+  _RenamedXFile(super.path, this.overrideName);
+
+  final String overrideName;
+
+  @override
+  String get name => overrideName;
+}
+
 void main() {
   late AppDatabase database;
   late AttachmentService service;
@@ -66,6 +75,23 @@ void main() {
     expect(second, isNotNull);
     expect(second!.name, 'nota.txt');
     expect((await database.watchAttachments(noteId).first).length, 2);
+  });
+
+  test('sanitizes path-bearing attachment names at ingest', () async {
+    final added = await service.addBytes(
+      noteId: noteId,
+      name: '../../fora/segredo?.txt',
+      mimeType: 'text/plain',
+      bytes: Uint8List.fromList([65]),
+    );
+    expect(added?.name, 'segredo_.txt');
+
+    final file = _RenamedXFile(
+      tempFile('normal.bin', [1, 2, 3]).path,
+      '..\\..\\pasta\\nome?.bin',
+    );
+    final attachment = await service.addFile(noteId: noteId, file: file);
+    expect(attachment?.name, 'nome_.bin');
   });
 
   test('rejects oversized files by length before reading bytes', () async {

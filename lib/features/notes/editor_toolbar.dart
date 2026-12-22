@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 
 import '../../core/app_theme.dart';
+import '../../core/delta_utils.dart';
 import '../../l10n/app_strings.dart';
 import 'table_embed.dart';
 
@@ -624,29 +625,7 @@ class _EditorLinkDialogState extends State<_EditorLinkDialog> {
   bool get _isValid =>
       _textController.text.trim().isNotEmpty && _isValidLink(_link);
 
-  bool _isValidLink(String value) {
-    if (value.isEmpty) {
-      return false;
-    }
-    const prefixes = [
-      'mailto:',
-      'tel:',
-      'sms:',
-      'callto:',
-      'wtai:',
-      'market:',
-      'geopoint:',
-      'ymsgr:',
-      'msnim:',
-      'gtalk:',
-      'skype:',
-      'sip:',
-      'whatsapp:',
-      'http://',
-      'https://',
-    ];
-    return prefixes.any(value.startsWith);
-  }
+  bool _isValidLink(String value) => isAllowedLinkUrl(value);
 
   void _submit() {
     if (!_isValid) {

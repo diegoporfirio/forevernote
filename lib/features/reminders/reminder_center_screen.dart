@@ -58,7 +58,21 @@ class ReminderCenterScreen extends ConsumerWidget {
     if (!confirmed) {
       return;
     }
-    await ref.read(reminderServiceProvider).delete(reminder);
+    try {
+      await ref.read(reminderServiceProvider).delete(reminder);
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     if (context.mounted) {
       showAppSnack(context, context.tr('Lembrete excluído.'));
     }
