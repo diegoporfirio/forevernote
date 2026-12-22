@@ -35,7 +35,7 @@
     font-src 'self' data:;
     connect-src 'self' blob: https://*.googleapis.com https://accounts.google.com https://apis.google.com https://*.gstatic.com https://storage.googleapis.com;
     worker-src 'self' blob:;
-    frame-src https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com https://content.googleapis.com;
+    frame-src 'self' blob: https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com https://content.googleapis.com;
     manifest-src 'self';
     base-uri 'self';
     form-action 'self';
@@ -138,8 +138,8 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="sw_cleanup.js?v=0.22.33"></script>
-  <script src="flutter_bootstrap.js?v=0.22.33" async=""></script>
+  <script src="sw_cleanup.js?v=0.22.34"></script>
+  <script src="flutter_bootstrap.js?v=0.22.34" async=""></script>
 
 
 </body></html>

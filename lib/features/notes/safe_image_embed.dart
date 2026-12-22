@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import '../../core/app_theme.dart';
 import '../../l10n/app_strings.dart';
 import '../../services/external_image_service.dart';
+import 'attachment_viewer.dart';
 
 /// Image embed builder that only renders locally embedded `data:image/...`
 /// payloads. Remote URLs and local file paths are shown as safe placeholders;
@@ -103,13 +104,22 @@ class _EmbeddedImageState extends State<_EmbeddedImage> {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Image.memory(
-        bytes,
-        semanticLabel: context.tr('Imagem da nota'),
-        cacheWidth: 1600,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) => _BlockedImagePlaceholder(
-          label: AppStrings.tr('Imagem incorporada inválida'),
+      child: GestureDetector(
+        key: const ValueKey('inline-image-open'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showImageBytesViewer(context, bytes),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Image.memory(
+            bytes,
+            semanticLabel: context.tr('Imagem da nota'),
+            cacheWidth: 1600,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) =>
+                _BlockedImagePlaceholder(
+                  label: AppStrings.tr('Imagem incorporada inválida'),
+                ),
+          ),
         ),
       ),
     );

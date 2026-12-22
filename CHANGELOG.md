@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.34] - 2026-12-22
+
+### Fixed
+
+- PDF attachments and embedded PDF previews now open in the browser through
+  the browser's native PDF viewer (a blob URL loaded in an iframe) instead of
+  PDFium via pdfrx, whose script injection was blocked by the app's Trusted
+  Types CSP. The CSP `frame-src` allowlist now includes `blob:` for this
+  self-contained viewer.
+- Image attachments and images embedded in notes open in a zoomable viewer
+  when clicked; inline note images are now tappable too.
+- Google Drive stays connected longer on the web: the short-lived access token
+  (persisted in browser secure storage until expiry) is reused across page
+  reloads and renewed automatically from the next click/key interaction before
+  or after expiry, restoring the connected state. Explicit Disconnect still
+  clears the token and disables automatic renewal.
+- Version bumped to `0.22.34+60`.
+
 ## [0.22.33] - 2026-12-22
 
 ### Added

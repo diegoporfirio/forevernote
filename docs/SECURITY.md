@@ -237,6 +237,11 @@ payload: base nonce (12)
 
 - Vault metadata lives in `flutter_secure_storage` (Keychain on iOS/macOS,
   Keystore on Android, DPAPI on Windows, WebCrypto in the browser).
+- **Web Drive session:** the short-lived Google Drive access token
+  (`drive.file` scope) is cached in `flutter_secure_storage` (WebCrypto in
+  the browser) until it expires so reloads keep the session, and renewed from
+  a user interaction; Disconnect/sign-out deletes it. No refresh token is
+  stored, and the token cannot decrypt vault data.
 - **Biometric quick unlock:** the cached MK lives in a separate store bound to
   OS biometric access control. On Android it uses a Keystore AES-GCM key with
   `enforceBiometrics` and per-operation authentication, accepting strong

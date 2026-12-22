@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:pdfrx/pdfrx.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/delta_utils.dart';
@@ -8,6 +7,7 @@ import '../../core/formatting.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import 'attachment_viewer.dart';
+import 'pdf_attachment_view.dart';
 
 /// Inserts an inline PDF attachment embed at the current selection.
 void insertPdfAttachmentEmbed(QuillController controller, String attachmentId) {
@@ -180,29 +180,36 @@ class PdfAttachmentCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            attachment.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.texts.titleSmall?.copyWith(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
+                      child: InkWell(
+                        key: const ValueKey('pdf-embed-open-title'),
+                        onTap: () => showAttachmentViewer(context, attachment),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                attachment.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.texts.titleSmall?.copyWith(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '${formatBytes(attachment.size)} · ${attachment.mimeType}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.texts.bodySmall?.copyWith(
+                                  fontSize: 10.5,
+                                  color: palette.inkMuted,
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            '${formatBytes(attachment.size)} · ${attachment.mimeType}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.texts.bodySmall?.copyWith(
-                              fontSize: 10.5,
-                              color: palette.inkMuted,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                     IconButton(
@@ -222,10 +229,11 @@ class PdfAttachmentCard extends StatelessWidget {
                 height: previewHeight,
                 child: viewerBuilder != null
                     ? viewerBuilder!(attachment)
-                    : PdfViewer.data(
-                        attachment.bytes,
+                    : PdfAttachmentView(
+                        bytes: attachment.bytes,
                         sourceName: attachment.id,
-                        params: PdfViewerParams(backgroundColor: palette.paper),
+                        title: attachment.name,
+                        backgroundColor: palette.paper,
                       ),
               ),
             ],

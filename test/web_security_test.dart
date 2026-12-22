@@ -34,6 +34,9 @@ void main() {
     final connectSrc =
         RegExp(r'connect-src[^;]*').firstMatch(csp)?.group(0) ?? '';
     expect(connectSrc, contains('blob:'));
+    // PDF attachments render in an iframe backed by a blob URL on the web.
+    final frameSrc = RegExp(r'frame-src[^;]*').firstMatch(csp)?.group(0) ?? '';
+    expect(frameSrc, contains('blob:'));
     expect(csp, isNot(contains('cdn.jsdelivr.net')));
   });
 
@@ -100,6 +103,7 @@ void main() {
     expect(browserCheck, contains("Tesseract.createWorker('eng'"));
     expect(browserCheck, contains('tesseract-core-simd.wasm.js'));
     expect(browserCheck, contains('assets/assets/tessdata'));
+    expect(browserCheck, contains('blob-frame-ok'));
     expect(browserCheck, isNot(contains('cdn.jsdelivr.net')));
   });
 

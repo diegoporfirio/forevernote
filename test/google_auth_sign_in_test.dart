@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/services/backup/google_auth_base.dart';
 import 'package:forevernote/services/backup/google_auth_sign_in.dart';
+import 'package:forevernote/services/backup/google_web_activation.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:googleapis_auth/googleapis_auth.dart'
     show AccessDeniedException;
@@ -127,7 +129,11 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
 }
 
 class _TestGoogleSignInAuthService extends GoogleSignInAuthService {
-  _TestGoogleSignInAuthService({super.isWeb, super.httpClientFactory});
+  _TestGoogleSignInAuthService({
+    super.isWeb,
+    super.httpClientFactory,
+    super.activationListener,
+  });
 
   @override
   bool get isConfigured => true;
@@ -160,6 +166,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     originalPlatform = GoogleSignInPlatform.instance;
     platform = _FakeGoogleSignInPlatform();
@@ -482,6 +489,169 @@ void main() {
 
       expect(platform.clearedTokens, contains('rejected-token'));
       expect(platform.authorization, isNull);
+      expect(await web.hasSavedSession(), isFalse);
+    },
+  );
+
+  test('web persists its short-lived token across page reloads', () async {
+    final first = _TestGoogleSignInAuthService(isWeb: true);
+    addTearDown(first.dispose);
+    final firstClient = await first.client(interactive: true);
+    firstClient.close();
+    expect(platform.interactiveAuthorizationCalls, 1);
+
+    // Simulate a page reload: the plugin's in-memory GIS cache is empty.
+    platform.authorization = null;
+
+    final restored = _TestGoogleSignInAuthService(isWeb: true);
+    addTearDown(restored.dispose);
+    expect(await restored.hasSavedSession(), isTrue);
+    final restoredClient = await restored.client();
+    restoredClient.close();
+    expect(platform.interactiveAuthorizationCalls, 1);
+  });
+
+  test('web expires its persisted token after the token lifetime', () async {
+    final first = _TestGoogleSignInAuthService(isWeb: true)
+      ..webTokenLifetime = const Duration(milliseconds: 1);
+    addTearDown(first.dispose);
+    final client = await first.client(interactive: true);
+    client.close();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    platform.authorization = null;
+
+    final restored = _TestGoogleSignInAuthService(isWeb: true);
+    addTearDown(restored.dispose);
+    expect(await restored.hasSavedSession(), isFalse);
+    await expectLater(
+      restored.client(),
+      throwsA(
+        isA<GoogleAuthException>().having(
+          (error) => error.message,
+          'message',
+          anyOf(contains('expirou'), contains('expired')),
+        ),
+      ),
+    );
+  });
+
+  test(
+    'web renews an expired token on user activation and notifies listeners',
+    () async {
+      final first = _TestGoogleSignInAuthService(isWeb: true)
+        ..webTokenLifetime = const Duration(milliseconds: 1);
+      addTearDown(first.dispose);
+      final client = await first.client(interactive: true);
+      client.close();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      platform.authorization = null;
+
+      GoogleWebActivationCallback? activation;
+      String? seenAuthorization;
+      final restored = _TestGoogleSignInAuthService(
+        isWeb: true,
+        activationListener: (callback) {
+          activation = callback;
+          return () {};
+        },
+        httpClientFactory: () => MockClient((request) async {
+          seenAuthorization =
+              request.headers['authorization'] ??
+              request.headers['Authorization'];
+          return http.Response('{}', 200);
+        }),
+      );
+      addTearDown(restored.dispose);
+
+      expect(await restored.hasSavedSession(), isFalse);
+      expect(activation, isNotNull);
+      expect(platform.interactiveAuthorizationCalls, 1);
+
+      platform.authorization = const ClientAuthorizationTokenData(
+        accessToken: 'renewed-token',
+      );
+      final renewed = restored.sessionEvents.first;
+      activation!();
+      await renewed.timeout(const Duration(seconds: 5));
+
+      expect(platform.interactiveAuthorizationCalls, 2);
+      expect(await restored.hasSavedSession(), isTrue);
+      final renewedClient = await restored.client();
+      await renewedClient.get(
+        Uri.parse('https://www.googleapis.com/drive/v3/files'),
+      );
+      renewedClient.close();
+      expect(seenAuthorization, 'Bearer renewed-token');
+    },
+  );
+
+  test('web user activation leaves a fresh token alone', () async {
+    GoogleWebActivationCallback? activation;
+    final web = _TestGoogleSignInAuthService(
+      isWeb: true,
+      activationListener: (callback) {
+        activation = callback;
+        return () {};
+      },
+    );
+    addTearDown(web.dispose);
+    final client = await web.client(interactive: true);
+    client.close();
+    expect(platform.interactiveAuthorizationCalls, 1);
+    expect(activation, isNotNull);
+
+    activation!();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(platform.interactiveAuthorizationCalls, 1);
+  });
+
+  test('web failed activation renewal backs off before retrying', () async {
+    GoogleWebActivationCallback? activation;
+    final web = _TestGoogleSignInAuthService(
+      isWeb: true,
+      activationListener: (callback) {
+        activation = callback;
+        return () {};
+      },
+    );
+    addTearDown(web.dispose);
+    final client = await web.client(interactive: true);
+    client.close();
+    expect(platform.interactiveAuthorizationCalls, 1);
+
+    web.webRenewalMargin = const Duration(hours: 2);
+    platform.authorizeScopesThrows = true;
+    activation!();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(platform.interactiveAuthorizationCalls, 2);
+
+    activation!();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(platform.interactiveAuthorizationCalls, 2);
+  });
+
+  test(
+    'web user activation does not reconnect after an explicit sign out',
+    () async {
+      GoogleWebActivationCallback? activation;
+      final web = _TestGoogleSignInAuthService(
+        isWeb: true,
+        activationListener: (callback) {
+          activation = callback;
+          return () {};
+        },
+      );
+      addTearDown(web.dispose);
+      final client = await web.client(interactive: true);
+      client.close();
+      await web.signOut();
+      platform.authorization = const ClientAuthorizationTokenData(
+        accessToken: 'stale-token',
+      );
+
+      activation!();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(platform.interactiveAuthorizationCalls, 1);
       expect(await web.hasSavedSession(), isFalse);
     },
   );

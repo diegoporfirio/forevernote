@@ -68,6 +68,8 @@ jobs:
         run: flutter test --no-pub --platform chrome test/snippet_crypto_test.dart
       - name: Web drag-and-drop test (Chrome)
         run: flutter test --no-pub --platform chrome test/file_drop_region_web_test.dart
+      - name: Web attachment viewers and session tests (Chrome)
+        run: flutter test --no-pub --platform chrome test/pdf_attachment_view_web_test.dart test/attachment_viewer_web_test.dart test/google_web_activation_web_test.dart
       - name: Build web smoke bundle (no OAuth)
         run: flutter build web --release
       - name: Verify Trusted Types in Chromium

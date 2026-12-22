@@ -111,8 +111,11 @@ lib/
 
 ### Media
 
-- Attachment chips open `attachment_viewer.dart`: PDFium for PDFs, an
-  `InteractiveViewer` for images, and a text viewer for text files.
+- Attachment chips open `attachment_viewer.dart`: PDFium (`pdfrx`) on
+  native platforms and the browser-native PDF viewer in a blob-backed iframe
+  on the web (pdfrx script injection is blocked by the Trusted Types CSP); an
+  `InteractiveViewer` for images (including tappable inline note images), and
+  a text viewer for text files.
 - YouTube links can be inserted as a Quill `youtube` embed. The card opens an
   in-app player (`youtube_player_iframe`) on Android, iOS, macOS, and the web;
   Windows opens the URL in the browser.

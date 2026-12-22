@@ -206,6 +206,48 @@ async function main() {
       })(),
     })`);
 
+    const blobFrame = await evaluate(`(async () => {
+      const iframe = document.createElement('iframe');
+      iframe.style.cssText =
+        'position:fixed;left:-64px;top:-64px;width:16px;height:16px;';
+      let violation = null;
+      const onViolation = (event) => {
+        violation = event.effectiveDirective;
+      };
+      document.addEventListener('securitypolicyviolation', onViolation);
+      const url = URL.createObjectURL(
+        new Blob(['<!doctype html><title>blob-frame-ok</title>'], {
+          type: 'text/html',
+        }),
+      );
+      let assigned = true;
+      let error = '';
+      try {
+        iframe.src = url;
+      } catch (assignError) {
+        assigned = false;
+        error = String(assignError);
+      }
+      const loadedPromise = new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 1500);
+        iframe.addEventListener(
+          'load',
+          () => {
+            clearTimeout(timer);
+            resolve(iframe.contentDocument?.title === 'blob-frame-ok');
+          },
+          { once: true },
+        );
+      });
+      document.body.appendChild(iframe);
+      const loaded = await loadedPromise;
+      const result = { assigned, loaded, violation, error };
+      iframe.remove();
+      URL.revokeObjectURL(url);
+      document.removeEventListener('securitypolicyviolation', onViolation);
+      return result;
+    })()`);
+
     const ocr = await evaluate(`(async () => {
       try {
         const policy = trustedTypes.createPolicy('flutter-tesseract', {
@@ -276,12 +318,15 @@ async function main() {
       summary?.defaultPolicy === null &&
       summary?.disallowedPolicy === 'blocked:TypeError' &&
       summary?.directScriptSrc === 'blocked:TypeError' &&
+      blobFrame?.assigned === true &&
+      blobFrame?.loaded === true &&
+      !blobFrame?.violation &&
       ocr?.ok === true &&
       ocrText.includes('HELLO') &&
       ocrText.includes('123');
 
     console.log(
-      JSON.stringify({ ok, loaded, summary, ocr, problems }, null, 2),
+      JSON.stringify({ ok, loaded, summary, blobFrame, ocr, problems }, null, 2),
     );
     if (!ok || problems.length > 0) {
       process.exitCode = 1;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -206,6 +207,17 @@ class BackupController extends Notifier<BackupState> {
     // the lock-time close at startup and may find the database
     // suspended, which must not stick on the default health fields.
     ref.watch(databaseProvider);
+    // The web auth service can renew an expired Google token from a later
+    // user gesture; reconnect automatically when that happens.
+    final auth = ref.watch(googleAuthServiceProvider);
+    final sessionSubscription = auth is GoogleSignInAuthService
+        ? auth.sessionEvents.listen((_) {
+            unawaited(_restoreSession());
+          })
+        : null;
+    ref.onDispose(() {
+      unawaited(sessionSubscription?.cancel());
+    });
     Future<void>.microtask(_restoreSession);
     return BackupState(configured: _drive.isConfigured);
   }

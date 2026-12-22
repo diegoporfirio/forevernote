@@ -25,8 +25,9 @@ Additional validation layers added for the audit backlog:
   metadata/full APIs, and parses a generated 200-page PDF.
 - **Real browser check:** after `fvm flutter build web --release`, run
   `node tool/check_web_trusted_types.mjs build/web`. It loads the app in
-  headless Chromium under CSP + Trusted Types and performs real self-hosted OCR
-  of a canvas image.
+  headless Chromium under CSP + Trusted Types, verifies a blob-backed iframe
+  (the web PDF viewer path) is allowed, and performs real self-hosted OCR of a
+  canvas image.
 - **Native platform checks:** run integration tests on macOS, Android emulator
   and Windows CI jobs as configured in `.github/workflows/ci.yml`; the iOS job
   is a simulator *build* smoke check (no integration run).

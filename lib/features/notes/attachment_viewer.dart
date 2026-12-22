@@ -2,12 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:pdfrx/pdfrx.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
+import 'pdf_attachment_view.dart';
 
 enum AttachmentViewerKind { pdf, image, text, other }
 
@@ -47,6 +47,78 @@ Future<void> showAttachmentViewer(
       initialPage: initialPage,
     ),
   );
+}
+
+/// Opens a zoomable full-screen viewer for an image embedded in a note.
+Future<void> showImageBytesViewer(
+  BuildContext context,
+  Uint8List bytes, {
+  String? title,
+}) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    builder: (context) =>
+        _ImageViewerDialog(bytes: bytes, title: title ?? context.tr('Imagem')),
+  );
+}
+
+class _ImageViewerDialog extends StatelessWidget {
+  const _ImageViewerDialog({required this.bytes, required this.title});
+
+  final Uint8List bytes;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Dialog(
+      key: const ValueKey('image-viewer-dialog'),
+      insetPadding: const EdgeInsets.all(20),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 900),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border(bottom: BorderSide(color: palette.divider)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.image_outlined, size: 18, color: palette.accent),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.texts.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Fechar'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ColoredBox(
+                color: palette.paper,
+                child: _ImageViewer(bytes: bytes),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _AttachmentViewerDialog extends StatelessWidget {
@@ -113,13 +185,12 @@ class _AttachmentViewerDialog extends StatelessWidget {
               child: ColoredBox(
                 color: palette.paper,
                 child: switch (kind) {
-                  AttachmentViewerKind.pdf => PdfViewer.data(
-                    attachment.bytes,
+                  AttachmentViewerKind.pdf => PdfAttachmentView(
+                    bytes: attachment.bytes,
                     sourceName: attachment.id,
-                    initialPageNumber: initialPage,
-                    params: const PdfViewerParams(
-                      backgroundColor: Colors.transparent,
-                    ),
+                    title: attachment.name,
+                    initialPage: initialPage,
+                    backgroundColor: palette.paper,
                   ),
                   AttachmentViewerKind.image => _ImageViewer(
                     bytes: attachment.bytes,
@@ -157,6 +228,7 @@ class _ImageViewer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InteractiveViewer(
+      key: const ValueKey('image-viewer'),
       minScale: 0.5,
       maxScale: 6,
       child: Center(
@@ -166,7 +238,13 @@ class _ImageViewer extends StatelessWidget {
           cacheWidth: 1600,
           fit: BoxFit.contain,
           errorBuilder: (context, error, stackTrace) => Center(
-            child: Text(context.tr('Não foi possível abrir a imagem.')),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                context.tr('Não foi possível abrir a imagem.'),
+                textAlign: TextAlign.center,
+              ),
+            ),
           ),
         ),
       ),

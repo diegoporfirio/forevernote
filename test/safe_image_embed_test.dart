@@ -104,5 +104,15 @@ void main() {
       ),
       isTrue,
     );
+
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('inline-image-open')).first);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('image-viewer-dialog')), findsOneWidget);
+    expect(find.byKey(const ValueKey('image-viewer')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
   });
 }

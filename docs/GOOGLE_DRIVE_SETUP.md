@@ -39,6 +39,10 @@ credentials → OAuth client ID**.
   - the production domain, for example `https://app.example.com`.
 - No redirect URI is required.
 - Put the ID in `GOOGLE_WEB_CLIENT_ID`.
+- The web build stores the short-lived Drive access token (`drive.file`) in
+  browser secure storage until it expires and renews it automatically from the
+  next click or key interaction; Google requires an active Google session and
+  prior consent for renewal. Explicit Disconnect clears it.
 
 ### Android
 

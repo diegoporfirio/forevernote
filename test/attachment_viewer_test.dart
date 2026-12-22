@@ -114,4 +114,33 @@ void main() {
 
     expect(find.text('conteúdo do anexo'), findsOneWidget);
   });
+
+  testWidgets('opens inline image bytes in the zoomable viewer', (
+    tester,
+  ) async {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk'
+      '+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  showImageBytesViewer(context, bytes, title: 'imagem.png'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('image-viewer-dialog')), findsOneWidget);
+    expect(find.text('imagem.png'), findsOneWidget);
+    expect(find.byKey(const ValueKey('image-viewer')), findsOneWidget);
+  });
 }
