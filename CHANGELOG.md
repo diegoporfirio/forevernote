@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.35] - 2026-12-22
+
+### Changed
+
+- Android and web are generated from the same release again: Android
+  artifacts had last been built at 0.22.21 while web had advanced through
+  0.22.34, leaving the two installs on different app versions. The Android
+  profile APK is now built from the same 0.22.35+61 code as the web release.
+- Locked packages refreshed with `flutter pub upgrade`
+  (`file_selector_android` 0.5.2+13). All direct `pubspec.yaml` dependencies
+  are at the latest versions compatible with the pinned Flutter 3.47.9 /
+  Dart 3.13.7 SDK; `pdfrx` 3.8.2 and `xml` 7.2.0 require Dart 3.14 /
+  Flutter 3.50 and remain on their latest compatible 3.0.0 / 7.1.0 releases.
+- Version bumped to `0.22.35+61`.
+
 ## [0.22.34] - 2026-12-22
 
 ### Fixed
