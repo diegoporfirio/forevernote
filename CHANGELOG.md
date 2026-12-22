@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.19] - 2026-12-22
+
+### Performance
+
+- Incremental sync delta capture queries only notes updated since the last
+  sync (plus explicit extra IDs) instead of loading every note body, and uses a
+  tiny id/trash projection for sync-mapping/tombstone filtering.
+- Delta merges load full local note content only for the notes present in the
+  remote delta/tombstones/aliases; untouched notes use a metadata/preview
+  projection, so a one-note delta no longer reads the whole vault.
+- Full snapshot merges still use the single-query path to avoid extra reads.
+- Version bumped to `0.22.19+45`.
+
 ## [0.22.18] - 2026-12-22
 
 ### Fixed

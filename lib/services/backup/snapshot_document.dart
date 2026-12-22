@@ -359,7 +359,8 @@ class SnapshotDocument {
       await database.ensureAllSyncIds();
       final deviceId = await database.getOrCreateDeviceId();
       final notebooks = await database.allNotebooks();
-      final allNotes = await database.allNotes();
+      final allNotes = delta ? const <Note>[] : await database.allNotes();
+      final noteStates = delta ? await database.noteSyncStates() : null;
       final tags = await database.allTags();
       final noteTags = await database.allNoteTags();
       final settings = delta ? const <Setting>[] : await database.allSettings();
@@ -380,11 +381,18 @@ class SnapshotDocument {
       };
 
       final notebookIds = {for (final row in notebooks) row.id};
-      final liveNoteIds = {
-        for (final row in allNotes)
-          if (!row.isTrashed) row.id,
-      };
-      final allNoteIds = {for (final row in allNotes) row.id};
+      final liveNoteIds = delta
+          ? {
+              for (final row in noteStates!)
+                if (!row.isTrashed) row.id,
+            }
+          : {
+              for (final row in allNotes)
+                if (!row.isTrashed) row.id,
+            };
+      final allNoteIds = delta
+          ? {for (final row in noteStates!) row.id}
+          : {for (final row in allNotes) row.id};
       final tagIds = {for (final row in tags) row.id};
       final allReminderIds = {for (final row in reminders) row.id};
       final allTemplateIds = {for (final row in templates) row.id};
@@ -410,9 +418,10 @@ class SnapshotDocument {
       var selectedTombstones = liveTombstones;
 
       if (delta) {
-        selectedNotes = allNotes.where((note) {
-          return extraNoteIds.contains(note.id) || isAfterSince(note.updatedAt);
-        }).toList();
+        selectedNotes = await database.notesChangedSince(
+          since,
+          extraNoteIds: extraNoteIds,
+        );
         final changedNoteIds = selectedNotes.map((note) => note.id).toSet();
         final selectedTags = noteTags
             .where((row) => changedNoteIds.contains(row.noteId))

@@ -77,8 +77,15 @@ class _TrackingDatabase extends AppDatabase {
   _TrackingDatabase(super.executor);
 
   bool allAttachmentsCalled = false;
+  bool allNotesCalled = false;
   final List<int> requestedAttachmentNoteIds = [];
   final List<String> requestedMediaHashes = [];
+
+  @override
+  Future<List<Note>> allNotes() {
+    allNotesCalled = true;
+    return super.allNotes();
+  }
 
   @override
   Future<List<Attachment>> allAttachments() {
@@ -431,6 +438,11 @@ void main() {
 
     expect(delta, isNotNull);
     expect(database.allAttachmentsCalled, isFalse);
+    expect(
+      database.allNotesCalled,
+      isFalse,
+      reason: 'delta capture must not load full content of unchanged notes',
+    );
     expect(database.requestedAttachmentNoteIds, contains(newNoteId));
     expect(database.requestedAttachmentNoteIds, isNot(contains(oldNoteId)));
     expect(delta!.notes.map((row) => row['title']), contains('Recente'));

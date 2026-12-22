@@ -14,6 +14,38 @@ String _delta(String text) {
   ]);
 }
 
+class _TrackingMergeDatabase extends AppDatabase {
+  _TrackingMergeDatabase(super.executor);
+
+  bool allNotesCalled = false;
+  bool allNoteMetadataCalled = false;
+  final List<int> fullLoadedNoteIds = [];
+
+  void resetTracking() {
+    allNotesCalled = false;
+    allNoteMetadataCalled = false;
+    fullLoadedNoteIds.clear();
+  }
+
+  @override
+  Future<List<Note>> allNotes() {
+    allNotesCalled = true;
+    return super.allNotes();
+  }
+
+  @override
+  Future<List<Note>> allNoteMetadata() {
+    allNoteMetadataCalled = true;
+    return super.allNoteMetadata();
+  }
+
+  @override
+  Future<List<Note>> notesByIds(Iterable<int> ids) {
+    fullLoadedNoteIds.addAll(ids);
+    return super.notesByIds(ids);
+  }
+}
+
 Future<Note> _noteByTitle(AppDatabase db, String title) async {
   final notes = await db.allNotes();
   return notes.firstWhere((note) => note.title == title);
@@ -84,6 +116,43 @@ void main() {
     );
     await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
     expect((await b.allAttachments()).single.name, 'evil_.bin');
+  });
+
+  test('delta merge loads full content only for changed notes', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final b = _TrackingMergeDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+    final old = DateTime.now().subtract(const Duration(days: 1));
+    final noteIds = <int>[];
+    for (var index = 0; index < 5; index++) {
+      noteIds.add(
+        await a.createNote(
+          title: 'Nota $index',
+          content: _delta('conteúdo $index'),
+          createdAt: old,
+          updatedAt: old,
+        ),
+      );
+    }
+    await SnapshotMergeService(b).merge(await SnapshotDocument.capture(a));
+    b.resetTracking();
+
+    final since = DateTime.now().subtract(const Duration(seconds: 1));
+    await a.updateNoteContent(noteIds.first, _delta('mudou só esta'));
+    final delta = await SnapshotDocument.captureDelta(a, since: since);
+    if (delta == null) {
+      fail('expected a delta');
+    }
+    await SnapshotMergeService(b).merge(delta);
+
+    expect(b.allNotesCalled, isFalse);
+    expect(b.allNoteMetadataCalled, isTrue);
+    expect(b.fullLoadedNoteIds.length, lessThanOrEqualTo(2));
+    expect(
+      (await _noteByTitle(b, 'Nota 0')).content,
+      contains('mudou só esta'),
+    );
   });
 
   test('creates a conflict copy when both sides edited', () async {

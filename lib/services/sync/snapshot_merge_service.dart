@@ -121,7 +121,22 @@ class SnapshotMergeService {
 
     await _db.transaction(() async {
       await _db.ensureAllSyncIds();
-      final local = await _LocalState.load(_db);
+      final neededNoteSyncIds = <String>{
+        for (final note in remoteData.notes) note.syncId,
+        for (final tombstone in remoteData.tombstones)
+          if (tombstone.entity == 'note') tombstone.syncId,
+        for (final alias in remoteData.syncIdAliases)
+          if (alias['entity'] == 'note') ...[
+            if (alias['retiredSyncId'] is String)
+              alias['retiredSyncId'] as String,
+            if (alias['canonicalSyncId'] is String)
+              alias['canonicalSyncId'] as String,
+          ],
+      };
+      final local = await _LocalState.load(
+        _db,
+        neededNoteSyncIds: neededNoteSyncIds,
+      );
       // Retired sync IDs travel with the document so both IDs keep resolving
       // to the same local entity on every device.
       for (final row in remoteData.syncIdAliases) {
@@ -1379,9 +1394,54 @@ class _LocalState {
     }
   }
 
-  static Future<_LocalState> load(AppDatabase db) async {
+  static Future<_LocalState> load(
+    AppDatabase db, {
+    Set<String> neededNoteSyncIds = const <String>{},
+  }) async {
     final notebooks = {for (final row in await db.allNotebooks()) row.id: row};
-    final notes = {for (final row in await db.allNotes()) row.id: row};
+    final mappings = await db.allSyncIds();
+    final aliasRows = await db.allSyncIdAliases();
+    final noteMappingCount = mappings
+        .where((row) => row.entity == 'note')
+        .length;
+    final Map<int, Note> notes;
+    if (neededNoteSyncIds.isEmpty ||
+        neededNoteSyncIds.length * 2 >= noteMappingCount) {
+      notes = {for (final row in await db.allNotes()) row.id: row};
+    } else {
+      // Delta merge: load note content only for notes present in the remote
+      // document. Other notes keep metadata/preview for bookmark/notebook
+      // updates, avoiding loading every full body on each sync.
+      final neededLocalNoteIds = <int>{
+        for (final row in mappings)
+          if (row.entity == 'note' && neededNoteSyncIds.contains(row.syncId))
+            row.localId,
+      };
+      for (final alias in aliasRows) {
+        if (alias.entity != 'note') {
+          continue;
+        }
+        if (neededNoteSyncIds.contains(alias.retiredSyncId) ||
+            neededNoteSyncIds.contains(alias.canonicalSyncId)) {
+          final canonicalId = mappings
+              .where(
+                (row) =>
+                    row.entity == 'note' && row.syncId == alias.canonicalSyncId,
+              )
+              .map((row) => row.localId)
+              .firstOrNull;
+          if (canonicalId != null) {
+            neededLocalNoteIds.add(canonicalId);
+          }
+        }
+      }
+      notes = {for (final row in await db.allNoteMetadata()) row.id: row};
+      if (neededLocalNoteIds.isNotEmpty) {
+        for (final row in await db.notesByIds(neededLocalNoteIds)) {
+          notes[row.id] = row;
+        }
+      }
+    }
     final tags = {for (final row in await db.allTags()) row.id: row};
     final reminders = {for (final row in await db.allReminders()) row.id: row};
     final templates = {for (final row in await db.allTemplates()) row.id: row};
@@ -1393,7 +1453,6 @@ class _LocalState {
     for (final row in await db.allAttachmentMetadata()) {
       attachmentsByNote.putIfAbsent(row.noteId, () => []).add(row);
     }
-    final mappings = await db.allSyncIds();
     final tombstones = <String, DateTime>{};
     for (final row in await db.allTombstones()) {
       final key = '${row.entity}:${row.syncId}';
@@ -1440,7 +1499,7 @@ class _LocalState {
     }
 
     final aliases = <String, String>{};
-    for (final row in await db.allSyncIdAliases()) {
+    for (final row in aliasRows) {
       aliases.putIfAbsent(
         '${row.entity}:${row.retiredSyncId}',
         () => row.canonicalSyncId,

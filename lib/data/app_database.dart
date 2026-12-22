@@ -1074,6 +1074,60 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Note>> allNotes() => select(notes).get();
 
+  /// Note metadata/preview projection without loading full Delta content.
+  Future<List<Note>> allNoteMetadata() {
+    final query = selectOnly(notes)
+      ..addColumns([
+        notes.id,
+        notes.notebookId,
+        notes.title,
+        notes.plainText,
+        notes.isPinned,
+        notes.isTrashed,
+        notes.createdAt,
+        notes.updatedAt,
+        notes.revision,
+      ]);
+    return query.get().then((rows) => rows.map(_projectedNote).toList());
+  }
+
+  /// Full rows for notes updated after [since] (or all notes when [since] is
+  /// null), including [extraNoteIds] regardless of timestamp.
+  Future<List<Note>> notesChangedSince(
+    DateTime? since, {
+    Set<int> extraNoteIds = const <int>{},
+  }) {
+    if (since == null) {
+      return allNotes();
+    }
+    final query = select(notes);
+    if (extraNoteIds.isEmpty) {
+      query.where((row) => row.updatedAt.isBiggerThanValue(since));
+    } else {
+      query.where(
+        (row) =>
+            row.updatedAt.isBiggerThanValue(since) | row.id.isIn(extraNoteIds),
+      );
+    }
+    return query.get();
+  }
+
+  /// Minimal note projection for tombstone/sync-mapping filtering without
+  /// loading note content.
+  Future<List<({int id, bool isTrashed})>> noteSyncStates() async {
+    final rows = await (selectOnly(
+      notes,
+    )..addColumns([notes.id, notes.isTrashed])).get();
+    return [
+      for (final row in rows)
+        if (row.read(notes.id) != null)
+          (
+            id: row.read(notes.id)!,
+            isTrashed: row.read(notes.isTrashed) ?? false,
+          ),
+    ];
+  }
+
   Future<Set<int>> allNoteIds() async {
     final rows = await (selectOnly(notes)..addColumns([notes.id])).get();
     return {
