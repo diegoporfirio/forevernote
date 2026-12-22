@@ -31,4 +31,18 @@ void main() {
     expect(updated.minutes, 5);
     expect(updated.lockOnBackground, isTrue);
   });
+
+  test('a change made before the initial load is not overwritten', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    await database.setSetting('autoLockMinutes', '10');
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(database)],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(autoLockSettingsProvider.notifier).setMinutes(5);
+    expect(await database.getSetting('autoLockMinutes'), '5');
+    expect((await container.read(autoLockSettingsProvider.future)).minutes, 5);
+  });
 }

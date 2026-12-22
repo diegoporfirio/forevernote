@@ -38,6 +38,10 @@ class ThemeModeController extends Notifier<ThemeMode> {
     }
     try {
       final raw = await ref.read(databaseProvider).getSetting('themeMode');
+      // A user choice made while the stored value was loading must win.
+      if (_loaded) {
+        return;
+      }
       _loaded = true;
       _current = switch (raw) {
         'light' => ThemeMode.light,
@@ -97,6 +101,11 @@ class LocaleModeController extends AsyncNotifier<AppLocaleMode> {
   }
 
   Future<void> setMode(AppLocaleMode mode) async {
+    try {
+      await future;
+    } catch (_) {
+      // Proceed with the selected mode even if the stored value failed.
+    }
     final previous = state;
     state = AsyncData(mode);
     try {
@@ -153,7 +162,7 @@ class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
   }
 
   Future<void> setMinutes(int minutes) async {
-    final current = state.value ?? const AutoLockSettings();
+    final current = state.value ?? await future;
     final normalized = minutes.clamp(0, 240).toInt();
     final previous = state;
     state = AsyncData(current.copyWith(minutes: normalized));
@@ -174,7 +183,7 @@ class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
   }
 
   Future<void> setLockOnBackground(bool value) async {
-    final current = state.value ?? const AutoLockSettings();
+    final current = state.value ?? await future;
     final previous = state;
     state = AsyncData(current.copyWith(lockOnBackground: value));
     try {
@@ -244,7 +253,7 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
   }
 
   Future<void> setBlockScreenshots(bool value) async {
-    final current = state.value ?? const PrivacySettings();
+    final current = state.value ?? await future;
     final previous = state;
     state = AsyncData(current.copyWith(blockScreenshots: value));
     try {
@@ -264,7 +273,7 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
   }
 
   Future<void> setShowReminderContent(bool value) async {
-    final current = state.value ?? const PrivacySettings();
+    final current = state.value ?? await future;
     final previous = state;
     state = AsyncData(current.copyWith(showReminderContent: value));
     try {
@@ -372,8 +381,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     }
   }
 
-  Future<void> setAutoSyncOnOpen(bool value) {
-    final current = state.value ?? const SyncSettings();
+  Future<void> setAutoSyncOnOpen(bool value) async {
+    final current = state.value ?? await future;
     return _apply(
       current.copyWith(autoSyncOnOpen: value),
       'autoSyncOnOpen',
@@ -381,8 +390,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     );
   }
 
-  Future<void> setAutoSyncOnChange(bool value) {
-    final current = state.value ?? const SyncSettings();
+  Future<void> setAutoSyncOnChange(bool value) async {
+    final current = state.value ?? await future;
     return _apply(
       current.copyWith(autoSyncOnChange: value),
       'autoSyncOnChange',
@@ -390,8 +399,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     );
   }
 
-  Future<void> setAutoSyncInterval(int minutes) {
-    final current = state.value ?? const SyncSettings();
+  Future<void> setAutoSyncInterval(int minutes) async {
+    final current = state.value ?? await future;
     final normalized = minutes.clamp(0, 120).toInt();
     return _apply(
       current.copyWith(autoSyncIntervalMinutes: normalized),
@@ -400,8 +409,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     );
   }
 
-  Future<void> setSyncIntegrityCheck(bool value) {
-    final current = state.value ?? const SyncSettings();
+  Future<void> setSyncIntegrityCheck(bool value) async {
+    final current = state.value ?? await future;
     return _apply(
       current.copyWith(syncIntegrityCheck: value),
       'syncIntegrityCheck',
@@ -409,8 +418,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     );
   }
 
-  Future<void> setDeltaRetention(int days) {
-    final current = state.value ?? const SyncSettings();
+  Future<void> setDeltaRetention(int days) async {
+    final current = state.value ?? await future;
     final normalized = days.clamp(0, 3650).toInt();
     return _apply(
       current.copyWith(deltaRetentionDays: normalized),
@@ -419,8 +428,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     );
   }
 
-  Future<void> setBackupRetention(int value) {
-    final current = state.value ?? const SyncSettings();
+  Future<void> setBackupRetention(int value) async {
+    final current = state.value ?? await future;
     final normalized = value.clamp(0, 500).toInt();
     return _apply(
       current.copyWith(backupRetention: normalized),

@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.18] - 2026-12-22
+
+### Fixed
+
+- Share sheets now receive an anchor rect from the editor (required for the
+  iPad popover) and export file names use the shared safe-file-name policy.
+- Rapid biometric quick-unlock toggles are serialized so an enable finishing
+  after a disable can no longer leave the flag enabled without a cached key.
+- Preference loads no longer overwrite a setting changed while the initial
+  value was still loading.
+- Decrypted encrypted-snippet buffers are zeroized after decoding and both
+  encrypt/decrypt dialogs guard against duplicate submissions.
+- Note table embeds decode malformed/untrusted payloads defensively (bounded
+  rows/columns, safe metadata types) and never throw during rendering.
+- Sidebar notebook/tag create/delete, conflict resolution, reminder
+  completion/deletion, recovery-key copy/save and history actions report errors
+  instead of leaking unhandled async exceptions.
+- Generic confirm dialogs scroll long messages; sync ignores remote deltas
+  without a timestamp after a restore watermark.
+- Version bumped to `0.22.18+44`.
+
 ## [0.22.17] - 2026-12-21
 
 ### Reliability

@@ -135,6 +135,16 @@ void main() {
     expect(NoteTable.tryDecode('not json'), isNull);
     expect(NoteTable.tryDecode('{"rows":[]}'), isNull);
     expect(NoteTable.tryDecode('{"rows":"x"}'), isNull);
+    expect(NoteTable.tryDecode('{"rows":[[]]}'), isNull);
+    final malformedMeta = NoteTable.tryDecode(
+      '{"rows":[["a"]],"truncated":true,"originalRowCount":"x",'
+      '"originalColumnCount":null}',
+    );
+    expect(malformedMeta, isNotNull);
+    expect(malformedMeta!.rows.single.single, 'a');
+    expect(malformedMeta.truncated, isTrue);
+    expect(malformedMeta.originalRowCount, 1);
+    expect(malformedMeta.originalColumnCount, 1);
   });
 
   test('adds and removes rows and columns keeping at least one of each', () {

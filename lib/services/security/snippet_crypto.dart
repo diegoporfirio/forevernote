@@ -250,7 +250,11 @@ class SnippetCrypto {
         secretKey: key,
         aad: _aad(payload.hint),
       );
-      return utf8.decode(clear);
+      try {
+        return utf8.decode(clear);
+      } finally {
+        clear.fillRange(0, clear.length, 0);
+      }
     } on SecretBoxAuthenticationError {
       throw SnippetException(
         AppStrings.tr('Senha incorreta ou texto criptografado corrompido.'),

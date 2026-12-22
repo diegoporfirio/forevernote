@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:share_plus/share_plus.dart';
 
@@ -18,12 +19,17 @@ class ShareFileData {
 }
 
 abstract class ShareGateway {
-  Future<void> shareText({required String text, String? subject});
+  Future<void> shareText({
+    required String text,
+    String? subject,
+    Rect? sharePositionOrigin,
+  });
 
   Future<void> shareFiles({
     required List<ShareFileData> files,
     String? text,
     String? subject,
+    Rect? sharePositionOrigin,
   });
 }
 
@@ -31,8 +37,18 @@ class SharePlusGateway implements ShareGateway {
   const SharePlusGateway();
 
   @override
-  Future<void> shareText({required String text, String? subject}) async {
-    await SharePlus.instance.share(ShareParams(text: text, subject: subject));
+  Future<void> shareText({
+    required String text,
+    String? subject,
+    Rect? sharePositionOrigin,
+  }) async {
+    await SharePlus.instance.share(
+      ShareParams(
+        text: text,
+        subject: subject,
+        sharePositionOrigin: sharePositionOrigin,
+      ),
+    );
   }
 
   @override
@@ -40,6 +56,7 @@ class SharePlusGateway implements ShareGateway {
     required List<ShareFileData> files,
     String? text,
     String? subject,
+    Rect? sharePositionOrigin,
   }) async {
     await SharePlus.instance.share(
       ShareParams(
@@ -59,6 +76,7 @@ class SharePlusGateway implements ShareGateway {
             .toList(),
         text: text,
         subject: subject,
+        sharePositionOrigin: sharePositionOrigin,
       ),
     );
   }
@@ -82,16 +100,22 @@ class ShareService {
     required ShareFileData file,
     String? title,
     String? text,
+    Rect? sharePositionOrigin,
   }) async {
     final cleanTitle = title?.trim();
     await gateway.shareFiles(
       files: [file],
       text: text,
       subject: cleanTitle == null || cleanTitle.isEmpty ? null : cleanTitle,
+      sharePositionOrigin: sharePositionOrigin,
     );
   }
 
-  Future<void> shareNote({required String title, required String body}) async {
+  Future<void> shareNote({
+    required String title,
+    required String body,
+    Rect? sharePositionOrigin,
+  }) async {
     final text = buildText(title: title, body: body);
     if (text.isEmpty) {
       throw FormatException(AppStrings.tr('A nota está vazia.'));
@@ -99,6 +123,7 @@ class ShareService {
     await gateway.shareText(
       text: text,
       subject: title.trim().isEmpty ? null : title.trim(),
+      sharePositionOrigin: sharePositionOrigin,
     );
   }
 }

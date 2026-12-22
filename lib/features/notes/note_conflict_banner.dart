@@ -90,18 +90,33 @@ class NoteConflictBanner extends ConsumerWidget {
         ),
         TextButton(
           onPressed: () async {
-            for (final conflict in conflicts) {
-              if (!context.mounted) {
-                return;
+            try {
+              for (final conflict in conflicts) {
+                if (!context.mounted) {
+                  return;
+                }
+                if (!await _ensureSaved(context)) {
+                  return;
+                }
+                await ref
+                    .read(databaseProvider)
+                    .resolveNoteConflict(conflict.id);
               }
-              if (!await _ensureSaved(context)) {
-                return;
+              await onReload();
+              if (context.mounted) {
+                showAppSnack(context, context.tr('Conflito resolvido.'));
               }
-              await ref.read(databaseProvider).resolveNoteConflict(conflict.id);
-            }
-            await onReload();
-            if (context.mounted) {
-              showAppSnack(context, context.tr('Conflito resolvido.'));
+            } catch (error) {
+              if (context.mounted) {
+                showAppSnack(
+                  context,
+                  AppStrings.tr(
+                    'Não foi possível concluir a ação: {error}',
+                    args: {'error': error},
+                  ),
+                  error: true,
+                );
+              }
             }
           },
           child: Text(context.tr('Manter atual')),
@@ -154,36 +169,49 @@ class NoteConflictBanner extends ConsumerWidget {
       return;
     }
     final database = ref.read(databaseProvider);
-    switch (action) {
-      case _ConflictAction.keepCurrent:
-        await database.resolveNoteConflict(conflict.id);
-        if (context.mounted) {
-          showAppSnack(context, context.tr('Conflito resolvido.'));
-        }
-      case _ConflictAction.restoreLocal:
-        await database.restoreNoteConflict(
-          conflictId: conflict.id,
-          local: true,
+    try {
+      switch (action) {
+        case _ConflictAction.keepCurrent:
+          await database.resolveNoteConflict(conflict.id);
+          if (context.mounted) {
+            showAppSnack(context, context.tr('Conflito resolvido.'));
+          }
+        case _ConflictAction.restoreLocal:
+          await database.restoreNoteConflict(
+            conflictId: conflict.id,
+            local: true,
+          );
+          if (context.mounted) {
+            showAppSnack(context, context.tr('Versão restaurada.'));
+          }
+        case _ConflictAction.restoreRemote:
+          await database.restoreNoteConflict(
+            conflictId: conflict.id,
+            local: false,
+          );
+          if (context.mounted) {
+            showAppSnack(context, context.tr('Versão restaurada.'));
+          }
+        case _ConflictAction.openCopy:
+          final copyId = conflict.otherNoteId;
+          if (copyId != null && context.mounted) {
+            unawaited(context.push('/note/$copyId'));
+          }
+          return;
+      }
+      await onReload();
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
         );
-        if (context.mounted) {
-          showAppSnack(context, context.tr('Versão restaurada.'));
-        }
-      case _ConflictAction.restoreRemote:
-        await database.restoreNoteConflict(
-          conflictId: conflict.id,
-          local: false,
-        );
-        if (context.mounted) {
-          showAppSnack(context, context.tr('Versão restaurada.'));
-        }
-      case _ConflictAction.openCopy:
-        final copyId = conflict.otherNoteId;
-        if (copyId != null && context.mounted) {
-          unawaited(context.push('/note/$copyId'));
-        }
-        return;
+      }
     }
-    await onReload();
   }
 }
 

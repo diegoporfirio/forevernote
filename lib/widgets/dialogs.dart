@@ -15,7 +15,9 @@ Future<bool> showConfirmDialog(
     builder: (context) {
       return AlertDialog(
         title: Text(title),
-        content: Text(message, style: const TextStyle(height: 1.5)),
+        content: SingleChildScrollView(
+          child: Text(message, style: const TextStyle(height: 1.5)),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

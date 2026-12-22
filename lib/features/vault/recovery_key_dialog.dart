@@ -72,7 +72,21 @@ class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
 
   Future<void> _copy() async {
     final recoveryKey = widget.recoveryKey;
-    await Clipboard.setData(ClipboardData(text: recoveryKey));
+    try {
+      await Clipboard.setData(ClipboardData(text: recoveryKey));
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     // The recovery key must not sit in the clipboard indefinitely (other
     // apps and clipboard history can read it). Clear it after a short
     // window, but only if nothing else has replaced it since.
@@ -94,14 +108,27 @@ class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
       'Guarde este arquivo em um lugar seguro, fora do Google Drive.\n',
       args: {'key': widget.recoveryKey},
     );
-    final location = await FileSaver.instance.saveAs(
-      name: AppStrings.tr('forevernote-recovery-key'),
-      bytes: utf8.encode(content),
-      fileExtension: 'txt',
-      mimeType: MimeType.text,
-    );
-    if (mounted && location != null) {
-      showAppSnack(context, context.tr('Chave salva.'));
+    try {
+      final location = await FileSaver.instance.saveAs(
+        name: AppStrings.tr('forevernote-recovery-key'),
+        bytes: utf8.encode(content),
+        fileExtension: 'txt',
+        mimeType: MimeType.text,
+      );
+      if (mounted && location != null) {
+        showAppSnack(context, context.tr('Chave salva.'));
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível salvar: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
     }
   }
 

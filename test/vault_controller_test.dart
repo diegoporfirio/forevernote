@@ -33,6 +33,7 @@ class _FakeVaultStorage extends VaultStorage {
   Object? readError;
   Object? metadataReadError;
   Completer<void>? readGate;
+  Completer<void>? writeCachedGate;
   int readCalls = 0;
   int writeCalls = 0;
   int clearLegacyCalls = 0;
@@ -78,6 +79,10 @@ class _FakeVaultStorage extends VaultStorage {
   @override
   Future<bool> writeCachedMasterKey(Uint8List value) async {
     writeCalls++;
+    final gate = writeCachedGate;
+    if (gate != null) {
+      await gate.future;
+    }
     if (!writeCachedKeySucceeds) {
       return false;
     }
@@ -1046,6 +1051,35 @@ void main() {
     expect(afterRestart.biometricsEnabled, isFalse);
     expect(afterRestart.hasCachedKey, isFalse);
     expect(afterRestart.canQuickUnlock, isFalse);
+  });
+
+  test('serializes rapid biometric enable/disable toggles', () async {
+    final storage = _FakeVaultStorage();
+    final biometrics = _FakeBiometricAuth()
+      ..supported = true
+      ..types = const [BiometricType.fingerprint];
+    final container = _container(storage, biometrics: biometrics);
+    addTearDown(container.dispose);
+    await _waitFor(container, (state) => state.status == VaultStatus.absent);
+
+    final controller = container.read(vaultControllerProvider.notifier);
+    final first = await controller.createVault(password: 'senha-cofre-1');
+    await controller.adoptVault(
+      metadata: first.metadata,
+      masterKey: first.masterKey,
+    );
+    storage.writeCachedGate = Completer<void>();
+    final enabling = controller.setBiometricsEnabled(true);
+    final disabling = controller.setBiometricsEnabled(false);
+    storage.writeCachedGate!.complete();
+    await Future.wait([enabling, disabling]);
+
+    expect(storage.cachedKey, isNull);
+    expect(storage.biometrics, isFalse);
+    final state = container.read(vaultControllerProvider);
+    expect(state.biometricsEnabled, isFalse);
+    expect(state.hasCachedKey, isFalse);
+    expect(state.canQuickUnlock, isFalse);
   });
 
   test('loads an existing vault and disables the biometric cache', () async {

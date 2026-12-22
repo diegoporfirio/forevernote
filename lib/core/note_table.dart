@@ -111,35 +111,53 @@ class NoteTable {
     if (rawRows is! List || rawRows.isEmpty) {
       return null;
     }
-    final parsedRows = <List<String>>[];
+    var rawColumns = 0;
     for (final row in rawRows) {
       if (row is! List) {
         return null;
       }
-      parsedRows.add(
-        row.map((cell) => cell == null ? '' : cell.toString()).toList(),
-      );
-    }
-    try {
-      final table = NoteTable(
-        rows: parsedRows,
-        headerRow: json['headerRow'] is bool ? json['headerRow'] as bool : true,
-      );
-      if (json['truncated'] != true) {
-        return table;
+      if (row.length > rawColumns) {
+        rawColumns = row.length;
       }
-      return NoteTable._(
-        table.rows,
-        table.headerRow,
-        truncated: true,
-        originalRowCount:
-            json['originalRowCount'] as int? ?? table.originalRowCount,
-        originalColumnCount:
-            json['originalColumnCount'] as int? ?? table.originalColumnCount,
-      );
-    } on ArgumentError {
+    }
+    if (rawColumns == 0) {
       return null;
     }
+    final columnCount = math.min(rawColumns, maxTableColumns);
+    final parsedRows = <List<String>>[];
+    // Only materialize cells that can survive the table limits.
+    for (final row in rawRows.take(maxTableRows)) {
+      final cells = row is List ? row : const <Object?>[];
+      parsedRows.add(
+        List<String>.unmodifiable(
+          List<String>.generate(
+            columnCount,
+            (column) => column < cells.length && cells[column] != null
+                ? cells[column].toString()
+                : '',
+          ),
+        ),
+      );
+    }
+    final truncated =
+        json['truncated'] == true ||
+        rawRows.length > maxTableRows ||
+        rawColumns > maxTableColumns;
+    final originalRowCount = json['originalRowCount'];
+    final originalColumnCount = json['originalColumnCount'];
+    return NoteTable._(
+      List<List<String>>.unmodifiable(parsedRows),
+      json['headerRow'] is bool ? json['headerRow'] as bool : true,
+      truncated: truncated,
+      originalRowCount:
+          originalRowCount is int && originalRowCount >= rawRows.length
+          ? originalRowCount
+          : rawRows.length,
+      originalColumnCount:
+          originalColumnCount is int && originalColumnCount >= rawColumns
+          ? originalColumnCount
+          : rawColumns,
+    );
   }
 
   static NoteTable? tryDecode(Object? value) {
@@ -152,7 +170,8 @@ class NoteTable {
         return null;
       }
       return fromJson(decoded.cast<String, dynamic>());
-    } on FormatException {
+    } catch (_) {
+      // Malformed/untrusted embed payloads render as an empty placeholder.
       return null;
     }
   }

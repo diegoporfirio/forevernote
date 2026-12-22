@@ -479,7 +479,24 @@ class VaultController extends Notifier<VaultState> {
     return false;
   }
 
-  Future<void> setBiometricsEnabled(bool enabled) async {
+  Future<void> _biometricsOperation = Future<void>.value();
+
+  /// Serializes rapid enable/disable toggles so a late enable can never
+  /// overwrite a newer disable (which would leave the flag on with no key).
+  Future<void> setBiometricsEnabled(bool enabled) {
+    final result = Completer<void>();
+    _biometricsOperation = _biometricsOperation.then((_) async {
+      try {
+        await _applyBiometricsEnabled(enabled);
+        result.complete();
+      } catch (error, stackTrace) {
+        result.completeError(error, stackTrace);
+      }
+    });
+    return result.future;
+  }
+
+  Future<void> _applyBiometricsEnabled(bool enabled) async {
     if (enabled) {
       final session = state.session;
       if (session == null) {

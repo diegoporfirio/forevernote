@@ -34,7 +34,22 @@ class Sidebar extends ConsumerWidget {
     if (name == null || !context.mounted) {
       return;
     }
-    final id = await ref.read(databaseProvider).createNotebook(name);
+    final int id;
+    try {
+      id = await ref.read(databaseProvider).createNotebook(name);
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     ref.read(notesFilterProvider.notifier).selectNotebook(id);
     if (!context.mounted) {
       return;
@@ -88,7 +103,21 @@ class Sidebar extends ConsumerWidget {
     if (!confirmed || !context.mounted) {
       return;
     }
-    await ref.read(databaseProvider).deleteNotebook(notebook.id);
+    try {
+      await ref.read(databaseProvider).deleteNotebook(notebook.id);
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     if (ref.read(notesFilterProvider).notebookId == notebook.id) {
       ref.read(notesFilterProvider.notifier).showAll();
     }
@@ -104,7 +133,22 @@ class Sidebar extends ConsumerWidget {
     if (name == null || !context.mounted) {
       return;
     }
-    final tag = await ref.read(databaseProvider).ensureTag(name);
+    final Tag tag;
+    try {
+      tag = await ref.read(databaseProvider).ensureTag(name);
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     ref.read(notesFilterProvider.notifier).selectTag(tag.id);
     if (!context.mounted) {
       return;
@@ -126,7 +170,21 @@ class Sidebar extends ConsumerWidget {
     if (!confirmed || !context.mounted) {
       return;
     }
-    await ref.read(databaseProvider).deleteTag(tag.id);
+    try {
+      await ref.read(databaseProvider).deleteTag(tag.id);
+    } catch (error) {
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          AppStrings.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+      return;
+    }
     if (ref.read(notesFilterProvider).tagId == tag.id) {
       ref.read(notesFilterProvider.notifier).showAll();
     }

@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/services/share_service.dart';
@@ -7,12 +8,18 @@ class _FakeGateway implements ShareGateway {
   String? text;
   String? subject;
   List<ShareFileData>? files;
+  Rect? sharePositionOrigin;
   int calls = 0;
 
   @override
-  Future<void> shareText({required String text, String? subject}) async {
+  Future<void> shareText({
+    required String text,
+    String? subject,
+    Rect? sharePositionOrigin,
+  }) async {
     this.text = text;
     this.subject = subject;
+    this.sharePositionOrigin = sharePositionOrigin;
     calls++;
   }
 
@@ -21,10 +28,12 @@ class _FakeGateway implements ShareGateway {
     required List<ShareFileData> files,
     String? text,
     String? subject,
+    Rect? sharePositionOrigin,
   }) async {
     this.files = files;
     this.text = text;
     this.subject = subject;
+    this.sharePositionOrigin = sharePositionOrigin;
     calls++;
   }
 }
@@ -77,5 +86,26 @@ void main() {
     expect(gateway.files?.single.bytes, bytes);
     expect(gateway.files?.single.mimeType, 'application/pdf');
     expect(gateway.subject, 'Minha nota');
+  });
+
+  test('forwards the iPad popover anchor rect', () async {
+    final gateway = _FakeGateway();
+    final service = ShareService(gateway);
+    const origin = Rect.fromLTWH(10, 20, 120, 44);
+    await service.shareNote(
+      title: 'Nota',
+      body: 'Corpo',
+      sharePositionOrigin: origin,
+    );
+    expect(gateway.sharePositionOrigin, origin);
+    await service.shareFile(
+      file: ShareFileData(
+        name: 'nota.txt',
+        bytes: Uint8List.fromList([1]),
+        mimeType: 'text/plain',
+      ),
+      sharePositionOrigin: origin,
+    );
+    expect(gateway.sharePositionOrigin, origin);
   });
 }

@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_theme.dart';
 import '../../core/delta_utils.dart';
 import '../../core/internal_links.dart';
+import '../../core/safe_file_name.dart';
 import 'attachment_embed.dart';
 import 'attachment_viewer.dart';
 import 'note_conflict_banner.dart';
@@ -653,6 +654,19 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
+  /// Anchor rect for the iPad share popover; null is only safe on phones.
+  Rect? get _shareOrigin {
+    if (!mounted) {
+      return null;
+    }
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) {
+      return null;
+    }
+    final offset = box.localToGlobal(Offset.zero);
+    return offset & box.size;
+  }
+
   Future<void> _shareBytes({
     required String name,
     required List<int> bytes,
@@ -669,6 +683,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
               mimeType: mimeType,
             ),
             title: title.isEmpty ? null : title,
+            sharePositionOrigin: _shareOrigin,
           );
     } catch (error) {
       if (mounted) {
@@ -697,6 +712,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
             body: plainTextFromDeltaJson(
               jsonEncode(controller.document.toDelta().toJson()),
             ),
+            sharePositionOrigin: _shareOrigin,
           );
     } catch (error) {
       if (mounted) {
@@ -737,8 +753,39 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       confirmLabel: context.tr('Remover'),
       destructive: true,
     );
-    if (confirmed && mounted) {
+    if (!confirmed || !mounted) {
+      return;
+    }
+    try {
       await ref.read(reminderServiceProvider).delete(reminder);
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _completeReminder(Reminder reminder) async {
+    try {
+      await ref.read(reminderServiceProvider).complete(reminder);
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Não foi possível concluir a ação: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
     }
   }
 
@@ -900,10 +947,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   }
 
   String _safeFileName(String input) {
-    return input
-        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '-')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    return safeAttachmentFileName(input, fallback: AppStrings.tr('nota'));
   }
 
   Future<void> _toggleTrash(Note note) async {
@@ -1155,9 +1199,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                     ))
                       ReminderBanner(
                         reminder: reminder,
-                        onDone: (reminder) => ref
-                            .read(reminderServiceProvider)
-                            .complete(reminder),
+                        onDone: (reminder) => _completeReminder(reminder),
                         onDelete: (reminder) => _deleteReminder(reminder),
                       ),
                   ],

@@ -527,7 +527,7 @@ class BackupController extends Notifier<BackupState> {
                     !delta.name.startsWith('${deviceId}_') &&
                     isListed(delta, SnapshotDocumentKind.delta) &&
                     (restoreWatermark == null ||
-                        (delta.createdAt?.isAfter(restoreWatermark) ?? true)),
+                        (delta.createdAt?.isAfter(restoreWatermark) ?? false)),
               )
               .toList()
             ..sort(_compareDeltas);
