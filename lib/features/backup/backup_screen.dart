@@ -643,7 +643,34 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 ],
                 if (state.busy || _restoring || _exporting) ...[
                   const SizedBox(height: 14),
-                  const LinearProgressIndicator(minHeight: 2),
+                  if (state.busy && state.progress != null) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.tr('Sincronizando…'),
+                            style: context.texts.bodySmall?.copyWith(
+                              color: palette.inkMuted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${(state.progress!.clamp(0.0, 1.0) * 100).round()}%',
+                          style: context.texts.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                      value: state.progress!.clamp(0.0, 1.0),
+                      minHeight: 4,
+                    ),
+                  ] else
+                    const LinearProgressIndicator(minHeight: 2),
                 ],
                 if (state.error != null) ...[
                   const SizedBox(height: 14),

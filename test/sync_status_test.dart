@@ -94,6 +94,34 @@ void main() {
     );
   });
 
+  test('resolves sync progress while busy', () {
+    final status = resolveSyncStatus(
+      configured: true,
+      connected: true,
+      online: true,
+      busy: true,
+      hasError: false,
+      pendingChanges: false,
+      lastSyncAt: lastSync,
+      progress: 0.42,
+    );
+    expect(status.phase, SyncPhase.syncing);
+    expect(status.progress, 0.42);
+    expect(
+      resolveSyncStatus(
+        configured: true,
+        connected: true,
+        online: true,
+        busy: false,
+        hasError: false,
+        pendingChanges: false,
+        lastSyncAt: lastSync,
+        progress: 0.42,
+      ).progress,
+      isNull,
+    );
+  });
+
   test('resolves a note against the last sync time', () {
     expect(
       resolveNoteSyncPhase(

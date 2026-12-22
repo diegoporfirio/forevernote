@@ -500,6 +500,116 @@ void main() {
     expect(document.noteCount, 1);
   });
 
+  test('reports monotonic sync progress and clears it when done', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-progresso');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await _waitUntilReady(container);
+    final progress = <double>[];
+    final subscription = container.listen<BackupState>(
+      backupControllerProvider,
+      (previous, next) {
+        final value = next.progress;
+        if (value != null) {
+          progress.add(value);
+        }
+      },
+    );
+    addTearDown(subscription.close);
+
+    final ok = await container
+        .read(backupControllerProvider.notifier)
+        .syncNow(session);
+
+    expect(ok, isTrue);
+    expect(progress, isNotEmpty);
+    expect(progress.first, 0);
+    expect(progress.last, 1);
+    expect(progress.any((value) => value > 0 && value < 1), isTrue);
+    for (var index = 1; index < progress.length; index++) {
+      expect(progress[index], greaterThanOrEqualTo(progress[index - 1]));
+    }
+    final state = container.read(backupControllerProvider);
+    expect(state.busy, isFalse);
+    expect(state.progress, isNull);
+  });
+
+  test('reports progress during backup and clears it on failure', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-progresso-2');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await _waitUntilReady(container);
+    final progress = <double>[];
+    final subscription = container.listen<BackupState>(
+      backupControllerProvider,
+      (previous, next) {
+        final value = next.progress;
+        if (value != null) {
+          progress.add(value);
+        }
+      },
+    );
+    addTearDown(subscription.close);
+
+    final ok = await container
+        .read(backupControllerProvider.notifier)
+        .createBackup(session);
+
+    expect(ok, isTrue);
+    expect(progress.first, 0);
+    expect(progress.last, 1);
+    expect(progress.any((value) => value > 0 && value < 1), isTrue);
+    final afterBackup = container.read(backupControllerProvider);
+    expect(afterBackup.busy, isFalse);
+    expect(afterBackup.progress, isNull);
+
+    drive.listSnapshotsError = const DriveException('falha simulada');
+    final failed = await container
+        .read(backupControllerProvider.notifier)
+        .syncNow(session);
+    expect(failed, isFalse);
+    final afterFailure = container.read(backupControllerProvider);
+    expect(afterFailure.busy, isFalse);
+    expect(afterFailure.progress, isNull);
+    expect(afterFailure.error, isNotNull);
+  });
+
   test(
     'builds a streaming backup that decrypts to the local snapshot',
     () async {

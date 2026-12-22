@@ -13,12 +13,16 @@ class SyncStatus {
     this.lastSyncAt,
     this.pendingChanges = false,
     this.conflicts = 0,
+    this.progress,
   });
 
   final SyncPhase phase;
   final DateTime? lastSyncAt;
   final bool pendingChanges;
   final int conflicts;
+
+  /// Progress (0.0 to 1.0) of the current sync/backup operation, when known.
+  final double? progress;
 
   bool get isSynced => phase == SyncPhase.synced;
 }
@@ -48,6 +52,7 @@ SyncStatus resolveSyncStatus({
   required bool pendingChanges,
   required DateTime? lastSyncAt,
   int conflicts = 0,
+  double? progress,
 }) {
   if (!configured || !connected) {
     return SyncStatus(
@@ -71,6 +76,7 @@ SyncStatus resolveSyncStatus({
       lastSyncAt: lastSyncAt,
       pendingChanges: pendingChanges,
       conflicts: conflicts,
+      progress: progress?.clamp(0.0, 1.0),
     );
   }
   if (hasError) {
@@ -110,6 +116,7 @@ final syncStatusProvider = Provider<SyncStatus>((ref) {
     pendingChanges: backup.pendingChanges,
     lastSyncAt: backup.lastSyncAt,
     conflicts: conflicts,
+    progress: backup.progress,
   );
 });
 

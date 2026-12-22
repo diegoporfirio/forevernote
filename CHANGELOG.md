@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.32] - 2026-12-22
+
+### Added
+
+- Sync and cloud backup now report determinate progress from 0% to 100%
+  across their stages (listing remote files, downloading/validating deltas
+  and snapshots, merging, uploading changes, writing the manifest and
+  pruning). The progress is shown as a determinate bar with percentage on
+  the Backup screen and in the compact sync status chip while an operation
+  is running, then cleared when it finishes or fails.
+- Version bumped to `0.22.32+58`.
+
 ## [0.22.31] - 2026-12-22
 
 ### Fixed

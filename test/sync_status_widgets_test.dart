@@ -280,6 +280,32 @@ void main() {
     await _finish(tester);
   });
 
+  testWidgets('SyncStatusChip shows the sync percentage when known', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    await _pumpStatusWidget(
+      tester,
+      database: database,
+      state: BackupState(
+        configured: true,
+        connected: true,
+        busy: true,
+        progress: 0.4,
+        lastSyncAt: lastSync,
+      ),
+      child: const SyncStatusChip(),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sincronizando…'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
+
+    await _finish(tester);
+  });
+
   testWidgets('SyncStatusChip shows the unresolved conflict count', (
     tester,
   ) async {

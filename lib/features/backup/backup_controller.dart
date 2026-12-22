@@ -64,6 +64,7 @@ class BackupState {
     this.lastHealthOperation,
     this.spaceSnapshotBytes = 0,
     this.spaceDeltaBytes = 0,
+    this.progress,
   });
 
   final bool configured;
@@ -83,6 +84,11 @@ class BackupState {
   final int spaceSnapshotBytes;
   final int spaceDeltaBytes;
 
+  /// Progress of the current sync/backup operation (0.0 to 1.0), or null
+  /// when the operation has no measurable steps (refresh, connect, restore)
+  /// or no operation is running.
+  final double? progress;
+
   BackupState copyWith({
     bool? configured,
     bool? connected,
@@ -100,10 +106,12 @@ class BackupState {
     String? lastHealthOperation,
     int? spaceSnapshotBytes,
     int? spaceDeltaBytes,
+    double? progress,
     bool clearMessage = false,
     bool clearError = false,
     bool clearAccount = false,
     bool clearHealthError = false,
+    bool clearProgress = false,
   }) {
     return BackupState(
       configured: configured ?? this.configured,
@@ -124,6 +132,7 @@ class BackupState {
       lastHealthOperation: lastHealthOperation ?? this.lastHealthOperation,
       spaceSnapshotBytes: spaceSnapshotBytes ?? this.spaceSnapshotBytes,
       spaceDeltaBytes: spaceDeltaBytes ?? this.spaceDeltaBytes,
+      progress: clearProgress ? null : (progress ?? this.progress),
     );
   }
 }
@@ -421,6 +430,7 @@ class BackupController extends Notifier<BackupState> {
 
   Future<bool> createBackup(VaultSession session) async {
     return _run(VaultOperationKind.backup, (token) async {
+      _reportProgress(0);
       final now = DateTime.now();
       // An explicit backup may repair a *missing* manifest, but a manifest
       // that exists and cannot be opened with this vault's key (wrong key
@@ -449,11 +459,15 @@ class BackupController extends Notifier<BackupState> {
       }
       token.throwIfCancelled();
       await _manifestService.assertRemoteVaultMatches(session);
+      _reportProgress(0.10);
       token.throwIfCancelled();
       final document = await SnapshotDocument.capture(_db);
+      _reportProgress(0.20);
       token.throwIfCancelled();
       await _drive.uploadVaultMetadata(session.metadata);
+      _reportProgress(0.26);
       token.throwIfCancelled();
+      _reportProgress(0.30);
       final uploaded = await _drive.uploadSnapshotStream(
         fileName: SnapshotFile.fileNameFor(now),
         bytes: () => SnapshotFile.sealStream(
@@ -462,6 +476,7 @@ class BackupController extends Notifier<BackupState> {
           masterKey: session.masterKey,
         ),
       );
+      _reportProgress(0.72);
       token.throwIfCancelled();
       final file = uploaded.file;
       final snapshotArtifact = SyncManifestArtifact(
@@ -484,8 +499,10 @@ class BackupController extends Notifier<BackupState> {
       final nowIso = now.toUtc().toIso8601String();
       await _db.setSetting('lastBackupAt', nowIso);
       await _db.setSetting('lastCloudSnapshotAt', nowIso);
+      _reportProgress(0.80);
       token.throwIfCancelled();
       final deviceId = await _db.getOrCreateDeviceId();
+      _reportProgress(0.82);
       // Manifest first, prune second (same ordering rule as syncNow).
       final writtenManifest = await _manifestService.writeManifest(
         session: session,
@@ -498,8 +515,10 @@ class BackupController extends Notifier<BackupState> {
         knownArtifacts: knownArtifacts,
         appliedDeltas: await _readAppliedDeltas(),
       );
+      _reportProgress(0.90);
       token.throwIfCancelled();
       final pruneResult = await _pruneBackups(manifest: writtenManifest);
+      _reportProgress(0.97);
       token.throwIfCancelled();
       final messageParts = <String>[
         AppStrings.tr(
@@ -523,11 +542,13 @@ class BackupController extends Notifier<BackupState> {
         lastBackupAt: now,
         message: messageParts.join(' '),
       );
+      _reportProgress(1);
     });
   }
 
   Future<bool> syncNow(VaultSession session) async {
     return _run(VaultOperationKind.sync, (token) async {
+      _reportProgress(0);
       final now = DateTime.now();
       final deviceId = await _db.getOrCreateDeviceId();
       final lastSyncAt = DateTime.tryParse(
@@ -538,10 +559,13 @@ class BackupController extends Notifier<BackupState> {
       );
       final applied = await _readAppliedDeltas();
       token.throwIfCancelled();
+      _reportProgress(0.04);
       final backups = await _drive.listSnapshots();
       token.throwIfCancelled();
+      _reportProgress(0.08);
       final deltas = await _drive.listDeltas();
       token.throwIfCancelled();
+      _reportProgress(0.12);
       await _importLegacyAppliedDeltas(applied, deltas);
       final remoteManifest = await _manifestService.readManifest(session);
       token.throwIfCancelled();
@@ -552,6 +576,7 @@ class BackupController extends Notifier<BackupState> {
         remoteSequence: remoteSequence,
         localSequence: localSequence,
       );
+      _reportProgress(0.18);
       bool isListed(DriveBackupFile file, SnapshotDocumentKind kind) {
         final manifest = remoteManifest;
         if (manifest == null || !manifest.enforcesArtifacts) {
@@ -602,6 +627,7 @@ class BackupController extends Notifier<BackupState> {
       final knownArtifacts = await _readPendingArtifacts();
       _PreparedSnapshot? preparedSnapshot;
       if (shouldApplySnapshot) {
+        _reportProgress(0.20);
         preparedSnapshot = await _prepareRemoteSnapshot(
           session: session,
           snapshot: latestSnapshot,
@@ -624,9 +650,12 @@ class BackupController extends Notifier<BackupState> {
               knownArtifacts[pendingKey]?.coversDeltaIds ??
               const [],
         );
+        _reportProgress(0.32);
       }
       final preparedDeltas = <_PreparedDelta>[];
-      for (final delta in pendingDeltas) {
+      final prepareStart = shouldApplySnapshot ? 0.32 : 0.18;
+      for (var index = 0; index < pendingDeltas.length; index++) {
+        final delta = pendingDeltas[index];
         final prepared = await _prepareRemoteDelta(
           session: session,
           delta: delta,
@@ -644,14 +673,21 @@ class BackupController extends Notifier<BackupState> {
           sha256: prepared.sha256,
           sequence: 0,
         );
+        _reportProgress(
+          prepareStart +
+              (0.48 - prepareStart) * (index + 1) / pendingDeltas.length,
+        );
       }
+      _reportProgress(0.48);
       token.throwIfCancelled();
 
       // Before replacing any local data, store an encrypted recovery point
       // inside the database itself.
       if (shouldApplySnapshot || pendingDeltas.isNotEmpty) {
+        _reportProgress(0.50);
         token.throwIfCancelled();
         await RecoveryPointService(_db).capture('Antes de sincronizar');
+        _reportProgress(0.54);
         token.throwIfCancelled();
       }
 
@@ -663,6 +699,7 @@ class BackupController extends Notifier<BackupState> {
           await SnapshotMergeService(_db).mergeParsed(snapshotParsed),
         );
       }
+      _reportProgress(0.62);
 
       // Applies deltas from other devices that have not been seen yet.
       final appliedDeltas = await _applyPreparedDeltas(
@@ -672,6 +709,7 @@ class BackupController extends Notifier<BackupState> {
         mergeResult: mergeResult,
         token: token,
       );
+      _reportProgress(0.68);
       token.throwIfCancelled();
 
       if (mergeResult.remindersAdded +
@@ -697,15 +735,18 @@ class BackupController extends Notifier<BackupState> {
           NonFatalErrors.report(error, context: 'backup:process-pending');
         }
       }
+      _reportProgress(0.72);
       token.throwIfCancelled();
 
       // Keeps vault.json (public vault metadata) up to date, after proving
       // the remote vault.json belongs to this vault.
       await _manifestService.assertRemoteVaultMatches(session);
       await _drive.uploadVaultMetadata(session.metadata);
+      _reportProgress(0.76);
       token.throwIfCancelled();
 
       // Uploads only what changed on this device since the last sync.
+      _reportProgress(0.78);
       final (deltaDocument, uploadedDelta) = await _uploadLocalDelta(
         session: session,
         deviceId: deviceId,
@@ -715,6 +756,7 @@ class BackupController extends Notifier<BackupState> {
         token: token,
         knownArtifacts: knownArtifacts,
       );
+      _reportProgress(0.86);
       token.throwIfCancelled();
 
       // Keeps a recent full snapshot for restoration on a new device.
@@ -725,6 +767,7 @@ class BackupController extends Notifier<BackupState> {
         token: token,
         knownArtifacts: knownArtifacts,
       );
+      _reportProgress(0.90);
       token.throwIfCancelled();
 
       // Seeds baselines for older notes that did not change in this sync.
@@ -733,6 +776,7 @@ class BackupController extends Notifier<BackupState> {
       token.throwIfCancelled();
 
       await _persistLegacyAppliedNames(applied);
+      _reportProgress(0.93);
       // Publish the manifest before any pruning: if pruning fails or the
       // process dies mid-prune, freshly uploaded artifacts must already be
       // listed or every other device would skip them forever.
@@ -747,12 +791,14 @@ class BackupController extends Notifier<BackupState> {
         knownArtifacts: knownArtifacts,
         appliedDeltas: applied,
       );
+      _reportProgress(0.96);
       token.throwIfCancelled();
       await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
       token.throwIfCancelled();
       final pruneResult = await _pruneBackups(manifest: writtenManifest);
       token.throwIfCancelled();
       final deltaPruneResult = await _pruneDeltas(manifest: writtenManifest);
+      _reportProgress(0.99);
       final pruneWarnings = <String>[
         ...pruneResult.errors,
         ...deltaPruneResult.errors,
@@ -805,6 +851,7 @@ class BackupController extends Notifier<BackupState> {
         pendingChanges: false,
         message: '${parts.join(' • ')}.',
       );
+      _reportProgress(1);
     });
   }
 
@@ -2052,7 +2099,12 @@ class BackupController extends Notifier<BackupState> {
       );
       return false;
     }
-    state = state.copyWith(busy: true, clearError: true, clearMessage: true);
+    state = state.copyWith(
+      busy: true,
+      clearError: true,
+      clearMessage: true,
+      clearProgress: true,
+    );
     final operation = ref.read(operationInProgressProvider.notifier);
     operation.set(true);
     try {
@@ -2082,9 +2134,23 @@ class BackupController extends Notifier<BackupState> {
       );
       return false;
     } finally {
-      state = state.copyWith(busy: false);
+      state = state.copyWith(busy: false, clearProgress: true);
       operation.set(false);
     }
+  }
+
+  /// Updates the sync/backup progress indicator, ignoring duplicate or
+  /// regressive values so the percentage never moves backwards.
+  void _reportProgress(double progress) {
+    if (!ref.mounted) {
+      return;
+    }
+    final clamped = progress.clamp(0.0, 1.0).toDouble();
+    final current = state.progress;
+    if (current != null && clamped <= current) {
+      return;
+    }
+    state = state.copyWith(progress: clamped);
   }
 
   String _describe(Object error) {

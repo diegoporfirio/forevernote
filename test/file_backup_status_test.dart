@@ -59,6 +59,19 @@ class _HealthBackupController extends BackupController {
   }
 }
 
+class _ProgressBackupController extends BackupController {
+  @override
+  BackupState build() {
+    return BackupState(
+      configured: true,
+      connected: true,
+      busy: true,
+      progress: 0.4,
+      lastHealthOperation: 'sync',
+    );
+  }
+}
+
 class _LockedVaultController extends VaultController {
   @override
   VaultState build() => const VaultState(status: VaultStatus.locked);
@@ -279,6 +292,46 @@ void main() {
     expect(find.text('Falha simulada no backup'), findsOneWidget);
     expect(find.textContaining('2 KB'), findsWidgets);
     expect(find.byKey(const ValueKey('backup-test-restore')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('shows determinate sync progress and percentage', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backupControllerProvider.overrideWith(_ProgressBackupController.new),
+          googleDriveServiceProvider.overrideWithValue(
+            GoogleDriveService(_FakeAuth()),
+          ),
+          vaultControllerProvider.overrideWith(_UnlockedVaultController.new),
+          fileBackupServiceProvider.overrideWithValue(const _FolderService()),
+          fileBackupSettingsProvider.overrideWith(
+            () => _StaticSettingsController(const FileBackupSettings()),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          home: const BackupScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Sincronizando…'), findsWidgets);
+    expect(find.text('40%'), findsOneWidget);
+    final progress = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(progress.value, 0.4);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
