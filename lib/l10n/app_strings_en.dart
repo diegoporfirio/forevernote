@@ -117,7 +117,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Informe um link válido (ex.: https://...).':
       'Enter a valid link (e.g. https://...).',
   'Inserir imagem': 'Insert image',
-  'Anexar arquivo': 'Attach file',
+  'Anexar arquivos': 'Attach files',
   'Lixeira': 'Trash',
   'Todas': 'All',
   'Cadernos': 'Notebooks',
@@ -529,6 +529,9 @@ const Map<String, String> englishStrings = <String, String>{
   'Anexos': 'Attachments',
 
   'Anexo adicionado.': 'Attachment added.',
+  '{count} anexos adicionados.': '{count} attachments added.',
+  'Não foi possível anexar: {error}': 'Could not attach: {error}',
+  'Solte os arquivos para anexar à nota': 'Drop files to attach to the note',
   'Anexo removido.': 'Attachment removed.',
 
   '[PDF anexado]': '[attached PDF]',

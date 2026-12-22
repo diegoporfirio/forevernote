@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.22.32` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.22.33` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -13,7 +13,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
 - Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, tables, links, and images).
 - Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files, with highlighted match snippets, the source (note, PDF, or image), and the PDF page.
-- File attachments and images (images are optimized before being stored).
+- File attachments and images (images are optimized before being stored). Select several files at once when attaching, or drag and drop files onto the open note in the browser.
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
 - Encrypted local `.fnec` backups, backups to a chosen folder (for example, a Google Drive desktop folder), and **Google Drive** backups; every byte is sealed before leaving the device.

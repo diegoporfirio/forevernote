@@ -30,6 +30,7 @@ import 'notes_actions.dart';
 import 'encrypted_text_embed.dart';
 import 'editor_toolbar.dart';
 import 'checklist_editing.dart';
+import 'file_drop_region.dart';
 import 'note_history_dialog.dart';
 import 'note_search_bar.dart';
 import 'note_editor_attachments_bar.dart';
@@ -121,6 +122,7 @@ class NoteEditor extends ConsumerStatefulWidget {
     this.isPage = false,
     this.keyboardVisible = false,
     this.pickFile,
+    this.pickFiles,
     this.pdfViewerBuilder,
   });
 
@@ -128,6 +130,7 @@ class NoteEditor extends ConsumerStatefulWidget {
   final bool isPage;
   final bool keyboardVisible;
   final Future<XFile?> Function()? pickFile;
+  final Future<List<XFile>> Function()? pickFiles;
   final Widget Function(Attachment attachment)? pdfViewerBuilder;
 
   @override
@@ -543,35 +546,92 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
-  Future<void> _attachFile() async {
+  Future<List<XFile>> _pickAttachmentFiles() async {
+    final pickFiles = widget.pickFiles;
+    if (pickFiles != null) {
+      return pickFiles();
+    }
+    final pickFile = widget.pickFile;
+    if (pickFile != null) {
+      final file = await pickFile();
+      return file == null ? const <XFile>[] : <XFile>[file];
+    }
     final typeGroup = XTypeGroup(label: AppStrings.tr('Anexos'));
-    final file = widget.pickFile != null
-        ? await widget.pickFile!()
-        : await openFile(acceptedTypeGroups: [typeGroup]);
-    if (file == null || !mounted) {
+    return openFiles(acceptedTypeGroups: [typeGroup]);
+  }
+
+  Future<void> _attachFile() async {
+    final files = await _pickAttachmentFiles();
+    if (!mounted) {
+      return;
+    }
+    await _attachFiles(files);
+  }
+
+  Future<void> _attachFiles(List<XFile> files) async {
+    if (files.isEmpty || !mounted) {
       return;
     }
     setState(() => _busyMedia = true);
+    final attached = <Attachment>[];
+    final failures = <String>[];
     try {
-      final attachment = await ref
-          .read(attachmentServiceProvider)
-          .addFile(noteId: widget.noteId, file: file);
-      if (attachment != null && mounted) {
-        final controller = _quill;
-        if (controller != null) {
+      final service = ref.read(attachmentServiceProvider);
+      for (final file in files) {
+        if (!mounted) {
+          return;
+        }
+        try {
+          final attachment = await service.addFile(
+            noteId: widget.noteId,
+            file: file,
+          );
+          if (attachment != null) {
+            attached.add(attachment);
+          }
+        } catch (error) {
+          failures.add('${file.name}: $error');
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      final controller = _quill;
+      if (attached.isNotEmpty && controller != null) {
+        for (final attachment in attached) {
           if (isPdfAttachment(attachment.mimeType, attachment.name)) {
             insertPdfAttachmentEmbed(controller, attachment.id);
           } else {
             insertAttachmentEmbed(controller, attachment.id);
           }
-          _scheduleSave();
-          await _save();
         }
+        _scheduleSave();
+        await _save();
       }
-      if (mounted) {
-        showAppSnack(context, context.tr('Anexo adicionado.'));
+      if (!mounted) {
+        return;
       }
-    } on Exception catch (error) {
+      if (failures.isNotEmpty) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Não foi possível anexar: {error}',
+            args: {'error': failures.join('; ')},
+          ),
+          error: true,
+        );
+      } else if (attached.isNotEmpty) {
+        showAppSnack(
+          context,
+          attached.length == 1
+              ? context.tr('Anexo adicionado.')
+              : context.tr(
+                  '{count} anexos adicionados.',
+                  args: {'count': attached.length},
+                ),
+        );
+      }
+    } catch (error) {
       if (mounted) {
         showAppSnack(context, error.toString(), error: true);
       }
@@ -1101,313 +1161,334 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
 
     // Compact derives from the editor pane width — in split layouts the
     // pane can be narrow even on a wide window.
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 600;
-        final compactKeyboard = compact && keyboardVisible;
-        return Container(
-          color: palette.paper,
-          child: Column(
-            children: [
-              if (!compactKeyboard)
-                EditorHeader(
-                  note: note,
-                  notebook: notebook,
-                  notebooks: notebooks,
-                  tags: noteTags,
-                  saving: _editing.saving,
-                  saveError: _editing.saveError,
-                  savedAt: _editing.savedAt,
-                  onRetrySave: _retrySave,
-                  compact: compact,
-                  syncing: _syncingFromNote || syncBusy,
-                  onSync: _syncFromNote,
-                  onTogglePin: () =>
-                      ref.read(databaseProvider).togglePinned(note),
-                  onSearch: _openSearch,
-                  onMove: (notebookId) => ref
-                      .read(databaseProvider)
-                      .setNoteNotebook(note.id, notebookId),
-                  onTags: () =>
-                      showTagPickerDialog(context, ref, note.id, noteTags),
-                  onRemoveTag: (tag) => _removeTag(note, tag),
-                  onExport: _exportMarkdown,
-                  onExportHtml: _exportHtml,
-                  onExportPdf: _exportPdf,
-                  onSaveTemplate: _saveAsTemplate,
-                  onHistory: () => _showHistory(note),
-                  onReminder: () => showReminderDialog(context, ref, note),
-                  onShare: _shareNote,
-                  onShareHtml: _shareHtml,
-                  onSharePdf: _sharePdf,
-                  onTrash: () => _toggleTrash(note),
-                  onDelete: () => _deleteNote(note),
-                  onRestore: () => _restore(note),
-                ),
-              if (note.isTrashed)
-                Container(
-                  width: double.infinity,
-                  color: palette.surfaceMuted,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 32,
-                    vertical: 10,
+    return FileDropRegion(
+      enabled: !note.isTrashed,
+      onFilesDropped: _attachFiles,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 600;
+          final compactKeyboard = compact && keyboardVisible;
+          return Container(
+            color: palette.paper,
+            child: Column(
+              children: [
+                if (!compactKeyboard)
+                  EditorHeader(
+                    note: note,
+                    notebook: notebook,
+                    notebooks: notebooks,
+                    tags: noteTags,
+                    saving: _editing.saving,
+                    saveError: _editing.saveError,
+                    savedAt: _editing.savedAt,
+                    onRetrySave: _retrySave,
+                    compact: compact,
+                    syncing: _syncingFromNote || syncBusy,
+                    onSync: _syncFromNote,
+                    onTogglePin: () =>
+                        ref.read(databaseProvider).togglePinned(note),
+                    onSearch: _openSearch,
+                    onMove: (notebookId) => ref
+                        .read(databaseProvider)
+                        .setNoteNotebook(note.id, notebookId),
+                    onTags: () =>
+                        showTagPickerDialog(context, ref, note.id, noteTags),
+                    onRemoveTag: (tag) => _removeTag(note, tag),
+                    onExport: _exportMarkdown,
+                    onExportHtml: _exportHtml,
+                    onExportPdf: _exportPdf,
+                    onSaveTemplate: _saveAsTemplate,
+                    onHistory: () => _showHistory(note),
+                    onReminder: () => showReminderDialog(context, ref, note),
+                    onShare: _shareNote,
+                    onShareHtml: _shareHtml,
+                    onSharePdf: _sharePdf,
+                    onTrash: () => _toggleTrash(note),
+                    onDelete: () => _deleteNote(note),
+                    onRestore: () => _restore(note),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.delete_outline,
-                        size: 16,
-                        color: palette.inkMuted,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          context.tr('Esta nota está na lixeira.'),
-                          style: context.texts.bodySmall?.copyWith(
-                            color: palette.inkMuted,
+                if (note.isTrashed)
+                  Container(
+                    width: double.infinity,
+                    color: palette.surfaceMuted,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 32,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline,
+                          size: 16,
+                          color: palette.inkMuted,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            context.tr('Esta nota está na lixeira.'),
+                            style: context.texts.bodySmall?.copyWith(
+                              color: palette.inkMuted,
+                            ),
                           ),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: () => _restore(note),
-                        child: Text(context.tr('Restaurar')),
-                      ),
-                      TextButton(
-                        onPressed: () => _deleteNote(note),
-                        style: TextButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.error,
+                        TextButton(
+                          onPressed: () => _restore(note),
+                          child: Text(context.tr('Restaurar')),
                         ),
-                        child: Text(context.tr('Excluir')),
-                      ),
+                        TextButton(
+                          onPressed: () => _deleteNote(note),
+                          style: TextButton.styleFrom(
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .error,
+                          ),
+                          child: Text(context.tr('Excluir')),
+                        ),
+                      ],
+                    ),
+                  ),
+                EditorTitle(
+                  controller: _titleController,
+                  focusNode: _titleFocusNode,
+                  readOnly: note.isTrashed,
+                  compact: compact,
+                  collapsed: compactKeyboard,
+                ),
+                if (!note.isTrashed &&
+                    reminders.any((reminder) => !reminder.done))
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final reminder in reminders.where(
+                        (reminder) => !reminder.done,
+                      ))
+                        ReminderBanner(
+                          reminder: reminder,
+                          onDone: (reminder) => _completeReminder(reminder),
+                          onDelete: (reminder) => _deleteReminder(reminder),
+                        ),
                     ],
                   ),
+                NoteConflictBanner(
+                  noteId: note.id,
+                  onReload: _reloadNote,
+                  onBeforeAction: _saveBeforeConflict,
                 ),
-              EditorTitle(
-                controller: _titleController,
-                focusNode: _titleFocusNode,
-                readOnly: note.isTrashed,
-                compact: compact,
-                collapsed: compactKeyboard,
-              ),
-              if (!note.isTrashed &&
-                  reminders.any((reminder) => !reminder.done))
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final reminder in reminders.where(
-                      (reminder) => !reminder.done,
-                    ))
-                      ReminderBanner(
-                        reminder: reminder,
-                        onDone: (reminder) => _completeReminder(reminder),
-                        onDelete: (reminder) => _deleteReminder(reminder),
-                      ),
-                  ],
-                ),
-              NoteConflictBanner(
-                noteId: note.id,
-                onReload: _reloadNote,
-                onBeforeAction: _saveBeforeConflict,
-              ),
-              if (!note.isTrashed)
-                EditorToolbar(
-                  controller: quill,
-                  dense: compactKeyboard,
-                  onInsertImage: _insertImage,
-                  onAttach: _attachFile,
-                  onEncryptSelection: () => unawaited(_encryptSelection(quill)),
-                  onInsertYoutube: () =>
-                      showInsertYoutubeDialog(context, quill),
-                ),
-              if (_searchOpen)
-                NoteSearchBar(
-                  key: _searchBarKey,
-                  controller: quill,
-                  onClose: _closeSearch,
-                ),
-              if (_busyMedia) const LinearProgressIndicator(minHeight: 2),
-              Expanded(
-                child: DefaultTextStyle(
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 16,
-                    height: 1.7,
-                    color: palette.ink,
-                  ),
-                  child: QuillEditor.basic(
+                if (!note.isTrashed)
+                  EditorToolbar(
                     controller: quill,
-                    focusNode: _focusNode,
-                    scrollController: _scrollController,
-                    config: QuillEditorConfig(
-                      placeholder: context.tr('Comece a escrever…'),
-                      padding: compact
-                          ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
-                          : const EdgeInsets.fromLTRB(32, 6, 32, 48),
-                      maxContentWidth: 760,
-                      expands: true,
-                      embedBuilders: [
-                        SafeImageEmbedBuilder(
-                          downloadImage: (source) => ref
-                              .read(externalImageServiceProvider)
-                              .downloadAsDataUri(source),
-                        ),
-                        PdfAttachmentEmbedBuilder(
-                          loadAttachment: (id) =>
-                              ref.read(databaseProvider).getAttachment(id),
-                          viewerBuilder: widget.pdfViewerBuilder,
-                        ),
-                        AttachmentEmbedBuilder(
-                          loadAttachment: (id) =>
-                              ref.read(databaseProvider).getAttachment(id),
-                          pdfViewerBuilder: widget.pdfViewerBuilder,
-                        ),
-                        const EncryptedTextEmbedBuilder(),
-                        const YoutubeEmbedBuilder(),
-                        const TableEmbedBuilder(),
-                      ],
-                      onLaunchUrl: (url) async {
-                        final linkedNoteId = internalLinkNoteId(url);
-                        if (linkedNoteId != null) {
-                          ref
-                              .read(selectedNoteIdProvider.notifier)
-                              .select(linkedNoteId);
-                          if (widget.isPage) {
-                            unawaited(context.push('/note/$linkedNoteId'));
+                    dense: compactKeyboard,
+                    onInsertImage: _insertImage,
+                    onAttach: _attachFile,
+                    onEncryptSelection: () =>
+                        unawaited(_encryptSelection(quill)),
+                    onInsertYoutube: () =>
+                        showInsertYoutubeDialog(context, quill),
+                  ),
+                if (_searchOpen)
+                  NoteSearchBar(
+                    key: _searchBarKey,
+                    controller: quill,
+                    onClose: _closeSearch,
+                  ),
+                if (_busyMedia) const LinearProgressIndicator(minHeight: 2),
+                Expanded(
+                  child: DefaultTextStyle(
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 16,
+                      height: 1.7,
+                      color: palette.ink,
+                    ),
+                    child: QuillEditor.basic(
+                      controller: quill,
+                      focusNode: _focusNode,
+                      scrollController: _scrollController,
+                      config: QuillEditorConfig(
+                        placeholder: context.tr('Comece a escrever…'),
+                        padding: compact
+                            ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
+                            : const EdgeInsets.fromLTRB(32, 6, 32, 48),
+                        maxContentWidth: 760,
+                        expands: true,
+                        embedBuilders: [
+                          SafeImageEmbedBuilder(
+                            downloadImage: (source) => ref
+                                .read(externalImageServiceProvider)
+                                .downloadAsDataUri(source),
+                          ),
+                          PdfAttachmentEmbedBuilder(
+                            loadAttachment: (id) =>
+                                ref.read(databaseProvider).getAttachment(id),
+                            viewerBuilder: widget.pdfViewerBuilder,
+                          ),
+                          AttachmentEmbedBuilder(
+                            loadAttachment: (id) =>
+                                ref.read(databaseProvider).getAttachment(id),
+                            pdfViewerBuilder: widget.pdfViewerBuilder,
+                          ),
+                          const EncryptedTextEmbedBuilder(),
+                          const YoutubeEmbedBuilder(),
+                          const TableEmbedBuilder(),
+                        ],
+                        onLaunchUrl: (url) async {
+                          final linkedNoteId = internalLinkNoteId(url);
+                          if (linkedNoteId != null) {
+                            ref
+                                .read(selectedNoteIdProvider.notifier)
+                                .select(linkedNoteId);
+                            if (widget.isPage) {
+                              unawaited(context.push('/note/$linkedNoteId'));
+                            }
+                            return;
                           }
-                          return;
-                        }
-                        final videoId = youtubeVideoId(url);
-                        if (videoId != null) {
-                          await showYoutubePlayerDialog(context, videoId);
-                          return;
-                        }
-                        final uri = Uri.tryParse(url);
-                        if (uri != null && isAllowedLinkUrl(url)) {
-                          await launchUrl(
-                            uri,
-                            mode: LaunchMode.externalApplication,
-                          );
-                        }
-                      },
-                      customShortcuts: const {
-                        SingleActivator(LogicalKeyboardKey.keyF, control: true):
-                            _OpenNoteSearchIntent(),
-                        SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-                            _OpenNoteSearchIntent(),
-                      },
-                      // flutter_quill offers no stable alternative to intercept a
-                      // hardware backspace at the very start of the document.
-                      // ignore: experimental_member_use
-                      onKeyPressed: (event, node) => _focusNode.hasPrimaryFocus
-                          ? handleChecklistKeyEvent(quill, event)
-                          : null,
-                      customActions: {
-                        _OpenNoteSearchIntent:
-                            CallbackAction<_OpenNoteSearchIntent>(
-                              onInvoke: (_) {
-                                _openSearch();
-                                return null;
-                              },
-                            ),
-                      },
+                          final videoId = youtubeVideoId(url);
+                          if (videoId != null) {
+                            await showYoutubePlayerDialog(context, videoId);
+                            return;
+                          }
+                          final uri = Uri.tryParse(url);
+                          if (uri != null && isAllowedLinkUrl(url)) {
+                            await launchUrl(
+                              uri,
+                              mode: LaunchMode.externalApplication,
+                            );
+                          }
+                        },
+                        customShortcuts: const {
+                          SingleActivator(
+                            LogicalKeyboardKey.keyF,
+                            control: true,
+                          ): _OpenNoteSearchIntent(),
+                          SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+                              _OpenNoteSearchIntent(),
+                        },
+                        // flutter_quill offers no stable alternative to intercept a
+                        // hardware backspace at the very start of the document.
+                        // ignore: experimental_member_use
+                        onKeyPressed: (event, node) =>
+                            _focusNode.hasPrimaryFocus
+                            ? handleChecklistKeyEvent(quill, event)
+                            : null,
+                        customActions: {
+                          _OpenNoteSearchIntent:
+                              CallbackAction<_OpenNoteSearchIntent>(
+                                onInvoke: (_) {
+                                  _openSearch();
+                                  return null;
+                                },
+                              ),
+                        },
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (backlinks.isNotEmpty)
-                BacklinksBar(
-                  notes: backlinks,
-                  onOpen: (linked) {
-                    ref.read(selectedNoteIdProvider.notifier).select(linked.id);
-                    if (widget.isPage) {
-                      unawaited(context.push('/note/${linked.id}'));
-                    }
-                  },
-                ),
-              if (attachments.isNotEmpty)
-                AttachmentsBar(
-                  attachments: attachments,
-                  onInsert: (attachment) async {
-                    final controller = _quill;
-                    if (controller == null) {
-                      return;
-                    }
-                    if (deltaContainsAttachment(
-                      _currentContent(),
-                      attachment.id,
-                    )) {
-                      if (mounted) {
-                        final isPdf = isPdfAttachment(
-                          attachment.mimeType,
-                          attachment.name,
-                        );
-                        showAppSnack(
-                          context,
-                          isPdf
-                              ? context.tr('Este PDF já está no corpo da nota.')
-                              : context.tr(
-                                  'Este anexo já está no corpo da nota.',
-                                ),
-                        );
+                if (backlinks.isNotEmpty)
+                  BacklinksBar(
+                    notes: backlinks,
+                    onOpen: (linked) {
+                      ref
+                          .read(selectedNoteIdProvider.notifier)
+                          .select(linked.id);
+                      if (widget.isPage) {
+                        unawaited(context.push('/note/${linked.id}'));
                       }
-                      return;
-                    }
-                    if (isPdfAttachment(attachment.mimeType, attachment.name)) {
-                      insertPdfAttachmentEmbed(controller, attachment.id);
-                    } else {
-                      insertAttachmentEmbed(controller, attachment.id);
-                    }
-                    _scheduleSave();
-                    await _save();
-                  },
-                  onOpen: (attachment) async {
-                    final full = await _database.getAttachment(attachment.id);
-                    if (full != null && context.mounted) {
-                      await showAttachmentViewer(context, full);
-                    }
-                  },
-                  onSave: (attachment) async {
-                    final full = await _database.getAttachment(attachment.id);
-                    if (full != null) {
-                      await ref
-                          .read(attachmentServiceProvider)
-                          .saveAttachment(full);
-                    }
-                  },
-                  onDelete: (attachment) async {
-                    final confirmed = await showConfirmDialog(
-                      context,
-                      title: context.tr('Remover anexo?'),
-                      message: context.tr('O anexo será removido desta nota.'),
-                      confirmLabel: context.tr('Remover'),
-                      destructive: true,
-                    );
-                    if (confirmed) {
-                      final database = ref.read(databaseProvider);
-                      final full = await database.getAttachment(attachment.id);
-                      await database.deleteAttachment(attachment.id);
-                      if (context.mounted) {
-                        showAppSnack(
-                          context,
-                          context.tr('Anexo removido.'),
-                          actionLabel: context.tr('Desfazer'),
-                          onAction: () async {
-                            if (full != null) {
-                              await database.restoreAttachment(full);
-                              await ref
-                                  .read(searchIndexServiceProvider)
-                                  .processPending();
-                            }
-                          },
-                        );
+                    },
+                  ),
+                if (attachments.isNotEmpty)
+                  AttachmentsBar(
+                    attachments: attachments,
+                    onInsert: (attachment) async {
+                      final controller = _quill;
+                      if (controller == null) {
+                        return;
                       }
-                    }
-                  },
-                ),
-            ],
-          ),
-        );
-      },
+                      if (deltaContainsAttachment(
+                        _currentContent(),
+                        attachment.id,
+                      )) {
+                        if (mounted) {
+                          final isPdf = isPdfAttachment(
+                            attachment.mimeType,
+                            attachment.name,
+                          );
+                          showAppSnack(
+                            context,
+                            isPdf
+                                ? context.tr(
+                                    'Este PDF já está no corpo da nota.',
+                                  )
+                                : context.tr(
+                                    'Este anexo já está no corpo da nota.',
+                                  ),
+                          );
+                        }
+                        return;
+                      }
+                      if (isPdfAttachment(
+                        attachment.mimeType,
+                        attachment.name,
+                      )) {
+                        insertPdfAttachmentEmbed(controller, attachment.id);
+                      } else {
+                        insertAttachmentEmbed(controller, attachment.id);
+                      }
+                      _scheduleSave();
+                      await _save();
+                    },
+                    onOpen: (attachment) async {
+                      final full = await _database.getAttachment(attachment.id);
+                      if (full != null && context.mounted) {
+                        await showAttachmentViewer(context, full);
+                      }
+                    },
+                    onSave: (attachment) async {
+                      final full = await _database.getAttachment(attachment.id);
+                      if (full != null) {
+                        await ref
+                            .read(attachmentServiceProvider)
+                            .saveAttachment(full);
+                      }
+                    },
+                    onDelete: (attachment) async {
+                      final confirmed = await showConfirmDialog(
+                        context,
+                        title: context.tr('Remover anexo?'),
+                        message: context.tr(
+                          'O anexo será removido desta nota.',
+                        ),
+                        confirmLabel: context.tr('Remover'),
+                        destructive: true,
+                      );
+                      if (confirmed) {
+                        final database = ref.read(databaseProvider);
+                        final full = await database.getAttachment(
+                          attachment.id,
+                        );
+                        await database.deleteAttachment(attachment.id);
+                        if (context.mounted) {
+                          showAppSnack(
+                            context,
+                            context.tr('Anexo removido.'),
+                            actionLabel: context.tr('Desfazer'),
+                            onAction: () async {
+                              if (full != null) {
+                                await database.restoreAttachment(full);
+                                await ref
+                                    .read(searchIndexServiceProvider)
+                                    .processPending();
+                              }
+                            },
+                          );
+                        }
+                      }
+                    },
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

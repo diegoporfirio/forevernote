@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.33] - 2026-12-22
+
+### Added
+
+- Attach multiple documents at once: the attach action opens a multi-file
+  picker and attaches every selected file to the current note, inserting
+  each attachment or PDF embed. Invalid or oversized files are reported
+  individually without discarding the valid attachments selected alongside
+  them.
+- Drag and drop documents onto the open note in the browser to attach them.
+  Files dragged from the operating system or another browser window show a
+  drop hint over the editor and can be dropped as a batch; dropped files use
+  the same validation, attachment, embed and save flow as the file picker.
+- Version bumped to `0.22.33+59`.
+
 ## [0.22.32] - 2026-12-22
 
 ### Added

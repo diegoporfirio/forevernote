@@ -16,6 +16,19 @@ import 'package:forevernote/features/notes/attachment_embed.dart';
 import 'package:forevernote/features/notes/note_editor.dart';
 import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
+import 'package:forevernote/services/attachment_service.dart';
+
+class _OversizedXFile extends XFile {
+  _OversizedXFile() : super('grande.bin');
+
+  @override
+  Future<int> length() async => AttachmentService.maxAttachmentBytes + 1;
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    throw StateError('must not read oversized dropped or picked files');
+  }
+}
 
 Attachment _attachment({
   required String id,
@@ -338,6 +351,138 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     },
   );
+
+  testWidgets('attaches multiple selected files to the note at once', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Vários anexos',
+      content: jsonEncode([
+        {'insert': 'Conteúdo\n'},
+      ]),
+    );
+    final files = [
+      XFile.fromData(
+        Uint8List.fromList(utf8.encode('primeiro')),
+        path: 'nota.txt',
+        name: 'nota.txt',
+        mimeType: 'text/plain',
+      ),
+      XFile.fromData(
+        Uint8List.fromList([1, 2, 3, 4]),
+        path: 'dados.bin',
+        name: 'dados.bin',
+        mimeType: 'application/octet-stream',
+      ),
+      XFile.fromData(
+        Uint8List.fromList([5, 6, 7]),
+        path: 'aula.pdf',
+        name: 'aula.pdf',
+        mimeType: 'application/pdf',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(database)],
+        child: _localizedApp(
+          Scaffold(
+            body: NoteEditor(
+              noteId: noteId,
+              pickFiles: () async => files,
+              pdfViewerBuilder: (attachment) => Text('pdf:${attachment.name}'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('editor-toolbar-attach')));
+    await _pumpUntil(
+      tester,
+      () =>
+          find.text('nota.txt').evaluate().isNotEmpty &&
+          find.text('dados.bin').evaluate().isNotEmpty &&
+          find.text('pdf:aula.pdf').evaluate().isNotEmpty,
+    );
+
+    final attachments = await database.allAttachments();
+    expect(attachments, hasLength(3));
+    expect(
+      attachments.map((attachment) => attachment.name),
+      containsAll(['nota.txt', 'dados.bin', 'aula.pdf']),
+    );
+    final editor = tester.widget<QuillEditor>(find.byType(QuillEditor));
+    final content = jsonEncode(editor.controller.document.toDelta().toJson());
+    for (final attachment in attachments) {
+      if (attachment.mimeType == 'application/pdf') {
+        expect(deltaContainsPdfAttachment(content, attachment.id), isTrue);
+      } else {
+        expect(deltaContainsAttachment(content, attachment.id), isTrue);
+      }
+    }
+    expect(find.text('3 anexos adicionados.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('keeps valid attachments when another selected file fails', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Anexo grande',
+      content: jsonEncode([
+        {'insert': 'Conteúdo\n'},
+      ]),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(database)],
+        child: _localizedApp(
+          Scaffold(
+            body: NoteEditor(
+              noteId: noteId,
+              pickFiles: () async => [
+                XFile.fromData(
+                  Uint8List.fromList(utf8.encode('ok')),
+                  path: 'ok.txt',
+                  name: 'ok.txt',
+                  mimeType: 'text/plain',
+                ),
+                _OversizedXFile(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('editor-toolbar-attach')));
+    await _pumpUntil(
+      tester,
+      () =>
+          find.textContaining('Não foi possível anexar:').evaluate().isNotEmpty,
+    );
+
+    final attachments = await database.allAttachments();
+    expect(attachments, hasLength(1));
+    expect(attachments.single.name, 'ok.txt');
+    expect(
+      find.textContaining('grande.bin'),
+      findsWidgets,
+    ); // error message names the failed file
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
 
   testWidgets('existing image attachment can be inserted from the menu', (
     tester,

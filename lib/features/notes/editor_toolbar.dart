@@ -273,7 +273,7 @@ class _EditorToolbarState extends State<EditorToolbar> {
         final attachButton = _ToolbarButton(
           key: const ValueKey('editor-toolbar-attach'),
           icon: Icons.attach_file_rounded,
-          tooltip: context.tr('Anexar arquivo'),
+          tooltip: context.tr('Anexar arquivos'),
           size: buttonSize,
           iconSize: iconSize,
           onPressed: widget.onAttach,
