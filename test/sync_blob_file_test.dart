@@ -138,4 +138,31 @@ void main() {
       );
     },
   );
+
+  test(
+    'computes the exact sealed blob length for progress reporting',
+    () async {
+      final key = Uint8List(32);
+      const vaultId = 'cofre-blob-length';
+      const chunk = 256 * 1024;
+      for (final length in const [0, 1, chunk - 1, chunk, chunk + 1]) {
+        final data = Uint8List(length);
+        final sha = sha256.convert(data).toString();
+        var sealedBytes = 0;
+        await for (final chunkBytes in SyncBlobFile.sealStream(
+          input: Stream.value(data),
+          masterKey: key,
+          vaultId: vaultId,
+          sha256Hex: sha,
+        )) {
+          sealedBytes += chunkBytes.length;
+        }
+        expect(
+          sealedBytes,
+          SyncBlobFile.sealedLength(length),
+          reason: 'plaintext length $length',
+        );
+      }
+    },
+  );
 }

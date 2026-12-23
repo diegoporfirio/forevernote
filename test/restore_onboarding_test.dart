@@ -188,7 +188,7 @@ Future<Uint8List> _makeSealedBackup() async {
       schemaVersion: SnapshotDocument.currentSchemaVersion,
       createdAt: DateTime.utc(2026, 12, 19),
       deviceId: 'device-restore',
-      appVersion: '0.22.37',
+      appVersion: '0.22.38',
       notebooks: const [],
       notes: const [],
       tags: const [],

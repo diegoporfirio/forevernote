@@ -22,6 +22,31 @@ class SyncBlobFile {
 
   static String fileNameFor(String sha256Hex) => 'blob_$sha256Hex.fnb';
 
+  /// Exact sealed size for [plaintextLength] bytes of blob input.
+  ///
+  /// Format: 5-byte header + 12-byte base nonce + chunked AES-GCM frames
+  /// (4-byte length + 16-byte GCM tag per frame). Knowing the size ahead of
+  /// time lets the uploader report byte-accurate progress.
+  static int sealedLength(
+    int plaintextLength, {
+    int chunkSize = ChunkedAead.defaultChunkSize,
+  }) {
+    if (plaintextLength < 0) {
+      throw ArgumentError.value(
+        plaintextLength,
+        'plaintextLength',
+        'must not be negative',
+      );
+    }
+    final frames = plaintextLength <= chunkSize
+        ? 1
+        : (plaintextLength + chunkSize - 1) ~/ chunkSize;
+    return 5 +
+        ChunkedAead.nonceBytes +
+        plaintextLength +
+        frames * (4 + ChunkedAead.tagBytes);
+  }
+
   static List<int> _aad(String vaultId, String sha256Hex) =>
       utf8.encode('forevernote:blob:v1:$vaultId:$sha256Hex');
 

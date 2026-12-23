@@ -1233,4 +1233,60 @@ void main() {
     await container.read(vaultControllerProvider.notifier).reload();
     await _waitFor(container, (state) => state.status == VaultStatus.absent);
   });
+
+  test(
+    'times out a stuck biometric read without discarding the cached key',
+    () async {
+      final storage = _FakeVaultStorage();
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(
+        password: 'senha-timeout-storage',
+      );
+      storage
+        ..metadata = creation.metadata
+        ..cachedKey = creation.masterKey
+        ..biometrics = true
+        ..readGate = Completer<void>();
+      final biometrics = _FakeBiometricAuth()
+        ..supported = true
+        ..types = const [BiometricType.fingerprint];
+      final container = _container(storage, biometrics: biometrics);
+      addTearDown(container.dispose);
+      await _waitFor(container, (state) => state.status == VaultStatus.locked);
+
+      final controller = container.read(vaultControllerProvider.notifier)
+        ..biometricUnlockTimeout = const Duration(milliseconds: 20);
+      await expectLater(
+        controller.unlockWithBiometrics(),
+        throwsA(
+          isA<VaultBiometricTimeoutException>().having(
+            (error) => error.message,
+            'message',
+            isNotEmpty,
+          ),
+        ),
+      );
+      var state = container.read(vaultControllerProvider);
+      expect(state.isUnlocked, isFalse);
+      expect(state.hasCachedKey, isTrue);
+      expect(state.biometricsEnabled, isTrue);
+      expect(state.canQuickUnlock, isTrue);
+      expect(storage.invalidateCalls, 0);
+
+      // A late native result after the timeout is ignored.
+      storage.readGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      state = container.read(vaultControllerProvider);
+      expect(state.isUnlocked, isFalse);
+
+      // The next explicit attempt can reuse the protected key.
+      storage.readGate = null;
+      expect(await controller.unlockWithBiometrics(), isTrue);
+      expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+    },
+  );
 }

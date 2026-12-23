@@ -56,6 +56,26 @@ Stream<List<int>> snapshotJsonChunkStream(
   );
 }
 
+/// Counts the UTF-8 JSON bytes [document] produces without buffering them.
+///
+/// Used to give determinate upload progress for streaming snapshots; the
+/// counting pass reuses the same incremental encoder as [sealStream].
+Future<int> snapshotJsonByteLength(
+  SnapshotDocument document, {
+  required int maxDecodedBytes,
+  required FormatException Function() tooLarge,
+}) async {
+  var total = 0;
+  await for (final chunk in snapshotJsonChunkStream(
+    document,
+    maxDecodedBytes: maxDecodedBytes,
+    tooLarge: tooLarge,
+  )) {
+    total += chunk.length;
+  }
+  return total;
+}
+
 /// Compresses a snapshot document to gzip bytes while enforcing the decoded
 /// JSON size limit on the streamed bytes.
 Future<Uint8List> gzipSnapshotDocument(
@@ -88,7 +108,11 @@ class _ChunkedJsonWriter {
   var _totalBytes = 0;
 
   Iterable<List<int>> writeValue(Object? value) sync* {
-    if (value == null || value is bool || value is num || value is String) {
+    if (value is String) {
+      yield* _writeJsonString(value);
+      return;
+    }
+    if (value == null || value is bool || value is num) {
       _append(jsonEncode(value));
       yield* _flushIfNeeded();
       return;
@@ -143,6 +167,32 @@ class _ChunkedJsonWriter {
     if (_length >= _bufferSize) {
       yield _flush();
     }
+  }
+
+  /// Writes a JSON string in bounded chunks so multi-megabyte note bodies
+  /// produce smooth streaming progress instead of one giant flush at the end.
+  Iterable<List<int>> _writeJsonString(String value) sync* {
+    _append('"');
+    yield* _flushIfNeeded();
+    var offset = 0;
+    while (offset < value.length) {
+      var end = offset + _bufferSize;
+      if (end > value.length) {
+        end = value.length;
+      } else {
+        // Never split a UTF-16 surrogate pair between chunks.
+        final unit = value.codeUnitAt(end - 1);
+        if (unit >= 0xD800 && unit <= 0xDBFF && end - 1 > offset) {
+          end--;
+        }
+      }
+      final encoded = jsonEncode(value.substring(offset, end));
+      _append(encoded.substring(1, encoded.length - 1));
+      yield* _flushIfNeeded();
+      offset = end;
+    }
+    _append('"');
+    yield* _flushIfNeeded();
   }
 
   Iterable<List<int>> _writeBase64(Uint8List bytes) sync* {

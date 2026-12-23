@@ -74,12 +74,33 @@ class SnapshotFile {
   /// The snapshot JSON, gzip payload and chunked AES-256-GCM frames are
   /// produced lazily, so callers writing to a file or transport can keep memory
   /// bounded without buffering the complete encrypted backup.
+  static FormatException _tooLargeError(int maxDecodedBytes) => FormatException(
+    AppStrings.tr(
+      'O backup excede o limite de tamanho permitido ({size} bytes).',
+      args: {'size': maxDecodedBytes},
+    ),
+  );
+
+  /// Counts the snapshot JSON bytes that [sealStream] will consume.
+  static Future<int> plaintextJsonByteLength(
+    SnapshotDocument document, {
+    int maxDecodedBytes = defaultMaxDecodedBytes,
+  }) {
+    return snapshotJsonByteLength(
+      document,
+      maxDecodedBytes: maxDecodedBytes,
+      tooLarge: () => _tooLargeError(maxDecodedBytes),
+    );
+  }
+
   static Stream<List<int>> sealStream({
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
     int maxDecodedBytes = defaultMaxDecodedBytes,
     int chunkSize = streamChunkSize,
+    int? totalJsonBytes,
+    void Function(int processedBytes, int totalBytes)? onJsonProgress,
   }) async* {
     final kind = document.documentKind;
     final headerJson = jsonEncode(<String, dynamic>{
@@ -103,16 +124,24 @@ class SnapshotFile {
       ..add(headerBytes);
     yield prefix.takeBytes();
 
-    final jsonStream = snapshotJsonChunkStream(
+    final rawJsonStream = snapshotJsonChunkStream(
       document,
       maxDecodedBytes: maxDecodedBytes,
-      tooLarge: () => FormatException(
-        AppStrings.tr(
-          'O backup excede o limite de tamanho permitido ({size} bytes).',
-          args: {'size': maxDecodedBytes},
-        ),
-      ),
+      tooLarge: () => _tooLargeError(maxDecodedBytes),
     );
+    final jsonStream = onJsonProgress == null
+        ? rawJsonStream
+        : (() async* {
+            var processed = 0;
+            final total = totalJsonBytes ?? 0;
+            await for (final chunk in rawJsonStream) {
+              processed += chunk.length;
+              if (total > 0) {
+                onJsonProgress(processed, total);
+              }
+              yield chunk;
+            }
+          })();
     yield* ChunkedAead.encryptToStream(
       input: gzipCompressStream(jsonStream),
       keyBytes: masterKey,

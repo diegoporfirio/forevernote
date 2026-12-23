@@ -19,6 +19,7 @@ class _FakeVaultController extends VaultController {
     this.biometricResult = false,
     List<Object> biometricErrors = const [],
     this.biometricGate,
+    this.biometricGates,
     this.passwordError,
     this.recoveryError,
   }) : biometricErrors = List<Object>.of(biometricErrors);
@@ -27,6 +28,7 @@ class _FakeVaultController extends VaultController {
   final bool biometricResult;
   final List<Object> biometricErrors;
   final Completer<bool>? biometricGate;
+  final List<Completer<bool>>? biometricGates;
   Object? passwordError;
   Object? recoveryError;
   int biometricCalls = 0;
@@ -41,6 +43,10 @@ class _FakeVaultController extends VaultController {
   @override
   Future<bool> unlockWithBiometrics() async {
     biometricCalls++;
+    final gates = biometricGates;
+    if (gates != null && gates.isNotEmpty) {
+      return gates.removeAt(0).future;
+    }
     if (biometricGate != null) {
       return biometricGate!.future;
     }
@@ -110,6 +116,7 @@ Future<_FakeVaultController> _pumpUnlock(
   bool biometricResult = false,
   List<Object> biometricErrors = const [],
   Completer<bool>? biometricGate,
+  List<Completer<bool>>? biometricGates,
   Object? passwordError,
   Object? recoveryError,
   bool settleAutoPrompt = true,
@@ -119,6 +126,7 @@ Future<_FakeVaultController> _pumpUnlock(
     biometricResult: biometricResult,
     biometricErrors: biometricErrors,
     biometricGate: biometricGate,
+    biometricGates: biometricGates,
     passwordError: passwordError,
     recoveryError: recoveryError,
   );
@@ -141,7 +149,7 @@ Future<_FakeVaultController> _pumpUnlock(
   await tester.pumpAndSettle();
   if (settleAutoPrompt) {
     // Auto-prompt is intentionally delayed slightly after resume.
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 450));
   }
   return controller;
 }
@@ -218,12 +226,12 @@ void main() {
       biometricResult: false,
       settleAutoPrompt: false,
     );
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 450));
     expect(controller.biometricCalls, 0);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 450));
     expect(controller.biometricCalls, 1);
 
     await tester.pump(const Duration(milliseconds: 100));
@@ -250,7 +258,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 450));
       expect(controller.biometricCalls, 1);
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -260,7 +268,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 450));
       expect(controller.biometricCalls, 2);
     },
   );
@@ -303,7 +311,7 @@ void main() {
     );
     expect(controller.biometricCalls, 0);
 
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 450));
     expect(controller.biometricCalls, 1);
     expect(find.text('temporário'), findsOneWidget);
     expect(find.text('Desbloquear com digital'), findsOneWidget);
@@ -436,5 +444,82 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.recoveryCalls, 3);
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets(
+    'backgrounding a pending biometric prompt retries on resume and ignores the stale result',
+    (tester) async {
+      final gate1 = Completer<bool>();
+      final gate2 = Completer<bool>();
+      final controller = await _pumpUnlock(
+        tester,
+        _state(BiometricType.fingerprint),
+        biometricGates: [gate1, gate2],
+        settleAutoPrompt: false,
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(controller.biometricCalls, 1);
+      expect(find.text('Desbloqueando…'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(find.text('Desbloqueando…'), findsNothing);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(controller.biometricCalls, 2);
+      expect(find.text('Desbloqueando…'), findsOneWidget);
+
+      // The abandoned prompt resolves after the new attempt started.
+      gate1.complete(true);
+      await tester.pump();
+      expect(find.text('Desbloqueando…'), findsOneWidget);
+
+      gate2.complete(true);
+      await tester.pump();
+      expect(find.text('Desbloqueando…'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+    },
+  );
+
+  testWidgets('biometric timeout clears the spinner and does not auto-retry', (
+    tester,
+  ) async {
+    final controller = await _pumpUnlock(
+      tester,
+      _state(BiometricType.fingerprint),
+      biometricErrors: [
+        const VaultBiometricTimeoutException(
+          'O desbloqueio rápido demorou demais para responder.',
+        ),
+      ],
+      settleAutoPrompt: false,
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(controller.biometricCalls, 1);
+    expect(
+      find.text('O desbloqueio rápido demorou demais para responder.'),
+      findsOneWidget,
+    );
+    expect(find.text('Desbloqueando…'), findsNothing);
+
+    // No automatic retry after a timeout; the user can tap manually.
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(controller.biometricCalls, 1);
+    await tester.ensureVisible(find.text('Desbloquear com digital'));
+    await tester.pump();
+    await tester.tap(find.text('Desbloquear com digital'));
+    await tester.pump();
+    expect(controller.biometricCalls, 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 20));
   });
 }

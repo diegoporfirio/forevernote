@@ -3899,4 +3899,149 @@ void main() {
       expect(drive.snapshots, hasLength(1));
     },
   );
+
+  test(
+    'backup progress advances through blob and snapshot upload bytes',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final noteId = await database.createNote(
+        title: 'Nota grande',
+        content: _delta('x' * 200000),
+      );
+      final attachmentBytes = Uint8List.fromList(
+        List.generate(600 * 1024, (index) => index % 251),
+      );
+      final attachmentSha = sha256.convert(attachmentBytes).toString();
+      await database.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'att-progress',
+          noteId: noteId,
+          name: 'grande.bin',
+          mimeType: 'application/octet-stream',
+          size: attachmentBytes.length,
+          sha256: attachmentSha,
+          bytes: attachmentBytes,
+        ),
+      );
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(
+        password: 'senha-progresso-fino',
+      );
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(container);
+      final progress = <double>[];
+      final subscription = container.listen<BackupState>(
+        backupControllerProvider,
+        (previous, next) {
+          final value = next.progress;
+          if (value != null) {
+            progress.add(value);
+          }
+        },
+      );
+      addTearDown(subscription.close);
+
+      expect(
+        await container
+            .read(backupControllerProvider.notifier)
+            .createBackup(session),
+        isTrue,
+      );
+      expect(drive.blobUploadCalls, 1);
+      expect(progress.first, 0);
+      expect(progress.last, 1);
+      for (var index = 1; index < progress.length; index++) {
+        expect(progress[index], greaterThanOrEqualTo(progress[index - 1]));
+      }
+      // Blob bytes 0.16..0.45 advance in several steps (not one jump).
+      final blobSteps = progress
+          .where((value) => value > 0.16 && value < 0.45)
+          .toSet();
+      expect(blobSteps.length, greaterThanOrEqualTo(2));
+      // Snapshot JSON chunks advance 0.48..0.80 smoothly.
+      final snapshotSteps = progress
+          .where((value) => value > 0.48 && value < 0.80)
+          .toSet();
+      expect(snapshotSteps.length, greaterThanOrEqualTo(4));
+    },
+  );
+
+  test(
+    'sync progress advances through local delta and snapshot uploads',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+      await database.createNote(
+        title: 'Nota sincronizada',
+        content: _delta('y' * 200000),
+      );
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-sync-fino');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      await _waitUntilReady(container);
+      final progress = <double>[];
+      final subscription = container.listen<BackupState>(
+        backupControllerProvider,
+        (previous, next) {
+          final value = next.progress;
+          if (value != null) {
+            progress.add(value);
+          }
+        },
+      );
+      addTearDown(subscription.close);
+
+      expect(
+        await container
+            .read(backupControllerProvider.notifier)
+            .syncNow(session),
+        isTrue,
+      );
+      expect(progress.first, 0);
+      expect(progress.last, 1);
+      for (var index = 1; index < progress.length; index++) {
+        expect(progress[index], greaterThanOrEqualTo(progress[index - 1]));
+      }
+      expect(
+        progress.where((value) => value > 0.78 && value < 0.86).toSet().length,
+        greaterThanOrEqualTo(3),
+      );
+      expect(
+        progress.where((value) => value > 0.86 && value < 0.94).toSet().length,
+        greaterThanOrEqualTo(3),
+      );
+    },
+  );
 }

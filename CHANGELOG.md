@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.38] - 2026-12-22
+
+### Fixed
+
+- Biometric quick unlock no longer gets stuck on “Desbloqueando…” after
+  backgrounding and resuming the app. Native biometric reads and the database
+  reopen now have a 20-second timeout, late results after the timeout are
+  ignored, and the auto-prompt waits longer for the returning window to settle.
+- If a database reopen completes after a timed-out biometric attempt, the
+  database is suspended again so the locked vault never keeps an open database
+  handle.
+
+### Changed
+
+- Backup and sync progress is now byte-accurate: blob uploads report real
+  sealed bytes, snapshot/delta uploads report JSON chunks as they are sealed and
+  sent, and long JSON strings are streamed in bounded chunks without changing
+  the encoded output.
+- Progress checkpoints were redistributed across backup/sync phases and tiny
+  updates are coalesced to keep the percentage smooth.
+- Version bumped to `0.22.38+64`.
+
 ## [0.22.37] - 2026-12-22
 
 ### Added

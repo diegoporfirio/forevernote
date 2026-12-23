@@ -250,3 +250,11 @@ class VaultUnlockException implements Exception {
   @override
   String toString() => message;
 }
+
+/// The OS biometric prompt or the database reopen did not answer in time.
+///
+/// Transient and retryable: the cached key is kept so the next attempt can
+/// succeed without asking for the password.
+class VaultBiometricTimeoutException extends VaultUnlockException {
+  const VaultBiometricTimeoutException(super.message);
+}

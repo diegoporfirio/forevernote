@@ -473,25 +473,30 @@ class BackupController extends Notifier<BackupState> {
       }
       token.throwIfCancelled();
       await _manifestService.assertRemoteVaultMatches(session);
-      _reportProgress(0.10);
+      _reportProgress(0.08);
       token.throwIfCancelled();
       final document = await SnapshotDocument.capture(_db, externalBlobs: true);
-      _reportProgress(0.20);
+      _reportProgress(0.16);
       token.throwIfCancelled();
-      await _ensureDocumentBlobsUploaded(document, session, token);
-      await _drive.uploadVaultMetadata(session.metadata);
-      _reportProgress(0.26);
-      token.throwIfCancelled();
-      _reportProgress(0.30);
-      final uploaded = await _drive.uploadSnapshotStream(
-        fileName: SnapshotFile.fileNameFor(now),
-        bytes: () => SnapshotFile.sealStream(
-          document: document,
-          metadata: session.metadata,
-          masterKey: session.masterKey,
-        ),
+      await _ensureDocumentBlobsUploaded(
+        document,
+        session,
+        token,
+        onProgress: (fraction) => _reportRangeProgress(0.16, 0.45, fraction),
       );
-      _reportProgress(0.72);
+      _reportProgress(0.45);
+      token.throwIfCancelled();
+      await _drive.uploadVaultMetadata(session.metadata);
+      _reportProgress(0.48);
+      token.throwIfCancelled();
+      final uploaded = await _uploadSealedWithProgress(
+        fileName: SnapshotFile.fileNameFor(now),
+        document: document,
+        session: session,
+        snapshot: true,
+        onProgress: (fraction) => _reportRangeProgress(0.48, 0.80, fraction),
+      );
+      _reportProgress(0.82);
       token.throwIfCancelled();
       final file = uploaded.file;
       final snapshotArtifact = SyncManifestArtifact(
@@ -514,10 +519,10 @@ class BackupController extends Notifier<BackupState> {
       final nowIso = now.toUtc().toIso8601String();
       await _db.setSetting('lastBackupAt', nowIso);
       await _db.setSetting('lastCloudSnapshotAt', nowIso);
-      _reportProgress(0.80);
+      _reportProgress(0.86);
       token.throwIfCancelled();
       final deviceId = await _db.getOrCreateDeviceId();
-      _reportProgress(0.82);
+      _reportProgress(0.88);
       // Manifest first, prune second (same ordering rule as syncNow).
       final writtenManifest = await _manifestService.writeManifest(
         session: session,
@@ -530,10 +535,10 @@ class BackupController extends Notifier<BackupState> {
         knownArtifacts: knownArtifacts,
         appliedDeltas: await _readAppliedDeltas(),
       );
-      _reportProgress(0.90);
+      _reportProgress(0.94);
       token.throwIfCancelled();
       final pruneResult = await _pruneBackups(manifest: writtenManifest);
-      _reportProgress(0.97);
+      _reportProgress(0.98);
       token.throwIfCancelled();
       final messageParts = <String>[
         AppStrings.tr(
@@ -684,10 +689,10 @@ class BackupController extends Notifier<BackupState> {
               knownArtifacts[pendingKey]?.coversDeltaIds ??
               const [],
         );
-        _reportProgress(0.32);
+        _reportProgress(0.36);
       }
       final preparedDeltas = <_PreparedDelta>[];
-      final prepareStart = shouldApplySnapshot ? 0.32 : 0.18;
+      final prepareStart = shouldApplySnapshot ? 0.36 : 0.18;
       for (var index = 0; index < pendingDeltas.length; index++) {
         final delta = pendingDeltas[index];
         final prepared = await _prepareRemoteDelta(
@@ -709,19 +714,19 @@ class BackupController extends Notifier<BackupState> {
         );
         _reportProgress(
           prepareStart +
-              (0.48 - prepareStart) * (index + 1) / pendingDeltas.length,
+              (0.50 - prepareStart) * (index + 1) / pendingDeltas.length,
         );
       }
-      _reportProgress(0.48);
+      _reportProgress(0.50);
       token.throwIfCancelled();
 
       // Before replacing any local data, store an encrypted recovery point
       // inside the database itself.
       if (shouldApplySnapshot || pendingDeltas.isNotEmpty) {
-        _reportProgress(0.50);
+        _reportProgress(0.52);
         token.throwIfCancelled();
         await RecoveryPointService(_db).capture('Antes de sincronizar');
-        _reportProgress(0.54);
+        _reportProgress(0.56);
         token.throwIfCancelled();
       }
 
@@ -789,6 +794,7 @@ class BackupController extends Notifier<BackupState> {
         applied: applied,
         token: token,
         knownArtifacts: knownArtifacts,
+        onProgress: (fraction) => _reportRangeProgress(0.78, 0.86, fraction),
       );
       _reportProgress(0.86);
       token.throwIfCancelled();
@@ -800,8 +806,9 @@ class BackupController extends Notifier<BackupState> {
         backups: backups,
         token: token,
         knownArtifacts: knownArtifacts,
+        onProgress: (fraction) => _reportRangeProgress(0.86, 0.94, fraction),
       );
-      _reportProgress(0.90);
+      _reportProgress(0.94);
       token.throwIfCancelled();
 
       // Seeds baselines for older notes that did not change in this sync.
@@ -1085,7 +1092,9 @@ class BackupController extends Notifier<BackupState> {
     required AppliedDeltaIndex applied,
     required VaultOperationToken token,
     required Map<String, SyncManifestArtifact> knownArtifacts,
+    void Function(double fraction)? onProgress,
   }) async {
+    onProgress?.call(0);
     // Include notes whose content diverged from the last synced baseline even
     // when their timestamp is older than `lastSyncAt` (clock skew or a sync
     // race), so an edit is never silently left out of the cloud.
@@ -1100,19 +1109,29 @@ class BackupController extends Notifier<BackupState> {
       externalBlobs: true,
     );
     if (deltaDocument == null) {
+      onProgress?.call(1);
       return (null, null);
     }
+    onProgress?.call(0.05);
     token.throwIfCancelled();
-    await _ensureDocumentBlobsUploaded(deltaDocument, session, token);
-    token.throwIfCancelled();
-    final uploaded = await _drive.uploadDeltaStream(
-      fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
-      bytes: () => SnapshotFile.sealStream(
-        document: deltaDocument,
-        metadata: session.metadata,
-        masterKey: session.masterKey,
-      ),
+    await _ensureDocumentBlobsUploaded(
+      deltaDocument,
+      session,
+      token,
+      onProgress: (fraction) =>
+          onProgress?.call(0.05 + 0.45 * fraction.clamp(0.0, 1.0)),
     );
+    onProgress?.call(0.50);
+    token.throwIfCancelled();
+    final uploaded = await _uploadSealedWithProgress(
+      fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
+      document: deltaDocument,
+      session: session,
+      snapshot: false,
+      onProgress: (fraction) =>
+          onProgress?.call(0.50 + 0.48 * fraction.clamp(0.0, 1.0)),
+    );
+    onProgress?.call(0.98);
     token.throwIfCancelled();
     final uploadedDelta = uploaded.file;
     final deltaArtifact = SyncManifestArtifact(
@@ -1134,6 +1153,7 @@ class BackupController extends Notifier<BackupState> {
       fileName: uploadedDelta.name,
     );
     applied.record(uploadedDelta.id, uploadedDelta.name);
+    onProgress?.call(1);
     return (deltaDocument, uploadedDelta);
   }
 
@@ -1178,7 +1198,9 @@ class BackupController extends Notifier<BackupState> {
     required List<DriveBackupFile> backups,
     required VaultOperationToken token,
     required Map<String, SyncManifestArtifact> knownArtifacts,
+    void Function(double fraction)? onProgress,
   }) async {
+    onProgress?.call(0);
     // One shared snapshot per 24h across every device: check the newest
     // snapshot already on Drive instead of each device's own last upload, so
     // phone/Mac/Windows do not each upload (and make the others download) a
@@ -1192,20 +1214,30 @@ class BackupController extends Notifier<BackupState> {
     }
     token.throwIfCancelled();
     final full = await SnapshotDocument.capture(_db, externalBlobs: true);
+    onProgress?.call(0.05);
     token.throwIfCancelled();
-    await _ensureDocumentBlobsUploaded(full, session, token);
+    await _ensureDocumentBlobsUploaded(
+      full,
+      session,
+      token,
+      onProgress: (fraction) =>
+          onProgress?.call(0.05 + 0.30 * fraction.clamp(0.0, 1.0)),
+    );
+    onProgress?.call(0.35);
     token.throwIfCancelled();
     await _manifestService.assertRemoteVaultMatches(session);
     await _drive.uploadVaultMetadata(session.metadata);
+    onProgress?.call(0.40);
     token.throwIfCancelled();
-    final uploaded = await _drive.uploadSnapshotStream(
+    final uploaded = await _uploadSealedWithProgress(
       fileName: SnapshotFile.fileNameFor(now),
-      bytes: () => SnapshotFile.sealStream(
-        document: full,
-        metadata: session.metadata,
-        masterKey: session.masterKey,
-      ),
+      document: full,
+      session: session,
+      snapshot: true,
+      onProgress: (fraction) =>
+          onProgress?.call(0.40 + 0.58 * fraction.clamp(0.0, 1.0)),
     );
+    onProgress?.call(0.98);
     token.throwIfCancelled();
     final uploadedBackup = uploaded.file;
     final snapshotArtifact = SyncManifestArtifact(
@@ -1227,6 +1259,7 @@ class BackupController extends Notifier<BackupState> {
     final nowIso = now.toUtc().toIso8601String();
     await _db.setSetting('lastBackupAt', nowIso);
     await _db.setSetting('lastCloudSnapshotAt', nowIso);
+    onProgress?.call(1);
     return uploadedBackup;
   }
 
@@ -2152,33 +2185,158 @@ class BackupController extends Notifier<BackupState> {
   Future<void> _ensureDocumentBlobsUploaded(
     SnapshotDocument document,
     VaultSession session,
-    VaultOperationToken token,
-  ) async {
+    VaultOperationToken token, {
+    void Function(double fraction)? onProgress,
+  }) async {
+    final sizes = _documentBlobPlaintextSizes(document);
     final hashes = document.referencedBlobHashes().toList()..sort();
+    final pending = <({String sha, int expectedSize})>[];
     for (final sha in hashes) {
       token.throwIfCancelled();
       if (await _db.isBlobSynced(sha)) {
         continue;
       }
+      pending.add((sha: sha, expectedSize: sizes[sha] ?? 0));
+    }
+    if (pending.isEmpty) {
+      onProgress?.call(1);
+      return;
+    }
+    var totalBytes = 0;
+    for (final item in pending) {
+      totalBytes += SyncBlobFile.sealedLength(item.expectedSize);
+    }
+    var completedBytes = 0;
+    double fractionFor(int extra) {
+      return totalBytes <= 0 ? 1 : (completedBytes + extra) / totalBytes;
+    }
+
+    onProgress?.call(0);
+    for (final item in pending) {
+      token.throwIfCancelled();
+      final sha = item.sha;
+      final expectedWeight = SyncBlobFile.sealedLength(item.expectedSize);
       final bytes = await _db.localBlobBytes(sha);
       if (bytes == null) {
         // Another device owns/has the bytes; the blob is expected on Drive.
+        completedBytes += expectedWeight;
+        onProgress?.call(fractionFor(0).clamp(0.0, 1.0));
         continue;
       }
+      final weight = SyncBlobFile.sealedLength(bytes.length);
+      if (weight != expectedWeight) {
+        totalBytes += weight - expectedWeight;
+        if (totalBytes < 1) {
+          totalBytes = weight;
+        }
+      }
+      token.throwIfCancelled();
       final existing = await _drive.findBlob(sha);
       if (existing == null) {
         await _drive.uploadBlobStream(
           sha256Hex: sha,
-          bytes: () => SyncBlobFile.sealStream(
-            input: Stream<List<int>>.value(bytes),
-            masterKey: session.masterKey,
-            vaultId: session.metadata.vaultId,
-            sha256Hex: sha,
+          bytes: () => _progressStream(
+            SyncBlobFile.sealStream(
+              input: Stream<List<int>>.value(bytes),
+              masterKey: session.masterKey,
+              vaultId: session.metadata.vaultId,
+              sha256Hex: sha,
+            ),
+            totalBytes: weight,
+            onProgress: (sent) {
+              onProgress?.call(fractionFor(sent).clamp(0.0, 1.0));
+            },
           ),
         );
       }
+      completedBytes += weight;
+      onProgress?.call(fractionFor(0).clamp(0.0, 1.0));
       await _db.recordSyncedBlob(sha, bytes.length);
     }
+    onProgress?.call(1);
+  }
+
+  /// Best-effort plaintext size of each blob referenced by [document] so the
+  /// uploader can spread the progress bar across the pending blobs.
+  Map<String, int> _documentBlobPlaintextSizes(SnapshotDocument document) {
+    final sizes = <String, int>{};
+    for (final row in document.attachments) {
+      final sha = row['sha256'];
+      final size = row['size'];
+      if (sha is String && sha.isNotEmpty && size is int && size >= 0) {
+        sizes.putIfAbsent(sha, () => size);
+      }
+    }
+    for (final row in document.media) {
+      final sha = row['sha256'];
+      final size = row['size'];
+      final mime = row['mimeType'];
+      if (sha is String &&
+          sha.isNotEmpty &&
+          size is int &&
+          size >= 0 &&
+          mime is String) {
+        // Media blobs store the canonical data URI, not the raw image bytes.
+        final base64Length = 4 * ((size + 2) ~/ 3);
+        sizes.putIfAbsent(
+          sha,
+          () => 'data:$mime;base64,'.length + base64Length,
+        );
+      }
+    }
+    for (final row in document.noteVersions) {
+      final sha = row['contentSha256'];
+      final size = row['contentSize'];
+      if (sha is String && sha.isNotEmpty && size is int && size >= 0) {
+        sizes.putIfAbsent(sha, () => size);
+      }
+    }
+    return sizes;
+  }
+
+  Stream<List<int>> _progressStream(
+    Stream<List<int>> source, {
+    required int totalBytes,
+    required void Function(int sentBytes) onProgress,
+  }) async* {
+    var sent = 0;
+    await for (final chunk in source) {
+      sent += chunk.length;
+      onProgress(sent > totalBytes ? totalBytes : sent);
+      yield chunk;
+    }
+  }
+
+  /// Seals and uploads [document], reporting the JSON bytes consumed by the
+  /// streaming encoder/uploader as a 0..1 fraction.
+  Future<DriveUploadResult> _uploadSealedWithProgress({
+    required String fileName,
+    required SnapshotDocument document,
+    required VaultSession session,
+    required bool snapshot,
+    required void Function(double fraction) onProgress,
+  }) async {
+    final totalJsonBytes = await SnapshotFile.plaintextJsonByteLength(document);
+    onProgress(0);
+    Stream<List<int>> bytes() => SnapshotFile.sealStream(
+      document: document,
+      metadata: session.metadata,
+      masterKey: session.masterKey,
+      totalJsonBytes: totalJsonBytes,
+      onJsonProgress: (processed, total) {
+        if (total <= 0) {
+          return;
+        }
+        // Leave the last few percent for the HTTP response/final frame.
+        final fraction = (processed / total).clamp(0.0, 0.97);
+        onProgress(fraction);
+      },
+    );
+    final result = snapshot
+        ? await _drive.uploadSnapshotStream(fileName: fileName, bytes: bytes)
+        : await _drive.uploadDeltaStream(fileName: fileName, bytes: bytes);
+    onProgress(1);
+    return result;
   }
 
   Future<void> _ensureAllBlobsCachedForLocalExport() async {
@@ -2252,15 +2410,24 @@ class BackupController extends Notifier<BackupState> {
     }
   }
 
+  /// Maps a 0..1 fraction inside a phase range into the overall progress.
+  void _reportRangeProgress(double start, double end, double fraction) {
+    final clamped = fraction.clamp(0.0, 1.0).toDouble();
+    _reportProgress(start + (end - start) * clamped);
+  }
+
   /// Updates the sync/backup progress indicator, ignoring duplicate or
-  /// regressive values so the percentage never moves backwards.
+  /// regressive values so the percentage never moves backwards. Very small
+  /// increments are coalesced to avoid rebuilding the UI for every upload
+  /// chunk.
   void _reportProgress(double progress) {
     if (!ref.mounted) {
       return;
     }
     final clamped = progress.clamp(0.0, 1.0).toDouble();
     final current = state.progress;
-    if (current != null && clamped <= current) {
+    if (current != null &&
+        (clamped <= current || (clamped < 1 && clamped - current < 0.001))) {
       return;
     }
     state = state.copyWith(progress: clamped);

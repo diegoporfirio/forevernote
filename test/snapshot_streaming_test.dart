@@ -456,4 +456,72 @@ void main() {
       isNot(contains(inlineImageHash(oldImage))),
     );
   });
+
+  test('reports JSON byte progress while sealing a snapshot stream', () async {
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-progresso-json');
+    final document = SnapshotDocument(
+      schemaVersion: SnapshotDocument.currentSchemaVersion,
+      createdAt: DateTime.utc(2026, 12, 19),
+      deviceId: 'device-progress',
+      appVersion: '0.22.38',
+      notebooks: const [],
+      notes: [
+        {
+          'id': 1,
+          'title': 'Grande',
+          'content': '[{"insert":"${'x' * 200000}\n"}]',
+        },
+      ],
+      tags: const [],
+      noteTags: const [],
+      attachments: const [],
+      settings: const [],
+      syncIds: const [],
+      tombstones: const [],
+    );
+    final total = await SnapshotFile.plaintextJsonByteLength(document);
+    expect(total, greaterThan(200000));
+    final processed = <int>[];
+    final sealed = <int>[];
+    await for (final chunk in SnapshotFile.sealStream(
+      document: document,
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+      totalJsonBytes: total,
+      onJsonProgress: (bytes, reportedTotal) {
+        expect(reportedTotal, total);
+        processed.add(bytes);
+      },
+    )) {
+      sealed.addAll(chunk);
+    }
+    expect(processed.length, greaterThan(1));
+    expect(processed.last, total);
+    for (var index = 1; index < processed.length; index++) {
+      expect(processed[index], greaterThan(processed[index - 1]));
+    }
+    expect(
+      SnapshotFile.parse(Uint8List.fromList(sealed)).kind,
+      SnapshotDocumentKind.snapshot,
+    );
+  });
+
+  test('chunks long JSON strings without changing the encoded bytes', () async {
+    final text = '${'a' * 5000}"\\\n🚀ç${'b' * 5000}fim';
+    final value = {
+      'text': text,
+      'nested': ['ok', 42, true, null],
+    };
+    final chunks = await jsonUtf8ChunkStream(value, bufferSize: 512).toList();
+    expect(chunks.length, greaterThan(2));
+    expect(
+      utf8.decode(chunks.expand((chunk) => chunk).toList()),
+      jsonEncode(value),
+    );
+  });
 }

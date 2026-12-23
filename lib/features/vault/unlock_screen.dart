@@ -80,7 +80,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   }
 
   void _scheduleAutoPrompt({
-    Duration delay = const Duration(milliseconds: 200),
+    Duration delay = const Duration(milliseconds: 400),
   }) {
     if (!mounted ||
         _autoPromptedInForeground ||
@@ -93,9 +93,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       return;
     }
     _autoPromptTimer?.cancel();
-    // Wait a beat after resume so Android's Activity/window is settled before
-    // BiometricPrompt is requested; requesting too early surfaces
-    // ERROR_NOT_AVAILABLE (14) on several devices.
+    // Wait for the returning Activity/window to settle before requesting
+    // BiometricPrompt; requesting too early can surface ERROR_NOT_AVAILABLE
+    // (14) or leave the native biometric read pending on some devices.
     _autoPromptTimer = Timer(delay, () {
       if (mounted) {
         _maybeAutoPrompt();
@@ -204,7 +204,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
         return;
       }
       setState(() => _error = error.message);
-      retryAuto = auto;
+      // A timed-out native read may still be pending; do not start another
+      // automatic attempt until the user explicitly retries or types the
+      // password.
+      retryAuto = auto && error is! VaultBiometricTimeoutException;
     } catch (error) {
       if (token != _biometricUiToken || !mounted) {
         return;

@@ -236,6 +236,8 @@ const Map<String, String> englishStrings = <String, String>{
       'A remote file exceeds the allowed size limit.',
   'Não foi possível confirmar sua identidade.':
       'Could not confirm your identity.',
+  'O desbloqueio rápido demorou demais para responder. Tente novamente ou use a senha.':
+      'Quick unlock took too long to respond. Try again or use your password.',
   'Desbloqueio rápido': 'Quick unlock',
   'Trancar': 'Lock',
 

@@ -94,6 +94,12 @@ class VaultController extends Notifier<VaultState> {
   /// tests that need a controllable clock.
   UnlockThrottle unlockThrottle = UnlockThrottle();
 
+  /// Upper bound for OS biometric storage reads and the database reopen. A
+  /// native prompt/plugin call can be left pending when the app is
+  /// backgrounded and resumed; timing out keeps the UI usable and retryable
+  /// instead of showing "Desbloqueando…" forever.
+  Duration biometricUnlockTimeout = const Duration(seconds: 20);
+
   bool _unlockInFlight = false;
 
   /// Generation of the latest biometric attempt. Pending platform reads whose
@@ -366,7 +372,9 @@ class VaultController extends Notifier<VaultState> {
     Uint8List? cached;
     try {
       // The OS prompts for biometrics while decrypting the protected key.
-      cached = await _storage.readCachedMasterKey();
+      cached = await _biometricStep(_storage.readCachedMasterKey(), token);
+    } on VaultUnlockException {
+      rethrow;
     } on PlatformException catch (error) {
       if (_isBiometricPromptCancellation(error)) {
         return false;
@@ -409,7 +417,21 @@ class VaultController extends Notifier<VaultState> {
     if (!_isCurrentBiometricAttempt(token, metadata)) {
       return false;
     }
-    await _resumeDatabase();
+    final resume = _resumeDatabase();
+    try {
+      await _biometricStep(resume, token);
+    } on VaultBiometricTimeoutException {
+      // If the queued reopen finishes after the timeout, keep the locked
+      // invariant: do not leave an open database behind a locked vault.
+      unawaited(
+        resume.then<void>((_) {
+          if (ref.mounted && state.status == VaultStatus.locked) {
+            _suspendDatabase();
+          }
+        }, onError: (Object _, StackTrace _) {}),
+      );
+      rethrow;
+    }
     if (!_isCurrentBiometricAttempt(token, metadata)) {
       return false;
     }
@@ -424,6 +446,24 @@ class VaultController extends Notifier<VaultState> {
       biometricType: state.biometricType,
     );
     return true;
+  }
+
+  Future<T> _biometricStep<T>(Future<T> future, int token) {
+    return future.timeout(
+      biometricUnlockTimeout,
+      onTimeout: () {
+        if (token == _biometricAttemptToken) {
+          // Invalidate this attempt so a late native result cannot unlock
+          // the vault after the timeout was surfaced to the user.
+          _biometricAttemptToken++;
+        }
+        throw VaultBiometricTimeoutException(
+          AppStrings.tr(
+            'O desbloqueio rápido demorou demais para responder. Tente novamente ou use a senha.',
+          ),
+        );
+      },
+    );
   }
 
   static int? _androidBiometricErrorCode(PlatformException error) {
