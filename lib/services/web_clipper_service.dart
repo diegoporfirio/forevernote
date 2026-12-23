@@ -112,7 +112,10 @@ class WebClipperService {
         );
       }
       final next = currentUri.resolve(location);
-      if (!_isAllowedClipUri(next)) {
+      final publicToLoopback =
+          !UrlPolicy.isLoopbackHost(currentUri.host) &&
+          UrlPolicy.isLoopbackHost(next.host);
+      if (publicToLoopback || !_isAllowedClipUri(next)) {
         throw WebClipException(
           AppStrings.tr('Informe uma URL http ou https válida.'),
         );
@@ -129,6 +132,17 @@ class WebClipperService {
         ),
       );
     }
+    final contentType = (response.headers['content-type'] ?? '').toLowerCase();
+    if (contentType.isNotEmpty &&
+        !contentType.contains('text/') &&
+        !contentType.contains('html') &&
+        !contentType.contains('xml') &&
+        !contentType.contains('xhtml')) {
+      await response.stream.drain<void>();
+      throw WebClipException(
+        AppStrings.tr('Não foi possível acessar esta página.'),
+      );
+    }
     if (response.contentLength != null && response.contentLength! > maxBytes) {
       await response.stream.drain<void>();
       throw WebClipException(
@@ -136,8 +150,14 @@ class WebClipperService {
       );
     }
     final builder = BytesBuilder(copy: false);
+    final deadline = Stopwatch()..start();
     try {
       await for (final chunk in response.stream.timeout(timeout)) {
+        if (deadline.elapsed > timeout) {
+          throw WebClipException(
+            AppStrings.tr('Não foi possível acessar esta página.'),
+          );
+        }
         builder.add(chunk);
         if (builder.length > maxBytes) {
           throw WebClipException(

@@ -57,8 +57,10 @@ class SnippetPrivacyService {
         final text = [
           conflict.localTitle,
           conflict.localContent,
+          plainTextFromDeltaJson(conflict.localContent),
           conflict.remoteTitle,
           conflict.remoteContent,
+          plainTextFromDeltaJson(conflict.remoteContent),
         ].join('\n');
         if (secrets.any((secret) => _containsSecret(text, secret))) {
           await _database.deleteNoteConflict(conflict.id);

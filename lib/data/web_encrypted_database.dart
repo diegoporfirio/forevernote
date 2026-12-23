@@ -5,6 +5,14 @@ import 'cipher_pragmas.dart';
 // Drift uses /database inside the virtual file system.
 const String webDatabasePath = '/database';
 
+final RegExp _hexKeyPattern = RegExp(r'^[0-9a-fA-F]{64}$');
+
+void _assertValidHexKey(String key) {
+  if (!_hexKeyPattern.hasMatch(key)) {
+    throw ArgumentError('Chave do banco local inválida.');
+  }
+}
+
 /// Opens the SQLite3MultipleCiphers database with the given hex [key].
 ///
 /// [pragmas] are applied before the key (it cannot be changed afterwards).
@@ -14,6 +22,7 @@ CommonDatabase openEncryptedWebDatabase(
   String key, {
   List<String> pragmas = pinnedCipherPragmas,
 }) {
+  _assertValidHexKey(key);
   final raw = sqlite3.open(
     webDatabasePath,
     vfs: 'multipleciphers-${fileSystem.name}',
@@ -68,6 +77,7 @@ Future<void> rekeyEncryptedWebDatabase(
   CommonDatabase raw,
   String newKey,
 ) async {
+  _assertValidHexKey(newKey);
   raw.execute("PRAGMA rekey = '$newKey';");
   raw.select('SELECT count(*) FROM sqlite_master');
 }

@@ -71,4 +71,17 @@ void main() {
     expect(allowed('http://example.com/'), isFalse);
     expect(allowed('ftp://example.com/'), isFalse);
   });
+
+  test('blocks NAT64, 6to4, Teredo, and discard IPv6 ranges', () {
+    for (final host in const [
+      '64:ff9b::169.254.169.254',
+      '64:ff9b:1::10.0.0.1',
+      '2002:7f00:0001::1',
+      '2001:0000:4136:e378::1',
+      '100::1',
+    ]) {
+      expect(UrlPolicy.isPrivateOrReservedHost(host), isTrue, reason: host);
+      expect(allowed('https://[$host]/'), isFalse, reason: host);
+    }
+  });
 }

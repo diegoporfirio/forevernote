@@ -480,12 +480,51 @@ String deltaJsonForExport(String content) {
         if (insert is Map && insert[attachmentEmbedType] is String) {
           return <String, dynamic>{'insert': ' [${AppStrings.tr('[anexo]')}] '};
         }
+        if (insert is Map && insert['image'] is String) {
+          final src = (insert['image'] as String).trim();
+          if (!src.startsWith('data:image/')) {
+            final lower = src.toLowerCase();
+            final isExternal =
+                lower.startsWith('http://') || lower.startsWith('https://');
+            return <String, dynamic>{
+              'insert': isExternal
+                  ? ' [${AppStrings.tr('Imagem externa bloqueada')}] '
+                  : ' [${AppStrings.tr('Imagem local bloqueada')}] ',
+            };
+          }
+        }
       }
       return operation;
     }).toList();
-    // Exported HTML/Markdown must not carry active link schemes either.
-    return sanitizeDeltaLinks(jsonEncode(sanitized));
+    // Exported HTML/Markdown/PDF must not carry active or internal link schemes.
+    final withoutInternal = _stripInternalLinksForExport(sanitized);
+    return sanitizeDeltaLinks(jsonEncode(withoutInternal));
   } catch (_) {
     return content;
   }
+}
+
+List<dynamic> _stripInternalLinksForExport(List<dynamic> ops) {
+  return ops.map((operation) {
+    if (operation is! Map) {
+      return operation;
+    }
+    final attrs = operation['attributes'];
+    if (attrs is! Map) {
+      return operation;
+    }
+    final link = attrs['link'];
+    if (link is String &&
+        link.trim().toLowerCase().startsWith('forevernote://')) {
+      final copy = Map<String, dynamic>.from(operation);
+      final nextAttrs = Map<String, dynamic>.from(attrs)..remove('link');
+      if (nextAttrs.isEmpty) {
+        copy.remove('attributes');
+      } else {
+        copy['attributes'] = nextAttrs;
+      }
+      return copy;
+    }
+    return operation;
+  }).toList();
 }

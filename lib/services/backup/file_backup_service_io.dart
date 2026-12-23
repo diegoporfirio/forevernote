@@ -72,8 +72,12 @@ class FileBackupService {
       } catch (_) {
         // The temporary file is deleted below even if closing it fails.
       }
-      if (await temp.exists()) {
-        await temp.delete();
+      try {
+        if (await temp.exists()) {
+          await temp.delete();
+        }
+      } catch (_) {
+        // Preserve the original write/rename failure.
       }
       rethrow;
     } finally {

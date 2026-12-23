@@ -10,12 +10,27 @@ import 'package:cryptography/cryptography.dart';
 /// in the browser cannot be opened.
 Future<String> deriveWebDatabaseKey(Uint8List masterKey) async {
   final hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
-  final derived = await hkdf.deriveKey(
-    secretKey: SecretKey(masterKey),
-    info: utf8.encode('forevernote:web-database-key:v1'),
-  );
-  final bytes = await derived.extractBytes();
-  return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+  final sourceKey = SecretKey(masterKey);
+  try {
+    final derived = await hkdf.deriveKey(
+      secretKey: sourceKey,
+      info: utf8.encode('forevernote:web-database-key:v1'),
+    );
+    try {
+      final bytes = Uint8List.fromList(await derived.extractBytes());
+      try {
+        return bytes
+            .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+            .join();
+      } finally {
+        bytes.fillRange(0, bytes.length, 0);
+      }
+    } finally {
+      derived.destroy();
+    }
+  } finally {
+    sourceKey.destroy();
+  }
 }
 
 /// Converts the old web key (base64) to the hexadecimal format used

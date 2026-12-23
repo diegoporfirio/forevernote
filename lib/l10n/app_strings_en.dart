@@ -1629,8 +1629,6 @@ const Map<String, String> englishStrings = <String, String>{
       'The downloaded file is not a supported image format.',
   'Erros não fatais suprimidos nesta sessão':
       'Non-fatal errors suppressed this session',
-  'Bloquear o app': 'Lock the app',
-  'O bloqueio mantém o banco aberto neste processo. Feche o app para trancar completamente.': 'Locking keeps the database open in this process. Close the app to fully lock it.',
   'Arquivo de manifesto de sincronização inválido.':
       'Invalid sync manifest file.',
   'Artefato do manifesto de sincronização inválido.':

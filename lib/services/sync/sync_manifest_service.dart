@@ -481,11 +481,11 @@ class SyncManifestService {
       final remoteManifestBytes = await _drive.downloadSyncManifest();
       token.throwIfCancelled();
       var remoteSequence = 0;
+      SyncManifest? remoteManifest;
       if (remoteManifestBytes != null) {
         try {
-          final remoteManifest = await SyncManifestFile.parse(
-            remoteManifestBytes,
-          ).open(masterKey);
+          remoteManifest = await SyncManifestFile.parse(remoteManifestBytes)
+              .open(masterKey);
           if (remoteManifest.vaultId != vaultId) {
             return;
           }
@@ -509,6 +509,11 @@ class SyncManifestService {
         remoteSequence: remoteSequence,
         localSequence: localSequence,
       );
+      final existingByKey = <String, SyncManifestArtifact>{
+        if (remoteManifest != null)
+          for (final entry in remoteManifest.artifacts)
+            artifactKey(entry.kind, entry.id): entry,
+      };
       final artifacts = <SyncManifestArtifact>[];
       var foreignVault = false;
       Future<void> inspect(
@@ -516,6 +521,14 @@ class SyncManifestService {
         SnapshotDocumentKind kind,
       ) async {
         if (foreignVault) {
+          return;
+        }
+        final cached = existingByKey[artifactKey(kind, file.id)];
+        if (cached != null) {
+          // Already authenticated in the remote manifest under this vault's
+          // master key: reuse its digest and coversDeltaIds without
+          // re-downloading every full backup from Drive.
+          artifacts.add(cached);
           return;
         }
         token.throwIfCancelled();

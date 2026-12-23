@@ -26,11 +26,8 @@ class SafeImageEmbedBuilder extends EmbedBuilder {
   Widget build(BuildContext context, EmbedContext embedContext) {
     final rawValue = embedContext.node.value.data;
     final source = rawValue is String ? rawValue.trim() : '';
-    if (source.isNotEmpty) {
-      final bytes = decodeEmbeddedImageData(source);
-      if (bytes != null && bytes.isNotEmpty) {
-        return _EmbeddedImage(source: source);
-      }
+    if (source.isNotEmpty && isEmbeddedImageData(source)) {
+      return _EmbeddedImage(source: source);
     }
 
     final parsed = Uri.tryParse(source);
@@ -53,13 +50,18 @@ class SafeImageEmbedBuilder extends EmbedBuilder {
                   'Formato de imagem inválido.',
                 );
               }
-              final offset = embedContext.node.documentOffset;
-              embedContext.controller.replaceText(
-                offset,
-                1,
-                BlockEmbed.image(dataUri),
-                TextSelection.collapsed(offset: offset + 1),
-              );
+              try {
+                final offset = embedContext.node.documentOffset;
+                embedContext.controller.replaceText(
+                  offset,
+                  1,
+                  BlockEmbed.image(dataUri),
+                  TextSelection.collapsed(offset: offset + 1),
+                );
+              } catch (_) {
+                // The editor controller may have been replaced or disposed
+                // while the remote image download was in flight.
+              }
             }
           : null,
     );

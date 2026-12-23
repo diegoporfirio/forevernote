@@ -54,46 +54,56 @@ class ChunkedAead {
     }
     final algorithm = AesGcm.with256bits();
     final secretKey = SecretKey(keyBytes);
-    final baseNonce = _randomBytes(nonceBytes);
-    yield Uint8List.fromList(baseNonce);
+    try {
+      final baseNonce = _randomBytes(nonceBytes);
+      yield Uint8List.fromList(baseNonce);
 
-    var index = 0;
-    var pending = <int>[];
+      var index = 0;
+      final buffer = Uint8List(chunkSize);
+      var buffered = 0;
 
-    Future<Uint8List> buildFrame(Uint8List chunk, bool isFinal) async {
-      final frameIndex = index++;
-      final box = await algorithm.encrypt(
-        chunk,
-        secretKey: secretKey,
-        nonce: _nonceFor(baseNonce, frameIndex),
-        aad: _aadForChunk(baseAad, frameIndex, isFinal),
-      );
-      final length = ByteData(4)..setUint32(0, chunk.length, Endian.big);
-      final frame = BytesBuilder(copy: false)
-        ..add(length.buffer.asUint8List())
-        ..add(box.cipherText)
-        ..add(box.mac.bytes);
-      return frame.takeBytes();
-    }
-
-    await for (final incoming in input) {
-      if (incoming.isEmpty) {
-        continue;
-      }
-      pending.addAll(incoming);
-      var offset = 0;
-      while (pending.length - offset > chunkSize) {
-        final chunk = Uint8List.fromList(
-          pending.sublist(offset, offset + chunkSize),
+      Future<Uint8List> buildFrame(Uint8List chunk, bool isFinal) async {
+        final frameIndex = index++;
+        final box = await algorithm.encrypt(
+          chunk,
+          secretKey: secretKey,
+          nonce: _nonceFor(baseNonce, frameIndex),
+          aad: _aadForChunk(baseAad, frameIndex, isFinal),
         );
-        offset += chunkSize;
-        yield await buildFrame(chunk, false);
+        final length = ByteData(4)..setUint32(0, chunk.length, Endian.big);
+        final frame = BytesBuilder(copy: false)
+          ..add(length.buffer.asUint8List())
+          ..add(box.cipherText)
+          ..add(box.mac.bytes);
+        return frame.takeBytes();
       }
-      if (offset > 0) {
-        pending = pending.sublist(offset);
+
+      await for (final incoming in input) {
+        if (incoming.isEmpty) {
+          continue;
+        }
+        var offset = 0;
+        while (offset < incoming.length) {
+          // Keep at least 1 byte buffered until EOF so we always know whether
+          // a full chunk is the final frame or followed by more bytes.
+          if (buffered == chunkSize) {
+            yield await buildFrame(Uint8List.fromList(buffer), false);
+            buffered = 0;
+          }
+          final space = chunkSize - buffered;
+          final take = min(space, incoming.length - offset);
+          buffer.setRange(buffered, buffered + take, incoming, offset);
+          buffered += take;
+          offset += take;
+        }
       }
+      yield await buildFrame(
+        Uint8List.fromList(buffer.sublist(0, buffered)),
+        true,
+      );
+    } finally {
+      secretKey.destroy();
     }
-    yield await buildFrame(Uint8List.fromList(pending), true);
   }
 
   static Stream<List<int>> decryptStream({
@@ -106,13 +116,14 @@ class ChunkedAead {
       throw ArgumentError.value(chunkSize, 'chunkSize', 'must be positive');
     }
     final reader = _StreamByteReader(input);
+    SecretKey? secretKey;
     try {
       final baseNonce = await reader.readExact(nonceBytes);
       if (baseNonce == null) {
         throw _formatError();
       }
       final algorithm = AesGcm.with256bits();
-      final secretKey = SecretKey(keyBytes);
+      secretKey = SecretKey(keyBytes);
       var index = 0;
       var sawFinal = false;
       while (!sawFinal) {
@@ -168,6 +179,7 @@ class ChunkedAead {
         throw _formatError();
       }
     } finally {
+      secretKey?.destroy();
       await reader.cancel();
     }
   }

@@ -167,4 +167,54 @@ void main() {
     expect(deltaContainsAttachment('not json', 'x'), isFalse);
     expect(deltaContainsAttachment('[]', 'x'), isFalse);
   });
+
+  test('deltaJsonForExport blocks external/local image embeds and strips internal links', () {
+    final delta = jsonEncode([
+      {
+        'insert': 'Nota interna',
+        'attributes': {'link': 'forevernote://note/42', 'bold': true},
+      },
+      {
+        'insert': {'image': 'https://evil.example/tracker.png'},
+      },
+      {
+        'insert': {'image': 'file:///etc/passwd'},
+      },
+      {
+        'insert': {'image': tinyPng},
+      },
+      {'insert': '\n'},
+    ]);
+    final exported = deltaJsonForExport(delta);
+    expect(exported, isNot(contains('forevernote://note/42')));
+    expect(exported, contains('bold'));
+    expect(exported, isNot(contains('evil.example')));
+    expect(exported, isNot(contains('file:///etc/passwd')));
+    expect(exported, contains(tinyPng));
+  });
+
+  test('deltaJsonForExport blocks external/local image embeds and strips internal links', () {
+    final delta = jsonEncode([
+      {
+        'insert': 'Nota interna',
+        'attributes': {'link': 'forevernote://note/42', 'bold': true},
+      },
+      {
+        'insert': {'image': 'https://evil.example/tracker.png'},
+      },
+      {
+        'insert': {'image': 'file:///etc/passwd'},
+      },
+      {
+        'insert': {'image': tinyPng},
+      },
+      {'insert': '\n'},
+    ]);
+    final exported = deltaJsonForExport(delta);
+    expect(exported, isNot(contains('forevernote://note/42')));
+    expect(exported, contains('bold'));
+    expect(exported, isNot(contains('evil.example')));
+    expect(exported, isNot(contains('file:///etc/passwd')));
+    expect(exported, contains(tinyPng));
+  });
 }

@@ -352,6 +352,38 @@ void main() {
       expect(drive.disconnected, isTrue);
     },
   );
+
+  test(
+    'disconnects local Google Drive session even when deleteCloud is false',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final database = AppDatabase(NativeDatabase.memory());
+      final storage = VaultStorage(
+        storage: _MemorySecureStorage(),
+        namespace: 'forevernote.test.delete.local-disconnect',
+      );
+      final coordinator = VaultOperationCoordinator();
+      final scheduler = _FakeScheduler();
+      addTearDown(database.close);
+      addTearDown(coordinator.dispose);
+
+      final drive = _FakeDrive();
+      final service = DeleteAllDataService(
+        database: database,
+        drive: drive,
+        vaultStorage: storage,
+        coordinator: coordinator,
+        reminderScheduler: scheduler,
+      );
+
+      await service.deleteEverything(
+        confirmation: 'DELETE',
+        deleteCloud: false,
+      );
+      expect(drive.deleted, isFalse);
+      expect(drive.disconnected, isTrue);
+    },
+  );
 }
 
 class _FailingDrive extends _FakeDrive {

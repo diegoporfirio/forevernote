@@ -166,6 +166,34 @@ class UrlPolicy {
         bytes[3] == 0xb8) {
       return true;
     }
+    // NAT64 well-known prefix 64:ff9b::/96 and local-use 64:ff9b:1::/48.
+    if (first == 0x00 &&
+        second == 0x64 &&
+        bytes[2] == 0xff &&
+        bytes[3] == 0x9b) {
+      return true;
+    }
+    // 6to4 (2002::/16) and Teredo (2001:0000::/32).
+    if (first == 0x20 && second == 0x02) {
+      return true;
+    }
+    if (first == 0x20 &&
+        second == 0x01 &&
+        bytes[2] == 0x00 &&
+        bytes[3] == 0x00) {
+      return true;
+    }
+    // Discard-Only Address Block (100::/64).
+    if (first == 0x01 &&
+        second == 0x00 &&
+        bytes[2] == 0x00 &&
+        bytes[3] == 0x00 &&
+        bytes[4] == 0x00 &&
+        bytes[5] == 0x00 &&
+        bytes[6] == 0x00 &&
+        bytes[7] == 0x00) {
+      return true;
+    }
     return false;
   }
 

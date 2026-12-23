@@ -202,7 +202,9 @@ final notesListProvider = StreamProvider<List<Note>>((ref) {
     // These filters depend on wall-clock time; refresh once a minute while
     // active so newly overdue reminders/aged notes appear without a write.
     final timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      ref.invalidateSelf();
+      if (!database.isClosed) {
+        ref.invalidateSelf();
+      }
     });
     ref.onDispose(timer.cancel);
   }

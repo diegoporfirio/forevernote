@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../../core/delta_utils.dart';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
+import '../../data/database_lifecycle.dart';
 import 'attachment_text_extractor.dart';
 
 /// Maintains the full-text index for notes and attachment text.
@@ -20,8 +21,11 @@ class SearchIndexService {
   bool _pendingRequested = false;
   bool _inlineRequested = false;
 
+  bool get _isUnavailable =>
+      database.isClosed || DatabaseLifecycle.instance.isSuspended;
+
   Future<void> initialize() async {
-    if (_initialized) {
+    if (_initialized || _isUnavailable) {
       return;
     }
     // Transient OCR/extraction failures land in a terminal 'failed' state
@@ -230,14 +234,33 @@ class SearchIndexService {
   }
 
   Future<void> _drainPendingAttachments() async {
-    final ids = await database.pendingAttachmentIds();
+    if (_isUnavailable) {
+      return;
+    }
+    final List<String> ids;
+    try {
+      ids = await database.pendingAttachmentIds();
+    } catch (_) {
+      if (_isUnavailable) {
+        return;
+      }
+      rethrow;
+    }
     // Load pending blobs one at a time instead of materializing every pending
     // attachment (up to 80 MB each) in memory at once.
     for (final id in ids) {
-      final attachment = await database.getAttachment(
-        id,
-        allowRemoteFetch: false,
-      );
+      if (_isUnavailable) {
+        return;
+      }
+      final Attachment? attachment;
+      try {
+        attachment = await database.getAttachment(id, allowRemoteFetch: false);
+      } catch (_) {
+        if (_isUnavailable) {
+          return;
+        }
+        rethrow;
+      }
       if (attachment == null ||
           !attachment.cached ||
           (attachment.size > 0 && attachment.bytes.isEmpty)) {
@@ -250,8 +273,14 @@ class SearchIndexService {
   }
 
   Future<void> indexAttachment(Attachment attachment) async {
+    if (_isUnavailable) {
+      return;
+    }
     try {
       final result = await extractor.extract(attachment);
+      if (_isUnavailable) {
+        return;
+      }
       await database.upsertAttachmentText(
         attachmentId: attachment.id,
         noteId: attachment.noteId,
@@ -263,6 +292,9 @@ class SearchIndexService {
         ),
       );
     } catch (error, stackTrace) {
+      if (_isUnavailable) {
+        return;
+      }
       NonFatalErrors.report(
         error,
         context: 'search-index:attachment',
@@ -374,14 +406,36 @@ class SearchIndexService {
   }
 
   Future<void> _drainPendingInlineImages() async {
-    final pending = await database.pendingNoteImageTexts();
+    if (_isUnavailable) {
+      return;
+    }
+    final List<NoteImageText> pending;
+    try {
+      pending = await database.pendingNoteImageTexts();
+    } catch (_) {
+      if (_isUnavailable) {
+        return;
+      }
+      rethrow;
+    }
     final byNote = <int, List<NoteImageText>>{};
     for (final row in pending) {
       byNote.putIfAbsent(row.noteId, () => []).add(row);
     }
     for (final entry in byNote.entries) {
+      if (_isUnavailable) {
+        return;
+      }
       final noteId = entry.key;
-      final note = await database.getNote(noteId);
+      final Note? note;
+      try {
+        note = await database.getNote(noteId);
+      } catch (_) {
+        if (_isUnavailable) {
+          return;
+        }
+        rethrow;
+      }
       final noteHashes = note == null
           ? const <String>{}
           : inlineImageHashes(note.content);
@@ -390,6 +444,9 @@ class SearchIndexService {
           : inlineImageDataUrisByHash(note.content);
       var searchDirty = false;
       for (final row in entry.value) {
+        if (_isUnavailable) {
+          return;
+        }
         if (note == null || !noteHashes.contains(row.imageHash)) {
           await database.deleteNoteImageText(row.noteId, row.imageHash);
           searchDirty = true;
@@ -418,6 +475,9 @@ class SearchIndexService {
         }
         try {
           final result = await extractor.extractImage(bytes);
+          if (_isUnavailable) {
+            return;
+          }
           await database.upsertNoteImageText(
             noteId: row.noteId,
             imageHash: row.imageHash,
@@ -425,6 +485,9 @@ class SearchIndexService {
             status: result.status,
           );
         } catch (error, stackTrace) {
+          if (_isUnavailable) {
+            return;
+          }
           NonFatalErrors.report(
             error,
             context: 'search-index:inline-image',

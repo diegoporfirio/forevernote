@@ -71,6 +71,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _progress = 0;
       _total = 0;
     });
+    final operation = ref.read(operationInProgressProvider.notifier);
+    operation.set(true);
     try {
       final length = await file.length();
       if (length > EnexImporter.defaultMaxFileBytes) {
@@ -136,6 +138,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
         );
       }
     } finally {
+      operation.set(false);
       if (mounted) {
         setState(() => _importingEnex = false);
       }

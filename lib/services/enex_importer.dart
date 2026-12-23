@@ -350,16 +350,31 @@ class EnexImporter {
     var html = rawContent;
     html = html.replaceFirst(RegExp(r'<\?xml[^>]*\?>'), '');
     html = _stripDoctype(html);
-    html = html.replaceAll('<en-note>', '<div>');
-    html = html.replaceAll('</en-note>', '</div>');
+    html = html.replaceAll(
+      RegExp(r'<en-note\b[^>]*>', caseSensitive: false),
+      '<div>',
+    );
+    html = html.replaceAll(
+      RegExp(r'</en-note>', caseSensitive: false),
+      '</div>',
+    );
+    html = html.replaceAll(
+      RegExp(
+        r'<(script|style|iframe|object|embed)\b[^>]*>.*?</\1>',
+        caseSensitive: false,
+        dotAll: true,
+      ),
+      '',
+    );
     html = html.replaceAll(
       RegExp(r'<en-crypt[^>]*>.*?</en-crypt>', dotAll: true),
       '<p>${AppStrings.tr('[Conteúdo criptografado do Evernote — não importado]')}</p>',
     );
     html = html.replaceAllMapped(
       RegExp(
-        r'<en-media[^>]*hash="([0-9a-fA-F]+)"[^>]*/?>',
+        r'''<en-media\b[^>]*hash=["']([0-9a-fA-F]+)["'][^>]*(?:/>|>.*?</en-media>)''',
         caseSensitive: false,
+        dotAll: true,
       ),
       (match) {
         final hash = match.group(1)?.toLowerCase();

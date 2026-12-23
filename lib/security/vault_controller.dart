@@ -696,7 +696,20 @@ class VaultController extends Notifier<VaultState> {
       if (policyError != null) {
         throw VaultUnlockException(policyError);
       }
-      await _crypto.unlockWithPassword(session.metadata, currentPassword);
+      if (unlockThrottle.isCoolingDown) {
+        final seconds = unlockThrottle.remaining.inSeconds;
+        throw _unlockError(
+          'Muitas tentativas incorretas. Aguarde {seconds} segundos e tente novamente.',
+          {'seconds': seconds < 1 ? 1 : seconds},
+        );
+      }
+      try {
+        await _crypto.unlockWithPassword(session.metadata, currentPassword);
+      } catch (_) {
+        unlockThrottle.recordFailure();
+        rethrow;
+      }
+      unlockThrottle.recordSuccess();
       final updated = await _crypto.rewrapPassword(
         metadata: session.metadata,
         masterKey: session.masterKey,
@@ -724,7 +737,20 @@ class VaultController extends Notifier<VaultState> {
     if (session == null) {
       throw _unlockError('Desbloqueie o cofre primeiro.');
     }
-    await _crypto.unlockWithPassword(session.metadata, currentPassword);
+    if (unlockThrottle.isCoolingDown) {
+      final seconds = unlockThrottle.remaining.inSeconds;
+      throw _unlockError(
+        'Muitas tentativas incorretas. Aguarde {seconds} segundos e tente novamente.',
+        {'seconds': seconds < 1 ? 1 : seconds},
+      );
+    }
+    try {
+      await _crypto.unlockWithPassword(session.metadata, currentPassword);
+    } catch (_) {
+      unlockThrottle.recordFailure();
+      rethrow;
+    }
+    unlockThrottle.recordSuccess();
     final (updated, recovery) = await _crypto.rewrapRecovery(
       metadata: session.metadata,
       masterKey: session.masterKey,

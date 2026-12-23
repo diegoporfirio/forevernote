@@ -298,14 +298,33 @@ extension AppDatabaseBlobs on AppDatabase {
     int noteId,
     Set<String> hashes,
   ) async {
-    final existing = await (select(
-      noteImageTexts,
-    )..where((row) => row.noteId.equals(noteId))).get();
-    for (final row in existing) {
-      if (!hashes.contains(row.imageHash)) {
-        await deleteNoteImageText(noteId, row.imageHash);
+    await transaction(() async {
+      if (hashes.isEmpty) {
+        await (delete(
+          noteImageTexts,
+        )..where((row) => row.noteId.equals(noteId))).go();
+      } else {
+        await (delete(noteImageTexts)..where(
+              (row) =>
+                  row.noteId.equals(noteId) & row.imageHash.isNotIn(hashes),
+            ))
+            .go();
       }
-    }
+      try {
+        await customStatement('DELETE FROM image_search WHERE note_id = ?', [
+          noteId,
+        ]);
+        await customStatement(
+          "INSERT INTO image_search(note_id, body) "
+          "SELECT note_id, group_concat(content, char(10)) "
+          "FROM note_image_texts WHERE note_id = ? AND status = 'done' "
+          "AND content <> '' GROUP BY note_id",
+          [noteId],
+        );
+      } catch (_) {
+        // FTS is optional.
+      }
+    });
   }
 
   Future<int> blobCacheLimitMb() async {
@@ -327,62 +346,86 @@ extension AppDatabaseBlobs on AppDatabase {
     if (synced.isEmpty) {
       return 0;
     }
-    final attachmentRows = await (select(
-      attachments,
-    )..where((row) => row.cached.equals(true))).get();
-    final mediaRows = await (select(
-      mediaBlobs,
-    )..where((row) => row.cached.equals(true))).get();
-    final versionRows = await (select(
-      noteVersions,
-    )..where((row) => row.contentCached.equals(true))).get();
+    // Query only metadata and SQL byte lengths — never materialize up to 1 GB
+    // of cached blobs into RAM just to compute eviction order.
+    final attachmentRows = await customSelect(
+      'SELECT id, sha256, length(bytes) AS byte_len, last_accessed_at, created_at '
+      'FROM attachments WHERE cached = 1 AND length(bytes) > 0',
+    ).get();
+    final mediaRows = await customSelect(
+      'SELECT sha256, length(bytes) AS byte_len, last_accessed_at, created_at '
+      'FROM media_blobs WHERE cached = 1 AND length(bytes) > 0',
+    ).get();
+    final versionRows = await customSelect(
+      'SELECT id, content_sha256, length(CAST(content AS BLOB)) AS byte_len, '
+      'last_accessed_at, created_at '
+      'FROM note_versions WHERE content_cached = 1 AND content_sha256 IS NOT NULL '
+      "AND content <> ''",
+    ).get();
+
+    DateTime readDate(Object? value) {
+      return typeMapping.read(DriftSqlType.dateTime, value) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+    }
 
     final candidates = <_BlobCacheCandidate>[];
     var total = 0;
     for (final row in attachmentRows) {
-      if (!synced.contains(row.sha256) || row.bytes.isEmpty) {
+      final sha = row.data['sha256'] as String?;
+      final id = row.data['id'] as String?;
+      final len = (row.data['byte_len'] as int?) ?? 0;
+      if (sha == null || id == null || !synced.contains(sha) || len <= 0) {
         continue;
       }
-      total += row.bytes.length;
+      total += len;
       candidates.add(
         _BlobCacheCandidate(
           kind: _BlobCacheKind.attachment,
-          sha256: row.sha256,
-          id: row.id,
-          size: row.bytes.length,
-          lastAccessed: row.lastAccessedAt ?? row.createdAt,
+          sha256: sha,
+          id: id,
+          size: len,
+          lastAccessed: readDate(
+            row.data['last_accessed_at'] ?? row.data['created_at'],
+          ),
         ),
       );
     }
     for (final row in mediaRows) {
-      if (!synced.contains(row.sha256) || row.bytes.isEmpty) {
+      final sha = row.data['sha256'] as String?;
+      final len = (row.data['byte_len'] as int?) ?? 0;
+      if (sha == null || !synced.contains(sha) || len <= 0) {
         continue;
       }
-      total += row.bytes.length;
+      total += len;
       candidates.add(
         _BlobCacheCandidate(
           kind: _BlobCacheKind.media,
-          sha256: row.sha256,
-          id: row.sha256,
-          size: row.bytes.length,
-          lastAccessed: row.lastAccessedAt ?? row.createdAt,
+          sha256: sha,
+          id: sha,
+          size: len,
+          lastAccessed: readDate(
+            row.data['last_accessed_at'] ?? row.data['created_at'],
+          ),
         ),
       );
     }
     for (final row in versionRows) {
-      final sha = row.contentSha256;
-      if (sha == null || !synced.contains(sha) || row.content.isEmpty) {
+      final sha = row.data['content_sha256'] as String?;
+      final id = row.data['id'] as int?;
+      final len = (row.data['byte_len'] as int?) ?? 0;
+      if (sha == null || id == null || !synced.contains(sha) || len <= 0) {
         continue;
       }
-      final size = utf8.encode(row.content).length;
-      total += size;
+      total += len;
       candidates.add(
         _BlobCacheCandidate(
           kind: _BlobCacheKind.version,
           sha256: sha,
-          id: '${row.id}',
-          size: size,
-          lastAccessed: row.lastAccessedAt ?? row.createdAt,
+          id: '$id',
+          size: len,
+          lastAccessed: readDate(
+            row.data['last_accessed_at'] ?? row.data['created_at'],
+          ),
         ),
       );
     }
@@ -391,44 +434,48 @@ extension AppDatabaseBlobs on AppDatabase {
     }
     candidates.sort((a, b) => a.lastAccessed.compareTo(b.lastAccessed));
     var freed = 0;
-    for (final candidate in candidates) {
-      if (total <= limit) {
-        break;
+    await transaction(() async {
+      for (final candidate in candidates) {
+        if (total <= limit) {
+          break;
+        }
+        switch (candidate.kind) {
+          case _BlobCacheKind.attachment:
+            await (update(
+              attachments,
+            )..where((row) => row.id.equals(candidate.id))).write(
+              AttachmentsCompanion(
+                bytes: Value(Uint8List(0)),
+                cached: const Value(false),
+              ),
+            );
+          case _BlobCacheKind.media:
+            await (update(
+              mediaBlobs,
+            )..where((row) => row.sha256.equals(candidate.id))).write(
+              MediaBlobsCompanion(
+                bytes: Value(Uint8List(0)),
+                cached: const Value(false),
+              ),
+            );
+          case _BlobCacheKind.version:
+            final id = int.tryParse(candidate.id);
+            if (id == null) {
+              continue;
+            }
+            await (update(
+              noteVersions,
+            )..where((row) => row.id.equals(id))).write(
+              const NoteVersionsCompanion(
+                content: Value(''),
+                contentCached: Value(false),
+              ),
+            );
+        }
+        total -= candidate.size;
+        freed += candidate.size;
       }
-      switch (candidate.kind) {
-        case _BlobCacheKind.attachment:
-          await (update(
-            attachments,
-          )..where((row) => row.id.equals(candidate.id))).write(
-            AttachmentsCompanion(
-              bytes: Value(Uint8List(0)),
-              cached: const Value(false),
-            ),
-          );
-        case _BlobCacheKind.media:
-          await (update(
-            mediaBlobs,
-          )..where((row) => row.sha256.equals(candidate.id))).write(
-            MediaBlobsCompanion(
-              bytes: Value(Uint8List(0)),
-              cached: const Value(false),
-            ),
-          );
-        case _BlobCacheKind.version:
-          final id = int.tryParse(candidate.id);
-          if (id == null) {
-            continue;
-          }
-          await (update(noteVersions)..where((row) => row.id.equals(id))).write(
-            const NoteVersionsCompanion(
-              content: Value(''),
-              contentCached: Value(false),
-            ),
-          );
-      }
-      total -= candidate.size;
-      freed += candidate.size;
-    }
+    });
     return freed;
   }
 

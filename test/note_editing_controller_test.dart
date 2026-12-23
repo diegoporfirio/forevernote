@@ -260,4 +260,36 @@ void main() {
       expect(database.updateAttempts, 0);
     },
   );
+
+  test(
+    'does not persist edits on read-only notes on save or dispose',
+    () async {
+      final database = _ControllableDatabase();
+      addTearDown(database.close);
+      final initialContent = _delta('lixeira');
+      final noteId = await database.createNote(
+        title: 'Na lixeira',
+        content: initialContent,
+      );
+      var title = 'Na lixeira';
+      final controller = NoteEditingController(
+        database: database,
+        noteId: noteId,
+        readContent: () => initialContent,
+        readTitle: () => title,
+      );
+      controller.loadSaved(
+        content: initialContent,
+        title: 'Na lixeira',
+        readOnly: true,
+      );
+
+      title = 'Alterado indevidamente';
+      expect(controller.editorDiffersFromSaved(), isFalse);
+      await controller.save();
+      controller.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(database.updateAttempts, 0);
+    },
+  );
 }
