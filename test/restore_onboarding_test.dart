@@ -150,12 +150,14 @@ class _RestoreFakeBackupController extends BackupController {
     String? password,
     String? recoveryKey,
     bool allowPartial = false,
+    bool syncWithCloud = false,
   }) async {
     restoreCalls.add({
       'bytes': bytes,
       'password': password,
       'recoveryKey': recoveryKey,
       'allowPartial': allowPartial,
+      'syncWithCloud': syncWithCloud,
     });
     final failure = restoreError;
     if (failure != null) {
@@ -188,7 +190,7 @@ Future<Uint8List> _makeSealedBackup() async {
       schemaVersion: SnapshotDocument.currentSchemaVersion,
       createdAt: DateTime.utc(2026, 12, 19),
       deviceId: 'device-restore',
-      appVersion: '0.22.40',
+      appVersion: '0.22.41',
       notebooks: const [],
       notes: const [],
       tags: const [],
@@ -372,6 +374,7 @@ void main() {
         'CHAVE-RECUPERACAO',
       );
       expect(controller.restoreCalls.single['allowPartial'], isTrue);
+      expect(controller.restoreCalls.single['syncWithCloud'], isTrue);
       expect(
         find.textContaining('Não foi possível restaurar:'),
         findsOneWidget,
@@ -415,6 +418,7 @@ void main() {
     expect(controller.restoreCalls, hasLength(1));
     expect(controller.restoreCalls.single['password'], 'minha-senha');
     expect(controller.restoreCalls.single['recoveryKey'], isNull);
+    expect(controller.restoreCalls.single['syncWithCloud'], isTrue);
     expect(find.text('abrir restauração'), findsOneWidget);
     expect(find.text('Backup restaurado. Bem-vindo de volta!'), findsOneWidget);
 

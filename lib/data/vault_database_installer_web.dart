@@ -6,6 +6,7 @@ import 'package:web/web.dart' as web;
 
 import '../security/vault_models.dart';
 import '../services/backup/snapshot_document.dart';
+import '../services/sync/note_sync_baselines.dart';
 import 'app_database.dart';
 import 'database_key_derivation.dart';
 import 'database_key_store.dart';
@@ -41,6 +42,7 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
+    bool syncWithCloud = false,
   }) async {
     final key = await deriveWebDatabaseKey(masterKey);
     final sqlite3 = await WasmSqlite3.loadFromUrl(Uri.parse('sqlite3mc.wasm'));
@@ -116,7 +118,14 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
     final database = AppDatabase(WasmDatabase.opened(openedRaw));
     try {
       await document.restoreInto(database);
-      await markRestoredSyncState(database);
+      await markRestoredSyncState(
+        database,
+        syncWithCloud: syncWithCloud,
+        coveredDeltaIds: document.coversDeltaIds,
+      );
+      if (syncWithCloud) {
+        await NoteSyncBaselines(database).recordCurrentState();
+      }
       await database.customSelect('SELECT count(*) FROM sqlite_master').get();
     } finally {
       await database.close();

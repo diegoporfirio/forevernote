@@ -421,6 +421,32 @@ class NoteSyncBaselines {
     return changed;
   }
 
+  /// Records every current note as already synchronized. Used right after a
+  /// cloud bootstrap restore so the restored snapshot is the merge baseline
+  /// and later remote deltas fast-forward without timestamp assumptions.
+  Future<void> recordCurrentState() async {
+    final notes = await _db.allNotes();
+    final hashes = await _localNoteHashes(notes);
+    final mappings = await _db.allSyncIds();
+    final syncIdByLocalId = <int, String>{
+      for (final row in mappings)
+        if (row.entity == 'note') row.localId: row.syncId,
+    };
+    final baselines = <String, NoteSyncBaseline>{};
+    for (final note in notes) {
+      final syncId = syncIdByLocalId[note.id];
+      if (syncId == null) {
+        continue;
+      }
+      baselines[syncId] = NoteSyncBaseline(
+        hash: hashes[note.id]!,
+        updatedAt: note.updatedAt,
+        revision: note.revision,
+      );
+    }
+    await saveBaselines(baselines);
+  }
+
   /// Initializes missing baselines for notes that were not edited during the
   /// current sync. Notes edited after [stableBefore] are left for the uploaded
   /// delta/snapshot to record.

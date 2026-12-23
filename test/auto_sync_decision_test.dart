@@ -145,6 +145,24 @@ void main() {
     );
   });
 
+  test('pending cloud bootstrap bypasses the one-minute interval', () {
+    final now = DateTime.now();
+    expect(
+      AutoSyncScope.shouldSync(
+        vault: vault,
+        settings: const SyncSettings(),
+        backup: BackupState(
+          configured: true,
+          connected: true,
+          pendingChanges: true,
+          lastSyncAt: now.subtract(const Duration(seconds: 5)),
+        ),
+        now: now,
+      ),
+      isTrue,
+    );
+  });
+
   test('change sync bypasses the one-minute open/resume interval', () {
     final now = DateTime.now();
     final recent = BackupState(

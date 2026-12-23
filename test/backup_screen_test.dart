@@ -150,6 +150,7 @@ class _FakeBackupController extends BackupController {
     String? password,
     String? recoveryKey,
     bool allowPartial = false,
+    bool syncWithCloud = false,
   }) async {
     restoreCalls++;
     throw StateError('restore should not run while locked');

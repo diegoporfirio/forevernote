@@ -53,6 +53,7 @@ const Set<String> nonPortableSettings = {
   'noteSyncBaselinesUpdatedAt',
   'noteSyncBaselinesRevision',
   'syncRestoreWatermarkAt',
+  'restoreSyncPending',
   'backupHealthLastAttemptAt',
   'backupHealthLastSuccessAt',
   'backupHealthLastError',
@@ -62,14 +63,35 @@ const Set<String> nonPortableSettings = {
 /// Marks a full restore as the new local truth on the next sync: older cloud
 /// snapshots and deltas (captured before [restoredAt]) must not be merged back
 /// over the restored state, and a fresh snapshot of it is uploaded right away.
+///
+/// With [syncWithCloud] (a fresh device restoring from the cloud snapshot)
+/// the snapshot is only the bootstrap point: deltas already covered by it are
+/// marked applied, the restore watermark is cleared so later deltas still on
+/// Drive are merged on the next sync, and a prompt sync is requested. An
+/// explicit restore over an existing vault keeps the rollback watermark so
+/// old cloud state cannot overwrite the restored vault.
 Future<void> markRestoredSyncState(
   AppDatabase database, {
   DateTime? restoredAt,
+  bool syncWithCloud = false,
+  Iterable<String> coveredDeltaIds = const [],
 }) async {
   final moment = (restoredAt ?? DateTime.now()).toUtc();
-  await database.setSetting('syncRestoreWatermarkAt', moment.toIso8601String());
-  await database.setSetting('lastSyncAt', moment.toIso8601String());
-  await database.setSetting('lastCloudSnapshotAt', '');
+  await database.transaction(() async {
+    if (syncWithCloud) {
+      await database.setSetting('syncRestoreWatermarkAt', '');
+      await database.recordAppliedDeltaIds(coveredDeltaIds);
+      await database.setSetting('restoreSyncPending', 'true');
+    } else {
+      await database.setSetting(
+        'syncRestoreWatermarkAt',
+        moment.toIso8601String(),
+      );
+      await database.setSetting('restoreSyncPending', '');
+    }
+    await database.setSetting('lastSyncAt', moment.toIso8601String());
+    await database.setSetting('lastCloudSnapshotAt', '');
+  });
 }
 
 /// Purpose of a sealed `.fnec` payload. Snapshots replace all local data on

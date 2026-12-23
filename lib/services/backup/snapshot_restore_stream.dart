@@ -31,7 +31,8 @@ DateTime _date(Object? value) {
 /// every entity exists; notes are inserted in their dehydrated
 /// (`fnmedia:`) form and hydrated in a post-pass after the media section
 /// has been stored, matching [SnapshotDocument.restoreInto]'s end state.
-Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
+Future<({int notes, int attachments, List<String> coversDeltaIds})>
+restoreSnapshotFromPlaintextStream(
   AppDatabase database,
   Stream<List<int>> plaintext, {
   bool clearRecoveryPoints = false,
@@ -44,6 +45,7 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
   final bufferedSyncIds = <Map<String, dynamic>>[];
   final bufferedAliases = <Map<String, dynamic>>[];
   final notesToHydrate = <int>[];
+  final coversDeltaIds = <String>[];
 
   Map<String, dynamic> rowOf(SnapshotJsonElement element) {
     final value = element.value;
@@ -114,9 +116,15 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
           break;
         case SnapshotJsonArrayEnd():
           break;
-        case SnapshotJsonElement():
+        case SnapshotJsonElement(:final key, :final value):
+          if (key == 'coversDeltaIds') {
+            if (value is String) {
+              coversDeltaIds.add(value);
+            }
+            continue;
+          }
           final row = rowOf(event);
-          switch (event.key) {
+          switch (key) {
             case 'notebooks':
               await database
                   .into(database.notebooks)
@@ -636,6 +644,10 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
 
     await database.assignSeedSyncIdsIfPossible();
     await database.ensureAllSyncIds();
-    return (notes: notesInserted, attachments: attachmentsInserted);
+    return (
+      notes: notesInserted,
+      attachments: attachmentsInserted,
+      coversDeltaIds: coversDeltaIds,
+    );
   });
 }

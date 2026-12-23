@@ -23,6 +23,7 @@ class NativeVaultDatabaseInstaller implements VaultDatabaseInstaller {
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
+    bool syncWithCloud = false,
   }) {
     throw UnsupportedError(
       'Native vault restores are written into the current database.',

@@ -287,13 +287,25 @@ class BackupController extends Notifier<BackupState> {
       return;
     }
     final saved = await _drive.hasSavedSession();
+    final restoreSyncPending =
+        (await _db.getSetting('restoreSyncPending') ?? '') == 'true';
     state = state.copyWith(
       connected: saved,
       accountEmail: saved ? _drive.accountEmail : null,
+      pendingChanges: restoreSyncPending ? true : null,
       clearAccount: !saved,
     );
     if (saved) {
       await refresh(silent: true);
+      final session = ref.read(vaultControllerProvider).session;
+      if (restoreSyncPending &&
+          session != null &&
+          ref.mounted &&
+          !ref.read(databaseProvider).isClosed) {
+        // Bootstrap restores reload the app; pull deltas left on Drive right
+        // away instead of waiting for the periodic auto-sync timer.
+        unawaited(syncNow(session));
+      }
     }
   }
 
@@ -836,6 +848,7 @@ class BackupController extends Notifier<BackupState> {
       _reportProgress(0.96);
       token.throwIfCancelled();
       await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
+      await _db.setSetting('restoreSyncPending', '');
       token.throwIfCancelled();
       final pruneResult = await _pruneBackups(manifest: writtenManifest);
       token.throwIfCancelled();
@@ -1524,6 +1537,7 @@ class BackupController extends Notifier<BackupState> {
     String? password,
     String? recoveryKey,
     bool allowPartial = false,
+    bool syncWithCloud = false,
   }) {
     return _runRestore(
       (token) => _restoreBytesLocked(
@@ -1532,6 +1546,7 @@ class BackupController extends Notifier<BackupState> {
         password: password,
         recoveryKey: recoveryKey,
         allowPartial: allowPartial,
+        syncWithCloud: syncWithCloud,
         token: token,
       ),
     );
@@ -1543,6 +1558,7 @@ class BackupController extends Notifier<BackupState> {
     required String? password,
     required String? recoveryKey,
     required bool allowPartial,
+    required bool syncWithCloud,
     required VaultOperationToken token,
   }) async {
     token.throwIfCancelled();
@@ -1588,6 +1604,7 @@ class BackupController extends Notifier<BackupState> {
         document: document,
         metadata: file.metadata,
         masterKey: masterKey,
+        syncWithCloud: adopted && syncWithCloud,
       );
       token.throwIfCancelled();
       await ref
@@ -1677,6 +1694,7 @@ class BackupController extends Notifier<BackupState> {
       document: document,
       noteCount: document.noteCount,
       attachmentCount: document.attachmentCount,
+      syncWithCloud: adopted && syncWithCloud,
       token: token,
     );
   }
@@ -1749,6 +1767,8 @@ class BackupController extends Notifier<BackupState> {
     required int noteCount,
     required int attachmentCount,
     required VaultOperationToken token,
+    bool syncWithCloud = false,
+    List<String> coveredDeltaIds = const [],
   }) async {
     try {
       await ref.read(searchIndexServiceProvider).rebuildAfterRestore();
@@ -1766,9 +1786,21 @@ class BackupController extends Notifier<BackupState> {
     }
     token.throwIfCancelled();
     // The restored state is the new local truth: pre-restore cloud snapshots
-    // and deltas must not be merged back on the next sync.
+    // and deltas must not be merged back on the next sync. A cloud bootstrap
+    // restore instead replays unlisted deltas after marking the snapshot's
+    // covered deltas as applied.
     final restoredAt = DateTime.now().toUtc();
-    await markRestoredSyncState(_db, restoredAt: restoredAt);
+    await markRestoredSyncState(
+      _db,
+      restoredAt: restoredAt,
+      syncWithCloud: syncWithCloud,
+      coveredDeltaIds: coveredDeltaIds.isNotEmpty
+          ? coveredDeltaIds
+          : document?.coversDeltaIds ?? const [],
+    );
+    if (syncWithCloud) {
+      await NoteSyncBaselines(_db).recordCurrentState();
+    }
     await _manifestService.publishAfterRestore(
       masterKey: masterKey,
       vaultId: metadata.vaultId,
@@ -1777,6 +1809,7 @@ class BackupController extends Notifier<BackupState> {
 
     state = state.copyWith(
       lastSyncAt: restoredAt,
+      pendingChanges: syncWithCloud ? true : null,
       message: AppStrings.tr(
         'Backup restaurado: {notes} nota(s), {attachments} anexo(s).',
         args: {'notes': noteCount, 'attachments': attachmentCount},
@@ -1797,6 +1830,7 @@ class BackupController extends Notifier<BackupState> {
     String? password,
     String? recoveryKey,
     bool allowPartial = false,
+    bool syncWithCloud = false,
   }) {
     return _runRestore((token) async {
       token.throwIfCancelled();
@@ -1845,6 +1879,7 @@ class BackupController extends Notifier<BackupState> {
             password: password,
             recoveryKey: recoveryKey,
             allowPartial: allowPartial,
+            syncWithCloud: adopted && syncWithCloud,
             token: token,
           );
         }
@@ -1853,7 +1888,8 @@ class BackupController extends Notifier<BackupState> {
           masterKey,
           expectedKind: SnapshotDocumentKind.snapshot,
         );
-        final ({int notes, int attachments}) counts;
+        final ({int notes, int attachments, List<String> coversDeltaIds})
+        counts;
         if (adopted) {
           await _ensureRestoreDatabaseOpen(installer);
           // Native adopted restore: snapshot the current contents first so
@@ -1916,6 +1952,8 @@ class BackupController extends Notifier<BackupState> {
           document: null,
           noteCount: counts.notes,
           attachmentCount: counts.attachments,
+          syncWithCloud: adopted && syncWithCloud,
+          coveredDeltaIds: counts.coversDeltaIds,
           token: token,
         );
       } catch (_) {

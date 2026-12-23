@@ -170,6 +170,9 @@ class _RestoreOnboardingScreenState
             // the seeded welcome content), so a selective export is an
             // acceptable restore source here.
             allowPartial: true,
+            // A new device restoring the cloud snapshot must still merge the
+            // deltas captured after that snapshot on its first sync.
+            syncWithCloud: true,
           );
       if (mounted) {
         showAppSnack(

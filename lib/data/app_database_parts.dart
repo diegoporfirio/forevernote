@@ -222,6 +222,21 @@ extension AppDatabaseAppliedDeltas on AppDatabase {
     );
   }
 
+  /// Records deltas already reflected in a restored snapshot (by Drive file
+  /// ID). Names are resolved later from the Drive listing when needed.
+  Future<void> recordAppliedDeltaIds(Iterable<String> fileIds) async {
+    final ids = fileIds.where((id) => id.isNotEmpty).toSet();
+    if (ids.isEmpty) {
+      return;
+    }
+    await batch((batch) {
+      batch.insertAll(appliedDeltas, [
+        for (final id in ids)
+          AppliedDeltasCompanion.insert(fileId: id, fileName: ''),
+      ], mode: InsertMode.insertOrIgnore);
+    });
+  }
+
   Future<void> deleteAppliedDeltas(Iterable<String> fileIds) async {
     final ids = fileIds.toSet();
     if (ids.isEmpty) {

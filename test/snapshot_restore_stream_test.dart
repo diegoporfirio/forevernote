@@ -181,6 +181,22 @@ void main() {
     );
   });
 
+  test('restores covered/listed delta IDs from the snapshot stream', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    await source.recordAppliedDelta(fileId: 'delta-1', fileName: 'd1.fnec');
+    final document = await _sourceDocument(source);
+
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    final counts = await restoreSnapshotFromPlaintextStream(
+      target,
+      Stream.value(encodeSnapshotJson(document)),
+    );
+
+    expect(counts.coversDeltaIds, ['delta-1']);
+  });
+
   test('stream-parsed merge data matches the tree parse', () async {
     final source = AppDatabase(NativeDatabase.memory());
     addTearDown(source.close);

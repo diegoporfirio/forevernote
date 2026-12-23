@@ -169,6 +169,7 @@ class _AutoSyncScopeState extends ConsumerState<AutoSyncScope> {
     }
     final lastSyncAt = backup.lastSyncAt;
     if (trigger != AutoSyncTrigger.change &&
+        !backup.pendingChanges &&
         lastSyncAt != null &&
         (now ?? DateTime.now()).difference(lastSyncAt) < _minimumInterval) {
       return false;

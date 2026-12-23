@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.41] - 2026-12-23
+
+### Fixed
+
+- Restoring a vault on a new device or browser (onboarding) now treats the
+  cloud snapshot as a bootstrap point: deltas already covered by the snapshot
+  are marked applied and deltas captured afterwards are merged on the first
+  sync instead of being blocked by the restore rollback watermark.
+- Cloud bootstrap restores seed note sync baselines from the restored snapshot
+  and trigger an immediate sync after the web reload, bypassing the one-minute
+  open/resume interval when a sync is pending.
+- Streaming backup restore now reads `coversDeltaIds`, so snapshots with covered
+  deltas restore correctly instead of failing on the string array elements.
+
+### Changed
+
+- Updated direct dependencies `archive` to `4.8.0` and `image` to `4.14.0`.
+- Version bumped to `0.22.41+67`.
+
 ## [0.22.40] - 2026-12-22
 
 ### Fixed

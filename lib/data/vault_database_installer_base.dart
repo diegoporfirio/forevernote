@@ -18,10 +18,15 @@ abstract class VaultDatabaseInstaller {
 
   /// Creates the restored vault's own encrypted database and restores
   /// [document] into it. Must not touch the database of any other vault.
+  ///
+  /// [syncWithCloud] marks the restored snapshot as a cloud bootstrap so the
+  /// next sync merges deltas captured after it instead of treating the restore
+  /// as a rollback.
   Future<void> installRestoredVault({
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
+    bool syncWithCloud = false,
   });
 
   /// Restarts the app so providers bind to the newly installed database.

@@ -472,6 +472,7 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
   SnapshotDocument? installedDocument;
   VaultMetadata? installedMetadata;
   Uint8List? installedMasterKey;
+  bool? installedSyncWithCloud;
   Object? installError;
 
   @override
@@ -479,6 +480,7 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
+    bool syncWithCloud = false,
   }) async {
     installCalls++;
     final error = installError;
@@ -488,6 +490,7 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
     installedDocument = document;
     installedMetadata = metadata;
     installedMasterKey = masterKey;
+    installedSyncWithCloud = syncWithCloud;
   }
 
   @override
@@ -925,6 +928,120 @@ void main() {
       isNotEmpty,
     );
   });
+
+  test(
+    'onboarding cloud restore merges deltas captured after the snapshot',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final remote = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      addTearDown(database.close);
+      addTearDown(remote.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(
+        password: 'senha-bootstrap-cloud',
+      );
+      final base = DateTime.now().toUtc().subtract(const Duration(hours: 12));
+      final remoteNoteId = await remote.createNote(
+        title: 'Nota sincronizada',
+        content: _delta('versao antiga'),
+        createdAt: base,
+        updatedAt: base,
+      );
+
+      // A delta already listed as covered by the snapshot must be skipped.
+      await remote.recordAppliedDelta(
+        fileId: 'coberto_delta.fnec',
+        fileName: 'coberto_delta.fnec',
+      );
+      final coveredDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(coveredDb.close);
+      await coveredDb.createNote(
+        title: 'Nao deve aparecer',
+        content: _delta('coberto'),
+      );
+      final coveredDoc = (await SnapshotDocument.captureDelta(coveredDb))!;
+      drive.deltas['coberto_delta.fnec'] = await SnapshotFile.seal(
+        document: coveredDoc,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.deltaDates['coberto_delta.fnec'] = base.subtract(
+        const Duration(minutes: 5),
+      );
+
+      final snapshotDoc = await SnapshotDocument.capture(remote);
+      expect(snapshotDoc.coversDeltaIds, contains('coberto_delta.fnec'));
+      drive.snapshots['forevernote-ontem.fnec'] = await SnapshotFile.seal(
+        document: snapshotDoc,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.snapshotDates['forevernote-ontem.fnec'] = base;
+
+      final deltaAt = base.add(const Duration(hours: 2));
+      await remote.updateNoteContent(
+        remoteNoteId,
+        _delta('versao nova'),
+        updatedAt: deltaAt,
+      );
+      final deltaDoc = await SnapshotDocument.captureDelta(remote, since: base);
+      expect(deltaDoc, isNotNull);
+      drive.deltas['outro_delta.fnec'] = await SnapshotFile.seal(
+        document: deltaDoc!,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      drive.deltaDates['outro_delta.fnec'] = deltaAt;
+
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+      final outcome = await controller.restoreBytes(
+        bytes: drive.snapshots['forevernote-ontem.fnec']!,
+        password: 'senha-bootstrap-cloud',
+        syncWithCloud: true,
+      );
+      expect(outcome.adoptedVault, isTrue);
+      final restoredNote = (await database.allNotes()).singleWhere(
+        (note) => note.title == 'Nota sincronizada',
+      );
+      expect(restoredNote.plainText, contains('versao antiga'));
+      expect(await database.getSetting('restoreSyncPending'), 'true');
+
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      expect(await controller.syncNow(session), isTrue);
+
+      final notes = await database.allNotes();
+      expect(
+        notes.map((note) => note.title),
+        isNot(contains('Nao deve aparecer')),
+      );
+      final synced = notes.singleWhere(
+        (note) => note.title == 'Nota sincronizada',
+      );
+      expect(synced.plainText, contains('versao nova'));
+      expect(await database.appliedDeltaIds(), contains('coberto_delta.fnec'));
+      expect(await database.getSetting('restoreSyncPending'), '');
+      expect(await database.getSetting('syncRestoreWatermarkAt'), '');
+    },
+  );
 
   test(
     'a sync after restoring a recovery point does not replay old cloud state',
