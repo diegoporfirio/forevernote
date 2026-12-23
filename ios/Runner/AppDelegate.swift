@@ -30,17 +30,23 @@ import Vision
     return source
   }
 
+  @discardableResult
+  func handleCaptureUrl(_ url: URL) -> Bool {
+    guard let text = extractCaptureText(from: url) else { return false }
+    if let channel = shareChannel {
+      channel.invokeMethod("onSharedText", arguments: text)
+    } else {
+      pendingSharedText = text
+    }
+    return true
+  }
+
   override func application(
     _ app: UIApplication,
     open url: URL,
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
-    if let text = extractCaptureText(from: url) {
-      if let channel = shareChannel {
-        channel.invokeMethod("onSharedText", arguments: text)
-      } else {
-        pendingSharedText = text
-      }
+    if handleCaptureUrl(url) {
       return true
     }
     return super.application(app, open: url, options: options)

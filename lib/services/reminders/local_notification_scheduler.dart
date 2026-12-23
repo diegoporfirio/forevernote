@@ -45,10 +45,22 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
   @override
   Stream<int> get noteTapNoteIds => _noteTapController.stream;
 
+  /// Consumes a notification tap captured while the vault was locked (before
+  /// [ReminderScope] subscribed to [noteTapNoteIds]).
+  int? takePendingNoteTap() {
+    final pending = _pendingLaunchNoteId;
+    _pendingLaunchNoteId = null;
+    return pending;
+  }
+
   void _handleNotificationResponse(NotificationResponse response) {
     final noteId = reminderNoteIdFromPayload(response.payload);
     if (noteId != null) {
-      _noteTapController.add(noteId);
+      if (_noteTapController.hasListener) {
+        _noteTapController.add(noteId);
+      } else {
+        _pendingLaunchNoteId = noteId;
+      }
     }
   }
 
@@ -94,7 +106,7 @@ class LocalNotificationReminderScheduler implements ReminderScheduler {
         }
       }
       final pending = _pendingLaunchNoteId;
-      if (pending != null) {
+      if (pending != null && _noteTapController.hasListener) {
         _pendingLaunchNoteId = null;
         _noteTapController.add(pending);
       }

@@ -37,12 +37,49 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
   @override
   bool get canInstallSeparateDatabase => true;
 
+  static int _vfsSequence = 0;
+
+  Future<IndexedDbFileSystem> _openUniqueFs(
+    WasmSqlite3 sqlite3,
+    String dbName,
+  ) async {
+    final fs = await IndexedDbFileSystem.open(
+      dbName: dbName,
+      vfsName: 'fn_install_${++_vfsSequence}',
+    );
+    sqlite3.registerVirtualFileSystem(fs, makeDefault: true);
+    return fs;
+  }
+
+  Future<void> _closeUniqueFs(
+    WasmSqlite3 sqlite3,
+    IndexedDbFileSystem fs, {
+    bool flush = false,
+  }) async {
+    try {
+      if (flush) {
+        await fs.flush();
+      }
+    } finally {
+      try {
+        await fs.close();
+      } finally {
+        try {
+          sqlite3.unregisterVirtualFileSystem(fs);
+        } catch (_) {
+          // Best effort.
+        }
+      }
+    }
+  }
+
   @override
   Future<void> installRestoredVault({
     required SnapshotDocument document,
     required VaultMetadata metadata,
     required Uint8List masterKey,
     bool syncWithCloud = false,
+    bool allowPartial = false,
   }) async {
     final key = await deriveWebDatabaseKey(masterKey);
     final sqlite3 = await WasmSqlite3.loadFromUrl(Uri.parse('sqlite3mc.wasm'));
@@ -53,33 +90,25 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
     IndexedDbFileSystem? fileSystem;
     CommonDatabase? raw;
     try {
-      fileSystem = await IndexedDbFileSystem.open(dbName: target);
-      sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
+      fileSystem = await _openUniqueFs(sqlite3, target);
       raw = await openVerifiedEncryptedWebDatabase(sqlite3, fileSystem, key);
     } catch (_) {
       raw?.close();
       raw = null;
       if (fileSystem != null) {
-        await fileSystem.close();
+        await _closeUniqueFs(sqlite3, fileSystem);
         fileSystem = null;
       }
       if (!existed) {
         rethrow;
       }
-      // Before replacing a target that does not open with the derived
-      // key, try the legacy stored key (installations from before the
-      // vault-derived key migration): if it opens, rekey the existing
-      // database in place instead of deleting this vault's only browser
-      // copy. The restore below then replaces its contents like any
-      // other adopted restore, with the same semantics as native.
       final legacyHex = legacyWebKeyHex(
         await const DatabaseKeyStore().readStoredEncoded(),
       );
       var preserved = false;
       if (legacyHex != null && legacyHex != key) {
         try {
-          fileSystem = await IndexedDbFileSystem.open(dbName: target);
-          sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
+          fileSystem = await _openUniqueFs(sqlite3, target);
           raw = await openVerifiedEncryptedWebDatabase(
             sqlite3,
             fileSystem,
@@ -92,32 +121,27 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
           raw?.close();
           raw = null;
           if (fileSystem != null) {
-            await fileSystem.close();
+            await _closeUniqueFs(sqlite3, fileSystem);
             fileSystem = null;
           }
         }
       }
       if (!preserved) {
-        // The target is the vault being explicitly restored (its scoped
-        // database) and it cannot be opened with this vault's key in any
-        // known derivation. Replace it; no other vault's database is
-        // touched. IndexedDB offers no rename/copy for the underlying
-        // file system, so an unopenable database cannot be preserved
-        // here; this only happens for an explicit adopted restore.
         await IndexedDbFileSystem.deleteDatabase(target);
-        fileSystem = await IndexedDbFileSystem.open(dbName: target);
-        sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
+        fileSystem = await _openUniqueFs(sqlite3, target);
         raw = await openVerifiedEncryptedWebDatabase(sqlite3, fileSystem, key);
       }
     }
 
-    // Every non-rethrowing path above assigns both (direct open, legacy
-    // rekey, or replacement after delete).
     final openedRaw = raw!;
     final openedFs = fileSystem!;
     final database = AppDatabase(WasmDatabase.opened(openedRaw));
     try {
-      await document.restoreInto(database);
+      await document.restoreInto(
+        database,
+        allowPartial: allowPartial,
+        clearRecoveryPoints: true,
+      );
       await markRestoredSyncState(
         database,
         syncWithCloud: syncWithCloud,
@@ -129,8 +153,7 @@ class WebVaultDatabaseInstaller implements VaultDatabaseInstaller {
       await database.customSelect('SELECT count(*) FROM sqlite_master').get();
     } finally {
       await database.close();
-      await openedFs.flush();
-      await openedFs.close();
+      await _closeUniqueFs(sqlite3, openedFs, flush: true);
     }
   }
 

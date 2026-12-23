@@ -179,9 +179,7 @@ void main() {
     // until a maintainer consciously updates the digest (the Tesseract
     // loader already carries SRI in the app code itself).
     const pinned = {
-      'web/sqlite3.wasm': 'sha384-AZpDMqrGF9tZSRGG30QcoWQbRv4uQNCAQWeY1iTJas7l0yXeOW6plYiCt3DsFzw9',
       'web/sqlite3mc.wasm': 'sha384-AnumdUeRbwJFzNh6cxDscFHnOzbaHX2gvfQLazWzXdMEvxKNOIGQF0A6na2bDhCX',
-      'web/drift_worker.js': 'sha384-JtK2TQK3SoQC+ds4v7lHXx2ncm3z1v8bKq4I28DvpaoVhd18j3zyN49zWhIOia5D',
       'web/tesseract/worker.min.js': 'sha384-I91HFp5EzR0oFOexlbwaiwAglvdG3GYXTf0kq1apLf8JzcUG0sKU0+AacZgnEsf9',
       'web/tesseract/tesseract-core-simd.wasm.js': 'sha384-gZAb4UDTypwF5EiJkLDa2s3Mp8JVif4/nbvQloFOL6UFo8sM4hjCxmc9H6LDxvdC',
     };

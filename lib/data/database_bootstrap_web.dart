@@ -13,6 +13,100 @@ import 'web_encrypted_database.dart';
 
 const String _legacyDatabaseName = legacyWebDatabaseName;
 const String _migratedDatabaseName = migratedWebDatabaseName;
+int _webVfsSequence = 0;
+
+Future<IndexedDbFileSystem> _openUniqueFileSystem(
+  WasmSqlite3 sqlite3,
+  String dbName,
+) async {
+  final vfsName = 'fn_idb_${++_webVfsSequence}';
+  final fs = await IndexedDbFileSystem.open(dbName: dbName, vfsName: vfsName);
+  sqlite3.registerVirtualFileSystem(fs, makeDefault: true);
+  return fs;
+}
+
+Future<void> _closeAndUnregisterFileSystem(
+  WasmSqlite3 sqlite3,
+  IndexedDbFileSystem fs, {
+  bool flush = false,
+}) async {
+  try {
+    if (flush) {
+      await fs.flush();
+    }
+  } finally {
+    try {
+      await fs.close();
+    } finally {
+      try {
+        sqlite3.unregisterVirtualFileSystem(fs);
+      } catch (_) {
+        // Best effort when the VFS was not registered.
+      }
+    }
+  }
+}
+
+/// Wraps a [WasmDatabase] so closing the Drift database also flushes and
+/// closes the backing [IndexedDbFileSystem] and unregisters its VFS.
+class _FlushingWasmDatabase extends QueryExecutor {
+  _FlushingWasmDatabase(
+    CommonDatabase raw, {
+    required this.sqlite3,
+    required this.fileSystem,
+  }) : _inner = WasmDatabase.opened(raw);
+
+  final QueryExecutor _inner;
+  final WasmSqlite3 sqlite3;
+  final IndexedDbFileSystem fileSystem;
+
+  @override
+  SqlDialect get dialect => _inner.dialect;
+
+  @override
+  Future<bool> ensureOpen(QueryExecutorUser user) => _inner.ensureOpen(user);
+
+  @override
+  TransactionExecutor beginTransaction() => _inner.beginTransaction();
+
+  @override
+  QueryExecutor beginExclusive() => _inner.beginExclusive();
+
+  @override
+  Future<void> runBatched(BatchedStatements statements) =>
+      _inner.runBatched(statements);
+
+  @override
+  Future<void> runCustom(String statement, [List<Object?>? args]) =>
+      _inner.runCustom(statement, args);
+
+  @override
+  Future<int> runDelete(String statement, List<Object?> args) =>
+      _inner.runDelete(statement, args);
+
+  @override
+  Future<int> runInsert(String statement, List<Object?> args) =>
+      _inner.runInsert(statement, args);
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    String statement,
+    List<Object?> args,
+  ) => _inner.runSelect(statement, args);
+
+  @override
+  Future<int> runUpdate(String statement, List<Object?> args) =>
+      _inner.runUpdate(statement, args);
+
+  @override
+  Future<void> close() async {
+    try {
+      await _inner.close();
+    } finally {
+      await _closeAndUnregisterFileSystem(sqlite3, fileSystem, flush: true);
+    }
+  }
+}
 
 /// Opens the local database on the web with SQLite3MultipleCiphers.
 ///
@@ -62,10 +156,10 @@ Future<AppDatabase> openAppDatabase() async {
           }
 
         case WebBootstrapPlan.openLegacy:
-          final fileSystem = await IndexedDbFileSystem.open(
-            dbName: _legacyDatabaseName,
+          final fileSystem = await _openUniqueFileSystem(
+            sqlite3,
+            _legacyDatabaseName,
           );
-          sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
           if (await _isPlaintext(fileSystem)) {
             return _migratePlaintext(
               sqlite3,
@@ -83,9 +177,10 @@ Future<AppDatabase> openAppDatabase() async {
             );
           } on StateError {
             if (scopedName == null) {
+              await _closeAndUnregisterFileSystem(sqlite3, fileSystem);
               rethrow;
             }
-            await fileSystem.close();
+            await _closeAndUnregisterFileSystem(sqlite3, fileSystem);
             return _openEncrypted(sqlite3, scopedName, keys);
           }
 
@@ -106,10 +201,7 @@ Future<QueryExecutor> _openEncrypted(
   WebDatabaseKeys keys, {
   IndexedDbFileSystem? fileSystem,
 }) async {
-  final fs = fileSystem ?? await IndexedDbFileSystem.open(dbName: databaseName);
-  if (fileSystem == null) {
-    sqlite3.registerVirtualFileSystem(fs, makeDefault: true);
-  }
+  final fs = fileSystem ?? await _openUniqueFileSystem(sqlite3, databaseName);
 
   final candidates = <String>[
     keys.openKey,
@@ -128,7 +220,7 @@ Future<QueryExecutor> _openEncrypted(
         // the old key is no longer needed.
         await const DatabaseKeyStore().deleteStoredKey();
       }
-      return WasmDatabase.opened(raw);
+      return _FlushingWasmDatabase(raw, sqlite3: sqlite3, fileSystem: fs);
     } catch (error) {
       raw?.close();
       lastError = error;
@@ -136,7 +228,7 @@ Future<QueryExecutor> _openEncrypted(
   }
 
   if (fileSystem == null) {
-    await fs.close();
+    await _closeAndUnregisterFileSystem(sqlite3, fs);
   }
   throw StateError(
     'Não foi possível abrir o banco criptografado do navegador. '
@@ -162,7 +254,7 @@ Future<QueryExecutor> _migratePlaintext(
     // The migrated name is already taken, likely by another vault. Never
     // open, overwrite, or delete it from a plaintext migration; open the
     // current vault's own database instead.
-    await plaintextFileSystem.close();
+    await _closeAndUnregisterFileSystem(sqlite3, plaintextFileSystem);
     return _openEncrypted(sqlite3, scopedName ?? _legacyDatabaseName, keys);
   }
 
@@ -170,25 +262,31 @@ Future<QueryExecutor> _migratePlaintext(
   final plaintext = AppDatabase(WasmDatabase.opened(rawPlain));
   final snapshot = await SnapshotDocument.capture(plaintext);
   await plaintext.close();
-  await plaintextFileSystem.close();
+  await _closeAndUnregisterFileSystem(sqlite3, plaintextFileSystem);
 
-  final encrypted = await IndexedDbFileSystem.open(
-    dbName: _migratedDatabaseName,
-  );
-  sqlite3.registerVirtualFileSystem(encrypted, makeDefault: true);
+  final encrypted = await _openUniqueFileSystem(sqlite3, _migratedDatabaseName);
   final newKey = keys.rekeyTo ?? keys.openKey;
   final raw = openEncryptedWebDatabase(sqlite3, encrypted, newKey);
   try {
     await verifyEncryptedWebDatabase(raw);
-    final database = AppDatabase(WasmDatabase.opened(raw));
-    await snapshot.restoreInto(database);
+    final tempDb = AppDatabase(
+      WasmDatabase.opened(raw, closeUnderlyingOnClose: false),
+    );
+    try {
+      await snapshot.restoreInto(tempDb);
+    } finally {
+      await tempDb.close();
+    }
     await verifyEncryptedWebDatabase(raw);
+    // Flush the encrypted database to IndexedDB BEFORE deleting the plaintext
+    // copy so a sudden tab close can never lose data.
+    await encrypted.flush();
     if (keys.rekeyTo != null) {
       await const DatabaseKeyStore().deleteStoredKey();
     }
   } catch (error) {
     raw.close();
-    await encrypted.close();
+    await _closeAndUnregisterFileSystem(sqlite3, encrypted);
     if (canDeleteMigratedDatabaseOnFailure(existedBefore: migratedExisted)) {
       await IndexedDbFileSystem.deleteDatabase(_migratedDatabaseName);
     }
@@ -198,9 +296,9 @@ Future<QueryExecutor> _migratePlaintext(
     );
   }
 
-  // The encrypted copy is ready; deletes the plaintext (best effort).
+  // The encrypted copy is flushed and verified; delete the plaintext copy.
   await IndexedDbFileSystem.deleteDatabase(_legacyDatabaseName);
-  return WasmDatabase.opened(raw);
+  return _FlushingWasmDatabase(raw, sqlite3: sqlite3, fileSystem: encrypted);
 }
 
 Future<void> _deleteLegacyPlaintextIfSafe(Set<String> databases) async {

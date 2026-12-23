@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
 import '../../l10n/app_strings.dart';
+import '../../security/password_policy.dart';
 import '../../security/vault_controller.dart';
 import '../../security/vault_models.dart';
 import '../vault/recovery_key_dialog.dart';
@@ -58,6 +59,7 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
           .read(vaultControllerProvider.notifier)
           .createVault(password: _passwordController.text);
       if (!mounted) {
+        creation.masterKey.fillRange(0, creation.masterKey.length, 0);
         return;
       }
       final confirmed = await showRecoveryKeyDialog(
@@ -65,6 +67,7 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
         recoveryKey: creation.recoveryKey,
       );
       if (!confirmed || !mounted) {
+        creation.masterKey.fillRange(0, creation.masterKey.length, 0);
         return;
       }
       await ref
@@ -142,11 +145,10 @@ class _CreateVaultScreenState extends ConsumerState<CreateVaultScreen> {
                 ),
               ),
               validator: (value) {
-                final text = value ?? '';
-                if (text.length < 12) {
-                  return context.tr('Use pelo menos 12 caracteres.');
-                }
-                return null;
+                return PasswordPolicy.validateNewPassword(
+                  value ?? '',
+                  minLengthMessage: 'Use pelo menos 12 caracteres.',
+                );
               },
             ),
             const SizedBox(height: 10),

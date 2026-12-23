@@ -93,5 +93,7 @@
 	<string>924223821339-qcrq65eqg145oaonnjjbscjmq55r8l7l.apps.googleusercontent.com</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use o Face ID para desbloquear o seu cofre do ForeverNote.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

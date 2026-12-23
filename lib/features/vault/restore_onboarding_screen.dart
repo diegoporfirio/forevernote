@@ -44,6 +44,9 @@ class _RestoreOnboardingScreenState
   }
 
   Future<void> _pickFile() async {
+    if (_busy) {
+      return;
+    }
     final group = XTypeGroup(
       label: AppStrings.tr('Backup ForeverNote'),
       extensions: ['fnec'],
@@ -53,6 +56,10 @@ class _RestoreOnboardingScreenState
     if (file == null || !mounted) {
       return;
     }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final length = await file.length();
       if (length > SnapshotFile.defaultMaxDecodedBytes) {
@@ -76,6 +83,10 @@ class _RestoreOnboardingScreenState
             args: {'error': error},
           ),
         );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
       }
     }
   }
@@ -453,9 +464,15 @@ class _RestoreOnboardingScreenState
                           selected: {_useRecovery},
                           onSelectionChanged: _busy
                               ? null
-                              : (selection) => setState(
-                                  () => _useRecovery = selection.first,
-                                ),
+                              : (selection) => setState(() {
+                                  // Clear the shared secret field when switching
+                                  // modes so a typed masked password is never
+                                  // revealed in plaintext in recovery mode.
+                                  if (_useRecovery != selection.first) {
+                                    _secret.clear();
+                                  }
+                                  _useRecovery = selection.first;
+                                }),
                         ),
                         const SizedBox(height: 12),
                         TextField(

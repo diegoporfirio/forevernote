@@ -350,45 +350,46 @@ extension AppDatabaseRecoveryPoints on AppDatabase {
     required int attachmentCount,
     int keep = 5,
   }) async {
-    final id = await into(recoveryPoints).insert(
-      RecoveryPointsCompanion.insert(
-        reason: reason,
-        data: data,
-        noteCount: Value(noteCount),
-        attachmentCount: Value(attachmentCount),
-      ),
-    );
-    final rows =
-        await (selectOnly(recoveryPoints)
-              ..addColumns([recoveryPoints.id])
-              ..orderBy([
-                OrderingTerm(
-                  expression: recoveryPoints.createdAt,
-                  mode: OrderingMode.desc,
-                ),
-                OrderingTerm(
-                  expression: recoveryPoints.id,
-                  mode: OrderingMode.desc,
-                ),
-              ]))
-            .get();
-    final keepIds = <int>[];
-    for (final row in rows.take(keep < 0 ? 0 : keep)) {
-      final rowId = row.read(recoveryPoints.id);
-      if (rowId != null) {
-        keepIds.add(rowId);
+    final effectiveKeep = keep < 1 ? 1 : keep;
+    return transaction(() async {
+      final id = await into(recoveryPoints).insert(
+        RecoveryPointsCompanion.insert(
+          reason: reason,
+          data: data,
+          noteCount: Value(noteCount),
+          attachmentCount: Value(attachmentCount),
+        ),
+      );
+      final rows =
+          await (selectOnly(recoveryPoints)
+                ..addColumns([recoveryPoints.id])
+                ..orderBy([
+                  OrderingTerm(
+                    expression: recoveryPoints.createdAt,
+                    mode: OrderingMode.desc,
+                  ),
+                  OrderingTerm(
+                    expression: recoveryPoints.id,
+                    mode: OrderingMode.desc,
+                  ),
+                ]))
+              .get();
+      final keepIds = <int>[];
+      for (final row in rows.take(effectiveKeep)) {
+        final rowId = row.read(recoveryPoints.id);
+        if (rowId != null) {
+          keepIds.add(rowId);
+        }
       }
-    }
-    if (keep <= 0) {
-      await delete(recoveryPoints).go();
-    } else if (keepIds.isNotEmpty) {
-      await (delete(
+      if (keepIds.isNotEmpty) {
+        await (delete(
+          recoveryPoints,
+        )..where((row) => row.id.isNotIn(keepIds))).go();
+      }
+      return (select(
         recoveryPoints,
-      )..where((row) => row.id.isNotIn(keepIds))).go();
-    }
-    return (select(
-      recoveryPoints,
-    )..where((row) => row.id.equals(id))).getSingle();
+      )..where((row) => row.id.equals(id))).getSingle();
+    });
   }
 
   Future<void> deleteRecoveryPoint(int id) {

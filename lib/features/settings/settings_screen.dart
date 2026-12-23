@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,7 @@ import '../../core/non_fatal_errors.dart';
 import '../../core/platform_support.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import '../../security/password_policy.dart';
 import 'delete_all_data_dialog.dart';
 import 'recovery_points_dialog.dart';
 import '../../security/vault_models.dart';
@@ -128,7 +130,9 @@ class SettingsScreen extends ConsumerWidget {
                               ),
                         trailing: Switch(
                           value: vault.biometricsEnabled,
-                          onChanged: vault.biometricsAvailable
+                          onChanged:
+                              (vault.biometricsAvailable ||
+                                  vault.biometricsEnabled)
                               ? (value) =>
                                     _toggleBiometrics(context, ref, value)
                               : null,
@@ -253,20 +257,14 @@ class SettingsScreen extends ConsumerWidget {
                         ref.read(vaultControllerProvider.notifier).lock();
                       },
                     ),
-                    _SettingsTile(
-                      icon: Icons.lock_outlined,
-                      title: context.tr('Bloquear o app'),
-                      subtitle: context.tr(
-                        'O bloqueio mantém o banco aberto neste processo. Feche o app para trancar completamente.',
+                    if (kDebugMode)
+                      _SettingsTile(
+                        icon: Icons.bug_report_outlined,
+                        title: context.tr(
+                          'Erros não fatais suprimidos nesta sessão',
+                        ),
+                        subtitle: '${NonFatalErrors.suppressedCount}',
                       ),
-                    ),
-                    _SettingsTile(
-                      icon: Icons.bug_report_outlined,
-                      title: context.tr(
-                        'Erros não fatais suprimidos nesta sessão',
-                      ),
-                      subtitle: '${NonFatalErrors.suppressedCount}',
-                    ),
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -820,12 +818,12 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
     if (_busy) {
       return;
     }
-    if (_next.text.length < 12) {
-      setState(
-        () => _error = AppStrings.tr(
-          'A nova senha precisa de pelo menos 12 caracteres.',
-        ),
-      );
+    final policyError = PasswordPolicy.validateNewPassword(
+      _next.text,
+      minLengthMessage: 'A nova senha precisa de pelo menos 12 caracteres.',
+    );
+    if (policyError != null) {
+      setState(() => _error = policyError);
       return;
     }
     if (_next.text != _confirm.text) {

@@ -519,6 +519,7 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
   VaultMetadata? installedMetadata;
   Uint8List? installedMasterKey;
   bool? installedSyncWithCloud;
+  bool? installedAllowPartial;
   Object? installError;
 
   @override
@@ -527,6 +528,7 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
     required VaultMetadata metadata,
     required Uint8List masterKey,
     bool syncWithCloud = false,
+    bool allowPartial = false,
   }) async {
     installCalls++;
     final error = installError;
@@ -537,6 +539,7 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
     installedMetadata = metadata;
     installedMasterKey = masterKey;
     installedSyncWithCloud = syncWithCloud;
+    installedAllowPartial = allowPartial;
   }
 
   @override

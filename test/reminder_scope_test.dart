@@ -146,6 +146,10 @@ void main() {
   });
 
   testWidgets('a reminder notification payload opens its note', (tester) async {
+    tester.view.physicalSize = const Size(420, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final scheduler = _FakeScheduler();

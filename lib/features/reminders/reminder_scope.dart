@@ -11,6 +11,7 @@ import '../../core/formatting.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import '../../services/reminders/local_notification_scheduler.dart';
 
 /// Initializes reminders after the vault unlocks and shows due reminders.
 class ReminderScope extends ConsumerStatefulWidget {
@@ -83,20 +84,28 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
   }
 
   void _subscribeNoteTaps() {
-    _noteTaps ??= ref
-        .read(reminderServiceProvider)
-        .scheduler
-        .noteTapNoteIds
-        .listen(_handleNoteTap);
+    final scheduler = ref.read(reminderServiceProvider).scheduler;
+    _noteTaps ??= scheduler.noteTapNoteIds.listen(_handleNoteTap);
+    if (scheduler is LocalNotificationReminderScheduler) {
+      final pending = scheduler.takePendingNoteTap();
+      if (pending != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _handleNoteTap(pending);
+        });
+      }
+    }
   }
 
   void _subscribeReminderUpdates() {
     final database = ref.read(databaseProvider);
+    if (database.isClosed) {
+      return;
+    }
     _reminderUpdates ??= database.tableUpdates().listen((updates) {
       if (updates.any(
         (update) => update.table == database.reminders.actualTableName,
       )) {
-        _checkDue();
+        unawaited(_checkDue());
       }
     });
   }
@@ -106,7 +115,8 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
       return;
     }
     ref.read(selectedNoteIdProvider.notifier).select(noteId);
-    context.go('/note/$noteId');
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    context.go(wide ? '/' : '/note/$noteId');
   }
 
   Future<void> _refreshNextDue() async {
@@ -115,19 +125,27 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
     if (!mounted || !ref.read(vaultControllerProvider).isUnlocked) {
       return;
     }
-    final service = ref.read(reminderServiceProvider);
-    final delay = await service.nextPendingDelay(service.now());
-    if (!mounted || delay == null) {
+    final database = ref.read(databaseProvider);
+    if (database.isClosed) {
       return;
     }
-    final safeDelay = delay < const Duration(milliseconds: 250)
-        ? const Duration(milliseconds: 250)
-        : delay;
-    _dueTimer = Timer(safeDelay, () {
-      if (mounted) {
-        _checkDue();
+    try {
+      final service = ref.read(reminderServiceProvider);
+      final delay = await service.nextPendingDelay(service.now());
+      if (!mounted || delay == null) {
+        return;
       }
-    });
+      final safeDelay = delay < const Duration(milliseconds: 250)
+          ? const Duration(milliseconds: 250)
+          : delay;
+      _dueTimer = Timer(safeDelay, () {
+        if (mounted) {
+          unawaited(_checkDue());
+        }
+      });
+    } catch (_) {
+      // Ignore races with vault lock closing the database.
+    }
   }
 
   Future<void> _checkDue() async {
@@ -137,7 +155,16 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
     if (!ref.read(vaultControllerProvider).isUnlocked) {
       return;
     }
-    final due = await ref.read(reminderServiceProvider).dueNow();
+    final database = ref.read(databaseProvider);
+    if (database.isClosed) {
+      return;
+    }
+    final List<Reminder> due;
+    try {
+      due = await ref.read(reminderServiceProvider).dueNow();
+    } catch (_) {
+      return;
+    }
     if (!mounted) {
       return;
     }
@@ -149,8 +176,11 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
     try {
       final entries = <_DueReminder>[];
       for (final reminder in due) {
-        final note = await ref.read(databaseProvider).getNote(reminder.noteId);
-        if (note != null) {
+        if (database.isClosed) {
+          return;
+        }
+        final note = await database.getNote(reminder.noteId);
+        if (note != null && !note.isTrashed) {
           entries.add(_DueReminder(reminder: reminder, note: note));
         }
       }
@@ -161,11 +191,13 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
         context: context,
         builder: (context) => _DueRemindersDialog(entries: entries),
       );
-      if (complete == true) {
+      if (complete == true && !database.isClosed) {
         for (final entry in entries) {
           await ref.read(reminderServiceProvider).complete(entry.reminder);
         }
       }
+    } catch (_) {
+      // Ignore races with vault lock closing the database.
     } finally {
       _showing = false;
       if (mounted) {

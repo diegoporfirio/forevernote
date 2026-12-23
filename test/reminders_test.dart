@@ -152,7 +152,7 @@ void main() {
 
     await service.rescheduleAll();
     expect(scheduler.scheduled, contains(future.id));
-    expect(scheduler.scheduled, contains(past.id));
+    expect(scheduler.scheduled, isNot(contains(past.id)));
     expect(service.supportsBackgroundScheduling, isTrue);
     final limited = ReminderService(
       database: database,
@@ -439,5 +439,39 @@ void main() {
       ),
       'Segredo',
     );
+  });
+
+  test('rescheduleAll skips overdue reminders and trashed notes', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeScheduler();
+    final fixedNow = DateTime(2026, 12, 19, 10);
+    final service = ReminderService(
+      database: database,
+      scheduler: scheduler,
+      now: () => fixedNow,
+    );
+
+    final activeNote = await database.createNote(title: 'Ativa');
+    final trashedNote = await database.createNote(title: 'Na lixeira');
+    await database.setTrashed(trashedNote, true);
+
+    final overdue = await database.createReminder(
+      noteId: activeNote,
+      remindAt: fixedNow.subtract(const Duration(minutes: 10)),
+    );
+    final trashedFuture = await database.createReminder(
+      noteId: trashedNote,
+      remindAt: fixedNow.add(const Duration(hours: 2)),
+    );
+    final activeFuture = await database.createReminder(
+      noteId: activeNote,
+      remindAt: fixedNow.add(const Duration(hours: 3)),
+    );
+
+    await service.rescheduleAll();
+    expect(scheduler.scheduled, [activeFuture.id]);
+    expect(scheduler.scheduled, isNot(contains(overdue.id)));
+    expect(scheduler.scheduled, isNot(contains(trashedFuture.id)));
   });
 }

@@ -65,11 +65,32 @@ class DatabaseKeyGate {
     return future;
   }
 
+  /// Replaces the active in-memory database key (used when adopting or rolling
+  /// back a vault while another vault was already unlocked).
+  Future<void> replaceKey(Uint8List masterKey) {
+    lock();
+    return unlock(masterKey);
+  }
+
   /// Clears the in-memory database key after locking the vault.
   void lock() {
     _generation++;
+    final previous = _completer;
     _completer = Completer<WebDatabaseKeys>();
     _unlocking = null;
+    if (!previous.isCompleted) {
+      // Fail any stale waiter (for example a LazyDatabase.close() triggered
+      // before the first unlock) so DatabaseLifecycle._queue never deadlocks.
+      previous.completeError(
+        StateError('Cofre trancado antes de abrir o banco local.'),
+      );
+      unawaited(
+        previous.future.then<void>(
+          (_) {},
+          onError: (Object _, StackTrace _) {},
+        ),
+      );
+    }
   }
 
   Future<void> _deriveAndComplete(Uint8List masterKey, int generation) async {

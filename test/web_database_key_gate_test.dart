@@ -50,4 +50,27 @@ void main() {
     expect(gate.isUnlocked, isTrue);
     expect(attempts, 2);
   });
+
+  test(
+    'lock fails pending waiters and replaceKey swaps keys while unlocked',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final gate = DatabaseKeyGate.instance;
+      gate.lock();
+      addTearDown(gate.lock);
+
+      final pending = gate.keys;
+      gate.lock();
+      await expectLater(pending, throwsA(isA<StateError>()));
+
+      final keyA = Uint8List.fromList(List<int>.filled(32, 1));
+      final keyB = Uint8List.fromList(List<int>.filled(32, 2));
+      await gate.unlock(keyA);
+      final first = await gate.keys;
+
+      await gate.replaceKey(keyB);
+      final second = await gate.keys;
+      expect(second.openKey, isNot(first.openKey));
+    },
+  );
 }

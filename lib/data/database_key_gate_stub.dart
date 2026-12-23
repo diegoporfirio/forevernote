@@ -9,5 +9,7 @@ class DatabaseKeyGate {
 
   Future<void> unlock(Uint8List masterKey) async {}
 
+  Future<void> replaceKey(Uint8List masterKey) async {}
+
   void lock() {}
 }

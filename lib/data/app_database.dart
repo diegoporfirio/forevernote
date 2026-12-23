@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/delta_utils.dart';
@@ -86,17 +85,6 @@ enum NoteSortOrder { updatedDesc, updatedAsc, createdDesc, titleAsc }
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
-
-  AppDatabase.defaults()
-    : super(
-        driftDatabase(
-          name: 'forevernote',
-          web: DriftWebOptions(
-            sqlite3Wasm: Uri.parse('sqlite3.wasm'),
-            driftWorker: Uri.parse('drift_worker.js'),
-          ),
-        ),
-      );
 
   static const String welcomeNotebookSyncId =
       '00000000-0000-4000-8000-000000000001';

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_providers.dart';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
+import '../../services/service_providers.dart';
 
 /// App preferences are local-only bookkeeping: persist them outside the
 /// local-change stream so toggling a setting does not mark pending sync.
@@ -16,33 +19,35 @@ Future<void> _writeSetting(AppDatabase database, String key, String value) {
 // -----------------------------------------------------------------------------
 
 class ThemeModeController extends Notifier<ThemeMode> {
-  bool _loaded = false;
+  AppDatabase? _loadedFor;
 
   ThemeMode _current = ThemeMode.system;
 
   @override
   ThemeMode build() {
-    // Rebuild (and retry loading) when the bootstrap swaps in a fresh
-    // database instance after unlock; a one-shot read that raced the
-    // lock-time close would otherwise stick on the system theme.
-    ref.watch(databaseProvider);
-    if (!_loaded) {
-      Future<void>.microtask(_load);
+    // Rebuild (and reload) whenever the bootstrap swaps in a fresh database
+    // instance (after unlock, vault switch, or restore).
+    final database = ref.watch(databaseProvider);
+    if (!identical(_loadedFor, database)) {
+      Future<void>.microtask(() => _load(database));
     }
     return _current;
   }
 
-  Future<void> _load() async {
-    if (_loaded) {
+  Future<void> _load(AppDatabase database) async {
+    if (identical(_loadedFor, database) || database.isClosed) {
       return;
     }
     try {
-      final raw = await ref.read(databaseProvider).getSetting('themeMode');
-      // A user choice made while the stored value was loading must win.
-      if (_loaded) {
+      final raw = await database.getSetting('themeMode');
+      if (!ref.mounted || !identical(ref.read(databaseProvider), database)) {
         return;
       }
-      _loaded = true;
+      // A user choice made while the stored value was loading must win.
+      if (identical(_loadedFor, database)) {
+        return;
+      }
+      _loadedFor = database;
       _current = switch (raw) {
         'light' => ThemeMode.light,
         'dark' => ThemeMode.dark,
@@ -56,15 +61,16 @@ class ThemeModeController extends Notifier<ThemeMode> {
   }
 
   Future<void> setMode(ThemeMode mode) async {
-    final previousLoaded = _loaded;
+    final database = ref.read(databaseProvider);
+    final previousLoadedFor = _loadedFor;
     final previous = _current;
-    _loaded = true;
+    _loadedFor = database;
     _current = mode;
     state = mode;
     try {
-      await _writeSetting(ref.read(databaseProvider), 'themeMode', mode.name);
+      await _writeSetting(database, 'themeMode', mode.name);
     } catch (error, stackTrace) {
-      _loaded = previousLoaded;
+      _loadedFor = previousLoadedFor;
       _current = previous;
       state = previous;
       NonFatalErrors.report(
@@ -161,8 +167,20 @@ class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
     );
   }
 
+  Future<AutoLockSettings> _currentOrDefault() async {
+    final cached = state.value;
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      return await future;
+    } catch (_) {
+      return const AutoLockSettings();
+    }
+  }
+
   Future<void> setMinutes(int minutes) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final normalized = minutes.clamp(0, 240).toInt();
     final previous = state;
     state = AsyncData(current.copyWith(minutes: normalized));
@@ -183,7 +201,7 @@ class AutoLockSettingsController extends AsyncNotifier<AutoLockSettings> {
   }
 
   Future<void> setLockOnBackground(bool value) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final previous = state;
     state = AsyncData(current.copyWith(lockOnBackground: value));
     try {
@@ -252,8 +270,20 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
     );
   }
 
+  Future<PrivacySettings> _currentOrDefault() async {
+    final cached = state.value;
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      return await future;
+    } catch (_) {
+      return const PrivacySettings();
+    }
+  }
+
   Future<void> setBlockScreenshots(bool value) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final previous = state;
     state = AsyncData(current.copyWith(blockScreenshots: value));
     try {
@@ -273,7 +303,7 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
   }
 
   Future<void> setShowReminderContent(bool value) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final previous = state;
     state = AsyncData(current.copyWith(showReminderContent: value));
     try {
@@ -281,6 +311,20 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
         ref.read(databaseProvider),
         reminderShowContentKey,
         value ? 'true' : 'false',
+      );
+      // Immediately re-schedule OS notifications so disabling reminder preview
+      // removes plaintext titles/messages from pending OS notification queues.
+      unawaited(
+        ref.read(reminderServiceProvider).rescheduleAll().catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          NonFatalErrors.report(
+            error,
+            context: 'settings:reminder-reschedule',
+            stackTrace: stackTrace,
+          );
+        }),
       );
     } catch (error, stackTrace) {
       state = previous;
@@ -379,11 +423,24 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
     );
   }
 
-  Future<void> _apply(SyncSettings next, String key, String value) async {
+  Future<SyncSettings> _currentOrDefault() async {
+    final cached = state.value;
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      return await future;
+    } catch (_) {
+      return const SyncSettings();
+    }
+  }
+
+  Future<bool> _apply(SyncSettings next, String key, String value) async {
     final previous = state;
     state = AsyncData(next);
     try {
       await _writeSetting(ref.read(databaseProvider), key, value);
+      return true;
     } catch (error, stackTrace) {
       state = previous;
       NonFatalErrors.report(
@@ -391,12 +448,13 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
         context: 'settings:sync',
         stackTrace: stackTrace,
       );
+      return false;
     }
   }
 
   Future<void> setAutoSyncOnOpen(bool value) async {
-    final current = state.value ?? await future;
-    return _apply(
+    final current = await _currentOrDefault();
+    await _apply(
       current.copyWith(autoSyncOnOpen: value),
       'autoSyncOnOpen',
       value ? 'true' : 'false',
@@ -404,8 +462,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
   }
 
   Future<void> setAutoSyncOnChange(bool value) async {
-    final current = state.value ?? await future;
-    return _apply(
+    final current = await _currentOrDefault();
+    await _apply(
       current.copyWith(autoSyncOnChange: value),
       'autoSyncOnChange',
       value ? 'true' : 'false',
@@ -413,9 +471,9 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
   }
 
   Future<void> setAutoSyncInterval(int minutes) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final normalized = minutes.clamp(0, 120).toInt();
-    return _apply(
+    await _apply(
       current.copyWith(autoSyncIntervalMinutes: normalized),
       'autoSyncIntervalMinutes',
       '$normalized',
@@ -423,8 +481,8 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
   }
 
   Future<void> setSyncIntegrityCheck(bool value) async {
-    final current = state.value ?? await future;
-    return _apply(
+    final current = await _currentOrDefault();
+    await _apply(
       current.copyWith(syncIntegrityCheck: value),
       'syncIntegrityCheck',
       value ? 'true' : 'false',
@@ -432,9 +490,9 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
   }
 
   Future<void> setDeltaRetention(int days) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final normalized = days.clamp(0, 3650).toInt();
-    return _apply(
+    await _apply(
       current.copyWith(deltaRetentionDays: normalized),
       'deltaRetentionDays',
       '$normalized',
@@ -442,9 +500,9 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
   }
 
   Future<void> setBackupRetention(int value) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final normalized = value.clamp(0, 500).toInt();
-    return _apply(
+    await _apply(
       current.copyWith(backupRetention: normalized),
       'backupRetentionCount',
       '$normalized',
@@ -452,17 +510,28 @@ class SyncSettingsController extends AsyncNotifier<SyncSettings> {
   }
 
   Future<void> setBlobCacheLimitMb(int value) async {
-    final current = state.value ?? await future;
+    final current = await _currentOrDefault();
     final normalized = value.clamp(0, 1024 * 1024).toInt();
-    await _apply(
+    final saved = await _apply(
       current.copyWith(blobCacheLimitMb: normalized),
       AppDatabaseBlobs.blobCacheLimitSettingKey,
       '$normalized',
     );
-    final database = ref.read(databaseProvider);
-    await database.runInternalWrite(
-      () => database.enforceBlobCacheLimit(limitMb: normalized),
-    );
+    if (!saved) {
+      return;
+    }
+    try {
+      final database = ref.read(databaseProvider);
+      await database.runInternalWrite(
+        () => database.enforceBlobCacheLimit(limitMb: normalized),
+      );
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'settings:blob-cache-evict',
+        stackTrace: stackTrace,
+      );
+    }
   }
 }
 

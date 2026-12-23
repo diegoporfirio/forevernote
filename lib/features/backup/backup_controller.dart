@@ -2171,6 +2171,7 @@ class BackupController extends Notifier<BackupState> {
         metadata: file.metadata,
         masterKey: masterKey,
         syncWithCloud: adopted && syncWithCloud,
+        allowPartial: allowPartial,
       );
       token.throwIfCancelled();
       await ref

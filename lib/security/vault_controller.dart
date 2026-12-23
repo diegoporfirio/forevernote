@@ -788,7 +788,7 @@ class VaultController extends Notifier<VaultState> {
     unlockThrottle.reset();
     await _storage.writeMetadata(metadata);
     try {
-      await DatabaseKeyGate.instance.unlock(masterKey);
+      await DatabaseKeyGate.instance.replaceKey(masterKey);
       await _resumeDatabase();
     } catch (_) {
       // Roll back the metadata (and web DB key gate) so a failed database
@@ -805,7 +805,7 @@ class VaultController extends Notifier<VaultState> {
       }
       try {
         if (previousMasterKey != null) {
-          await DatabaseKeyGate.instance.unlock(previousMasterKey);
+          await DatabaseKeyGate.instance.replaceKey(previousMasterKey);
         } else {
           DatabaseKeyGate.instance.lock();
         }

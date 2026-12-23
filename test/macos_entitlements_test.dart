@@ -43,6 +43,14 @@ void main() {
 
       expect(groups, contains(r'$(AppIdentifierPrefix)com.forevernote'));
       expect(groups, contains(r'$(AppIdentifierPrefix)com.google.GIDSignIn'));
+      final bookmarkKey = document
+          .findAllElements('key')
+          .where(
+            (element) =>
+                element.innerText ==
+                'com.apple.security.files.bookmarks.app-scope',
+          );
+      expect(bookmarkKey, isNotEmpty);
     });
   }
 }

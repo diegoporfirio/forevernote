@@ -35,10 +35,17 @@ class ReminderService {
     await scheduler.cancelAll();
     final showContent = await _showReminderContent();
     final pending = await database.pendingReminders();
+    final currentTime = now();
     for (final reminder in pending) {
       final note = await database.getNote(reminder.noteId);
       if (note == null) {
         await database.deleteReminder(reminder.id);
+        continue;
+      }
+      // Trashed notes must not keep firing notifications, and overdue
+      // reminders are surfaced in-app by ReminderScope without re-firing OS
+      // alerts on every unlock.
+      if (note.isTrashed || !reminder.remindAt.isAfter(currentTime)) {
         continue;
       }
       try {
@@ -54,6 +61,13 @@ class ReminderService {
           stackTrace: stackTrace,
         );
       }
+    }
+  }
+
+  Future<void> cancelForNote(int noteId) async {
+    final rows = await database.watchReminders(noteId).first;
+    for (final reminder in rows) {
+      await scheduler.cancel(reminder.id);
     }
   }
 

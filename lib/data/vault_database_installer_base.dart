@@ -27,6 +27,7 @@ abstract class VaultDatabaseInstaller {
     required VaultMetadata metadata,
     required Uint8List masterKey,
     bool syncWithCloud = false,
+    bool allowPartial = false,
   });
 
   /// Restarts the app so providers bind to the newly installed database.

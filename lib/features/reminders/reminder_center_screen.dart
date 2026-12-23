@@ -375,7 +375,8 @@ class _ReminderCenterTile extends ConsumerWidget {
     ];
     void openNote() {
       ref.read(selectedNoteIdProvider.notifier).select(reminder.noteId);
-      context.go('/note/${reminder.noteId}');
+      final wide = MediaQuery.sizeOf(context).width >= 760;
+      context.go(wide ? '/' : '/note/${reminder.noteId}');
     }
 
     return Padding(
