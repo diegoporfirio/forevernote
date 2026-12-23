@@ -100,6 +100,11 @@ class VaultController extends Notifier<VaultState> {
   /// instead of showing "Desbloqueando…" forever.
   Duration biometricUnlockTimeout = const Duration(seconds: 20);
 
+  /// Upper bound for reopening the local database on password/recovery unlock
+  /// so a wedged close/reopen transition can never lock the unlock button
+  /// forever.
+  Duration databaseOperationTimeout = const Duration(seconds: 15);
+
   bool _unlockInFlight = false;
 
   /// Generation of the latest biometric attempt. Pending platform reads whose
@@ -126,6 +131,13 @@ class VaultController extends Notifier<VaultState> {
     }
     _unlockInFlight = true;
     _biometricAttemptToken++;
+  }
+
+  /// Cancels any in-flight biometric attempt and asks the native layer to
+  /// dismiss its pending prompt (for example when the app goes to background).
+  void cancelPendingBiometricAttempt() {
+    _biometricAttemptToken++;
+    unawaited(_storage.cancelPendingBiometricPrompt());
   }
 
   void _endUnlockAttempt() {
@@ -304,8 +316,19 @@ class VaultController extends Notifier<VaultState> {
     var biometricsEnabled = state.biometricsEnabled;
     var hasCachedKey = state.hasCachedKey;
     if (biometricsEnabled && state.biometricsAvailable && !hasCachedKey) {
-      hasCachedKey = await _storage.writeCachedMasterKey(masterKey);
-      if (!hasCachedKey) {
+      var timedOut = false;
+      try {
+        hasCachedKey = await _storage
+            .writeCachedMasterKey(masterKey)
+            .timeout(biometricUnlockTimeout);
+      } on TimeoutException {
+        timedOut = true;
+        unawaited(_storage.cancelPendingBiometricPrompt());
+        hasCachedKey = false;
+      } catch (_) {
+        hasCachedKey = false;
+      }
+      if (!hasCachedKey && !timedOut) {
         await _storage.clearCachedMasterKey();
         await _storage.setBiometricsEnabled(false);
         biometricsEnabled = false;
@@ -457,6 +480,7 @@ class VaultController extends Notifier<VaultState> {
           // the vault after the timeout was surfaced to the user.
           _biometricAttemptToken++;
         }
+        unawaited(_storage.cancelPendingBiometricPrompt());
         throw VaultBiometricTimeoutException(
           AppStrings.tr(
             'O desbloqueio rápido demorou demais para responder. Tente novamente ou use a senha.',
@@ -585,7 +609,13 @@ class VaultController extends Notifier<VaultState> {
   /// never shows notes against a closed database.
   Future<void> _resumeDatabase() async {
     try {
-      await DatabaseLifecycle.instance.resume();
+      await DatabaseLifecycle.instance.resume().timeout(
+        databaseOperationTimeout,
+      );
+    } on TimeoutException {
+      throw _unlockError(
+        'O banco local demorou demais para responder. Tente novamente.',
+      );
     } catch (_) {
       throw _unlockError(
         'Não foi possível abrir o banco local. Tente novamente.',
@@ -627,6 +657,7 @@ class VaultController extends Notifier<VaultState> {
       return;
     }
     _biometricAttemptToken++;
+    unawaited(_storage.cancelPendingBiometricPrompt());
     _zeroizeMasterKey();
     DatabaseKeyGate.instance.lock();
     state = VaultState(

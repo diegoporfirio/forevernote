@@ -40,6 +40,12 @@ class _FakeVaultStorage extends VaultStorage {
   int writeCalls = 0;
   int clearLegacyCalls = 0;
   int invalidateCalls = 0;
+  int cancelPromptCalls = 0;
+
+  @override
+  Future<void> cancelPendingBiometricPrompt() async {
+    cancelPromptCalls++;
+  }
 
   @override
   Future<VaultMetadata?> readMetadata() async {
@@ -1287,6 +1293,121 @@ void main() {
       storage.readGate = null;
       expect(await controller.unlockWithBiometrics(), isTrue);
       expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+    },
+  );
+
+  test(
+    'password unlock does not hang when caching the biometric key times out',
+    () async {
+      final storage = _FakeVaultStorage();
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(
+        password: 'senha-timeout-cache',
+      );
+      storage
+        ..metadata = creation.metadata
+        ..biometrics = true
+        ..writeCachedGate = Completer<void>();
+      final biometrics = _FakeBiometricAuth()
+        ..supported = true
+        ..types = const [BiometricType.fingerprint];
+      final container = _container(storage, biometrics: biometrics);
+      addTearDown(container.dispose);
+      await _waitFor(container, (state) => state.status == VaultStatus.locked);
+
+      final controller = container.read(vaultControllerProvider.notifier)
+        ..biometricUnlockTimeout = const Duration(milliseconds: 20);
+      await controller.unlockWithPassword('senha-timeout-cache');
+
+      final state = container.read(vaultControllerProvider);
+      expect(state.isUnlocked, isTrue);
+      expect(state.biometricsEnabled, isTrue);
+      expect(state.hasCachedKey, isFalse);
+      expect(storage.cancelPromptCalls, 1);
+    },
+  );
+
+  test('password unlock fails cleanly on database reopen timeout and stays retryable', () async {
+    final storage = _FakeVaultStorage();
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-timeout-reopen');
+    storage.metadata = creation.metadata;
+    final container = _container(storage);
+    var hangReopen = true;
+    DatabaseLifecycle.instance
+      ..resetForTest()
+      ..operationTimeout = const Duration(milliseconds: 30)
+      ..register(
+        close: () async {},
+        reopen: () async {
+          if (hangReopen) {
+            await Completer<void>().future;
+          }
+        },
+      );
+    addTearDown(() {
+      DatabaseLifecycle.instance.resetForTest();
+      container.dispose();
+    });
+    await _waitFor(container, (state) => state.status == VaultStatus.locked);
+    await DatabaseLifecycle.instance.suspend();
+
+    final controller = container.read(vaultControllerProvider.notifier)
+      ..databaseOperationTimeout = const Duration(milliseconds: 20);
+    await expectLater(
+      controller.unlockWithPassword('senha-timeout-reopen'),
+      throwsA(isA<VaultUnlockException>()),
+    );
+    expect(container.read(vaultControllerProvider).isUnlocked, isFalse);
+
+    // Once reopen recovers, a second password attempt succeeds instead of
+    // remaining stuck in _unlockInFlight.
+    hangReopen = false;
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await controller.unlockWithPassword('senha-timeout-reopen');
+    expect(container.read(vaultControllerProvider).isUnlocked, isTrue);
+  });
+
+  test(
+    'cancelPendingBiometricAttempt cancels prompt and invalidates token',
+    () async {
+      final storage = _FakeVaultStorage();
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-cancel-bio');
+      storage
+        ..metadata = creation.metadata
+        ..cachedKey = creation.masterKey
+        ..biometrics = true
+        ..readGate = Completer<void>();
+      final biometrics = _FakeBiometricAuth()
+        ..supported = true
+        ..types = const [BiometricType.fingerprint];
+      final container = _container(storage, biometrics: biometrics);
+      addTearDown(container.dispose);
+      await _waitFor(container, (state) => state.status == VaultStatus.locked);
+
+      final controller = container.read(vaultControllerProvider.notifier);
+      final pending = controller.unlockWithBiometrics();
+      await Future<void>.delayed(Duration.zero);
+
+      controller.cancelPendingBiometricAttempt();
+      expect(storage.cancelPromptCalls, 1);
+
+      storage.readGate!.complete();
+      expect(await pending, isFalse);
+      expect(container.read(vaultControllerProvider).isUnlocked, isFalse);
     },
   );
 }

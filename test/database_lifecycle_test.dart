@@ -100,4 +100,44 @@ void main() {
     await lifecycle.suspend();
     expect(closes, 0);
   });
+
+  test('suspend timeout still marks suspended so resume can recover', () async {
+    final stuckClose = Completer<void>();
+    var reopens = 0;
+    lifecycle
+      ..operationTimeout = const Duration(milliseconds: 20)
+      ..register(close: () => stuckClose.future, reopen: () async => reopens++);
+
+    await expectLater(lifecycle.suspend(), throwsA(isA<TimeoutException>()));
+    expect(lifecycle.isSuspended, isTrue);
+
+    await lifecycle.resume();
+    expect(reopens, 1);
+    expect(lifecycle.isSuspended, isFalse);
+  });
+
+  test('resume timeout propagates without poisoning later unlocks', () async {
+    var failSlow = true;
+    var reopens = 0;
+    lifecycle
+      ..operationTimeout = const Duration(milliseconds: 20)
+      ..register(
+        close: () async {},
+        reopen: () async {
+          reopens++;
+          if (failSlow) {
+            await Completer<void>().future;
+          }
+        },
+      );
+
+    await lifecycle.suspend();
+    await expectLater(lifecycle.resume(), throwsA(isA<TimeoutException>()));
+    expect(lifecycle.isSuspended, isTrue);
+
+    failSlow = false;
+    await lifecycle.resume();
+    expect(reopens, 2);
+    expect(lifecycle.isSuspended, isFalse);
+  });
 }

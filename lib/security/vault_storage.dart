@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -45,6 +46,14 @@ class VaultStorage {
   final String namespace;
 
   static const String _biometricNamespacePrefix = 'forevernote_vault_biometric';
+  static const MethodChannel _androidBiometricChannel = MethodChannel(
+    'forevernote/biometric_keystore',
+  );
+
+  bool get _useAndroidNativeBiometricChannel =>
+      biometricStorageFactory == null &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 
   String get _metadataKey => '$namespace.metadata.v1';
   String get _legacyCachedMasterKey => '$namespace.master_key.v1';
@@ -247,9 +256,41 @@ class VaultStorage {
   /// biometric prompt during app startup.
   Future<bool> hasCachedMasterKey() async {
     try {
-      return await _storage.read(key: _cachedKeyMarker) == 'true';
+      final hasMarker = await _storage.read(key: _cachedKeyMarker) == 'true';
+      if (!hasMarker) {
+        return false;
+      }
+      if (_useAndroidNativeBiometricChannel) {
+        final generation = await _readBiometricGeneration();
+        try {
+          final exists = await _androidBiometricChannel.invokeMethod<bool>(
+            'hasKey',
+            {'keyName': _biometricKeyName(generation)},
+          );
+          if (exists == false) {
+            return false;
+          }
+        } on MissingPluginException {
+          // Unit tests running with Android targetPlatform override without
+          // native channel handlers fall back to the marker check.
+        }
+      }
+      return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Best-effort cancellation of any in-flight native biometric prompt so
+  /// backgrounding the app never leaves a stale OS prompt hanging.
+  Future<void> cancelPendingBiometricPrompt() async {
+    if (!_useAndroidNativeBiometricChannel) {
+      return;
+    }
+    try {
+      await _androidBiometricChannel.invokeMethod<void>('cancelPendingPrompt');
+    } catch (_) {
+      // Best effort only.
     }
   }
 
@@ -259,8 +300,23 @@ class VaultStorage {
   /// propagated as [PlatformException] so the caller can show an error message.
   Future<Uint8List?> readCachedMasterKey() async {
     final generation = await _readBiometricGeneration();
-    final storage = await _biometricStorage(generation);
-    final raw = await storage.read(key: _biometricKeyName(generation));
+    String? raw;
+    if (_useAndroidNativeBiometricChannel) {
+      try {
+        raw = await _androidBiometricChannel.invokeMethod<String>('readKey', {
+          'keyName': _biometricKeyName(generation),
+          'title': 'ForeverNote',
+          'subtitle': AppStrings.tr('Desbloqueio rápido'),
+          'negativeButton': AppStrings.tr('Cancelar'),
+        });
+      } on MissingPluginException {
+        final storage = await _biometricStorage(generation);
+        raw = await storage.read(key: _biometricKeyName(generation));
+      }
+    } else {
+      final storage = await _biometricStorage(generation);
+      raw = await storage.read(key: _biometricKeyName(generation));
+    }
     if (raw == null || raw.isEmpty) {
       return null;
     }
@@ -281,12 +337,31 @@ class VaultStorage {
   /// later attempt never reuses an invalidated Keystore alias.
   Future<bool> writeCachedMasterKey(Uint8List masterKey) async {
     final generation = await _readBiometricGeneration();
-    final storage = await _biometricStorage(generation);
+    final keyName = _biometricKeyName(generation);
     try {
-      await storage.write(
-        key: _biometricKeyName(generation),
-        value: base64Encode(masterKey),
-      );
+      if (_useAndroidNativeBiometricChannel) {
+        try {
+          final ok = await _androidBiometricChannel.invokeMethod<bool>(
+            'writeKey',
+            {
+              'keyName': keyName,
+              'value': base64Encode(masterKey),
+              'title': 'ForeverNote',
+              'subtitle': AppStrings.tr('Desbloqueio rápido'),
+              'negativeButton': AppStrings.tr('Cancelar'),
+            },
+          );
+          if (ok != true) {
+            throw StateError('Falha ao gravar a chave biométrica.');
+          }
+        } on MissingPluginException {
+          final storage = await _biometricStorage(generation);
+          await storage.write(key: keyName, value: base64Encode(masterKey));
+        }
+      } else {
+        final storage = await _biometricStorage(generation);
+        await storage.write(key: keyName, value: base64Encode(masterKey));
+      }
       final markerWritten = await _writeMarker(true);
       if (!markerWritten) {
         throw StateError('Não foi possível registrar a chave em cache.');
@@ -296,8 +371,18 @@ class VaultStorage {
       await _writeMarker(false);
       // Never leave the key that was just written (or a previous key under
       // this generation) orphaned in secure storage without a marker.
+      if (_useAndroidNativeBiometricChannel) {
+        try {
+          await _androidBiometricChannel.invokeMethod<void>('deleteKey', {
+            'keyName': keyName,
+          });
+        } catch (_) {
+          // Best effort cleanup of this generation.
+        }
+      }
       try {
-        await storage.delete(key: _biometricKeyName(generation));
+        final storage = await _biometricStorage(generation);
+        await storage.delete(key: keyName);
       } catch (_) {
         // Best effort cleanup of this generation.
       }
@@ -337,9 +422,19 @@ class VaultStorage {
       generation >= oldest;
       generation--
     ) {
+      final keyName = _biometricKeyName(generation);
+      if (_useAndroidNativeBiometricChannel) {
+        try {
+          await _androidBiometricChannel.invokeMethod<void>('deleteKey', {
+            'keyName': keyName,
+          });
+        } catch (_) {
+          // Best effort cleanup of an unusable generation.
+        }
+      }
       try {
         final storage = await _biometricStorage(generation);
-        await storage.delete(key: _biometricKeyName(generation));
+        await storage.delete(key: keyName);
       } catch (_) {
         // Best effort cleanup of an unusable generation.
       }

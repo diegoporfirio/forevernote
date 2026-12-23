@@ -81,4 +81,85 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     }
   });
+
+  test(
+    'Android uses the native biometric keystore channel and cancels prompts',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      const secureChannel = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      const nativeChannel = MethodChannel('forevernote/biometric_keystore');
+      final secureValues = <String, String>{};
+      final nativeValues = <String, String>{};
+      var cancelCalls = 0;
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureChannel, (call) async {
+            final args = call.arguments as Map?;
+            final key = args?['key'] as String?;
+            switch (call.method) {
+              case 'read':
+                return key == null ? null : secureValues[key];
+              case 'write':
+                if (key != null) {
+                  secureValues[key] = args?['value'] as String? ?? '';
+                }
+                return null;
+              case 'delete':
+                if (key != null) {
+                  secureValues.remove(key);
+                }
+                return null;
+            }
+            return null;
+          });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeChannel, (call) async {
+            final args = call.arguments as Map?;
+            final keyName = args?['keyName'] as String?;
+            switch (call.method) {
+              case 'writeKey':
+                nativeValues[keyName!] = args!['value'] as String;
+                return true;
+              case 'readKey':
+                return nativeValues[keyName];
+              case 'hasKey':
+                return nativeValues.containsKey(keyName);
+              case 'deleteKey':
+                nativeValues.remove(keyName);
+                return null;
+              case 'cancelPendingPrompt':
+                cancelCalls++;
+                return null;
+            }
+            return null;
+          });
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(secureChannel, null);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(nativeChannel, null);
+      });
+
+      final storage = VaultStorage(
+        namespace: 'forevernote.test.android.native',
+      );
+      final key = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
+
+      expect(await storage.hasCachedMasterKey(), isFalse);
+      expect(await storage.writeCachedMasterKey(key), isTrue);
+      expect(await storage.hasCachedMasterKey(), isTrue);
+      expect(await storage.readCachedMasterKey(), equals(key));
+
+      await storage.cancelPendingBiometricPrompt();
+      expect(cancelCalls, 1);
+
+      await storage.clearCachedMasterKey();
+      expect(await storage.hasCachedMasterKey(), isFalse);
+      expect(nativeValues, isEmpty);
+    },
+  );
 }

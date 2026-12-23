@@ -68,9 +68,12 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
         _autoRetriesRemaining = 1;
         _autoPromptTimer?.cancel();
         // A system biometric prompt cannot complete reliably across a
-        // background round trip. Abandon the pending UI state so a new
-        // attempt can start on resume and a late result is ignored.
+        // background round trip. Abandon the pending UI state and cancel the
+        // native prompt so a new attempt can start cleanly on resume.
         _biometricUiToken++;
+        ref
+            .read(vaultControllerProvider.notifier)
+            .cancelPendingBiometricAttempt();
         if (_biometricBusy && mounted) {
           setState(() => _biometricBusy = false);
         }

@@ -184,11 +184,34 @@ class GoogleSignInAuthService implements GoogleAuthService {
       _authorization = await _silentAuthorization();
       return;
     }
-    final future = GoogleSignIn.instance.attemptLightweightAuthentication(
-      reportAllExceptions: false,
-    );
-    if (future != null) {
-      _account = await future;
+    _account = await _lightweightAuth();
+  }
+
+  /// Upper bound for interactive native sign-in/consent flows so an abandoned
+  /// Credential Manager sheet or stalled plugin call never wedges the UI.
+  Duration interactiveAuthTimeout = const Duration(minutes: 3);
+
+  /// Monotonic counter incremented on every [signOut] so an in-flight web
+  /// renewal that finishes afterwards cannot re-link the signed-out account.
+  int _signOutGeneration = 0;
+
+  /// True on native platforms where clearing an expired bearer token allows a
+  /// single silent token refresh without forcing the user to sign in again.
+  bool get supportsSilentTokenRetry => !_isWeb;
+
+  Future<GoogleSignInAccount?> _lightweightAuth() async {
+    try {
+      final future = GoogleSignIn.instance.attemptLightweightAuthentication(
+        reportAllExceptions: false,
+      );
+      if (future == null) {
+        return null;
+      }
+      return await future.timeout(silentAuthorizationTimeout);
+    } on TimeoutException {
+      return null;
+    } on Exception {
+      return null;
     }
   }
 
@@ -239,6 +262,7 @@ class GoogleSignInAuthService implements GoogleAuthService {
           ? AppConfig.googleWebClientId
           : null,
     );
+    _webSdkTimedOut = false;
     _events = GoogleSignIn.instance.authenticationEvents.listen((event) {
       switch (event) {
         case GoogleSignInAuthenticationEventSignIn(:final user):
@@ -592,10 +616,15 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   Future<String?> _performWebRenewal() async {
     final hadValidToken = _hasValidWebToken();
+    final generation = _signOutGeneration;
     try {
       final authorization = await GoogleSignIn.instance.authorizationClient
           .authorizeScopes(_scopes)
           .timeout(webRenewalTimeout);
+      // If signOut() ran while renewal was pending, never re-link the account.
+      if (generation != _signOutGeneration || !_linked) {
+        return null;
+      }
       _pluginAuthorizedInProcess = true;
       _webRenewalBlockedUntil = null;
       _authorization = authorization;
@@ -618,7 +647,13 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   Future<GoogleSignInAccount> _authenticate() async {
     try {
-      return await GoogleSignIn.instance.authenticate();
+      return await GoogleSignIn.instance.authenticate().timeout(
+        interactiveAuthTimeout,
+      );
+    } on TimeoutException {
+      throw GoogleAuthException(
+        AppStrings.tr('Tempo esgotado aguardando o Google. Tente novamente.'),
+      );
     } on Exception catch (error) {
       throw GoogleAuthException(
         AppStrings.tr(
@@ -645,7 +680,11 @@ class GoogleSignInAuthService implements GoogleAuthService {
     GoogleSignInAccount account,
   ) async {
     try {
-      return await account.authorizationClient.authorizationForScopes(_scopes);
+      return await account.authorizationClient
+          .authorizationForScopes(_scopes)
+          .timeout(silentAuthorizationTimeout);
+    } on TimeoutException {
+      return null;
     } on Exception {
       return null;
     }
@@ -665,7 +704,13 @@ class GoogleSignInAuthService implements GoogleAuthService {
       );
     }
     try {
-      return await account.authorizationClient.authorizeScopes(_scopes);
+      return await account.authorizationClient
+          .authorizeScopes(_scopes)
+          .timeout(interactiveAuthTimeout);
+    } on TimeoutException {
+      throw GoogleAuthException(
+        AppStrings.tr('Tempo esgotado aguardando o Google. Tente novamente.'),
+      );
     } on Exception catch (error) {
       throw GoogleAuthException(
         AppStrings.tr(
@@ -700,9 +745,20 @@ class GoogleSignInAuthService implements GoogleAuthService {
 
   @override
   Future<void> signOut() async {
-    await _ensureInitialized();
+    _signOutGeneration++;
+    _linked = false;
     try {
-      await GoogleSignIn.instance.signOut();
+      if (_isWeb) {
+        await _ensureInitializedWithTimeout();
+      } else {
+        await _ensureInitialized().timeout(silentAuthorizationTimeout);
+      }
+      await GoogleSignIn.instance.signOut().timeout(
+        const Duration(seconds: 10),
+      );
+    } catch (_) {
+      // Best effort plugin sign-out: local state must always be cleared even
+      // if GIS failed to load or signOut timed out.
     } finally {
       _account = null;
       _authorization = null;

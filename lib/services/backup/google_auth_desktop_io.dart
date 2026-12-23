@@ -110,16 +110,33 @@ class DesktopGoogleAuthService implements GoogleAuthService {
       );
     }
 
-    final credentials = await obtainAccessCredentialsViaUserConsent(
-      clientId,
-      _scopes,
-      http.Client(),
-      (uri) {
-        unawaited(
-          launchUrl(Uri.parse(uri), mode: LaunchMode.externalApplication),
-        );
-      },
-    );
+    final consentClient = http.Client();
+    final AccessCredentials credentials;
+    try {
+      credentials = await obtainAccessCredentialsViaUserConsent(
+        clientId,
+        _scopes,
+        consentClient,
+        (uri) {
+          unawaited(
+            launchUrl(
+              Uri.parse(uri),
+              mode: LaunchMode.externalApplication,
+            ).then((opened) {
+              if (!opened) {
+                consentClient.close();
+              }
+            }),
+          );
+        },
+      ).timeout(const Duration(minutes: 3));
+    } on TimeoutException {
+      throw GoogleAuthException(
+        AppStrings.tr('Tempo esgotado aguardando o Google. Tente novamente.'),
+      );
+    } finally {
+      consentClient.close();
+    }
     final refreshToken = credentials.refreshToken;
     if (refreshToken != null && refreshToken.isNotEmpty) {
       await _storage.write(key: _refreshTokenKey, value: refreshToken);

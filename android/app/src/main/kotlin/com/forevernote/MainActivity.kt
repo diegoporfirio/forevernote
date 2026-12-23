@@ -10,8 +10,10 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     private val screenSecurityChannel = "forevernote/screen_security"
     private val shareChannelName = "forevernote/share_target"
+    private val biometricKeystoreChannelName = "forevernote/biometric_keystore"
     private var shareChannel: MethodChannel? = null
     private var pendingSharedText: String? = null
+    private var biometricVaultKeystore: BiometricVaultKeystore? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -19,6 +21,17 @@ class MainActivity : FlutterFragmentActivity() {
         // Block screenshots and app-switcher thumbnails by default until Dart
         // applies the persisted privacy setting.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    override fun onPause() {
+        biometricVaultKeystore?.cancelActivePrompt()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        biometricVaultKeystore?.cancelActivePrompt()
+        biometricVaultKeystore = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -74,6 +87,13 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+        val keystore = BiometricVaultKeystore(this).also { biometricVaultKeystore = it }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            biometricKeystoreChannelName,
+        ).setMethodCallHandler { call, result ->
+            keystore.handleMethodCall(call, result)
         }
     }
 }

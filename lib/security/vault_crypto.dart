@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart' show DartArgon2id;
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import '../l10n/app_strings.dart';
 
@@ -302,6 +303,19 @@ class VaultCrypto {
     String password,
     KdfParams params,
   ) async {
+    if (!kIsWeb) {
+      // Offload 64 MiB Argon2id derivation to a background isolate on native
+      // platforms so unlocking never freezes the Android/iOS/desktop UI thread.
+      final derived = await compute(_deriveArgon2idBytes, (
+        password: password,
+        salt: Uint8List.fromList(params.salt),
+        memoryKib: params.memoryKib,
+        iterations: params.iterations,
+        parallelism: params.parallelism,
+        hashLength: params.hashLength,
+      ));
+      return SecretKey(derived);
+    }
     final algorithm = DartArgon2id(
       memory: params.memoryKib,
       iterations: params.iterations,
@@ -372,5 +386,39 @@ class VaultCrypto {
     } on SecretBoxAuthenticationError {
       throw VaultUnlockException(wrongSecretMessage);
     }
+  }
+}
+
+typedef _Argon2idRequest = ({
+  String password,
+  Uint8List salt,
+  int memoryKib,
+  int iterations,
+  int parallelism,
+  int hashLength,
+});
+
+Future<Uint8List> _deriveArgon2idBytes(_Argon2idRequest request) async {
+  final algorithm = DartArgon2id(
+    memory: request.memoryKib,
+    iterations: request.iterations,
+    parallelism: request.parallelism,
+    hashLength: request.hashLength,
+  );
+  final passwordBytes = utf8.encode(request.password);
+  final passwordKey = SecretKey(passwordBytes);
+  try {
+    final derived = await algorithm.deriveKey(
+      secretKey: passwordKey,
+      nonce: request.salt,
+    );
+    try {
+      return Uint8List.fromList(await derived.extractBytes());
+    } finally {
+      derived.destroy();
+    }
+  } finally {
+    passwordKey.destroy();
+    passwordBytes.fillRange(0, passwordBytes.length, 0);
   }
 }

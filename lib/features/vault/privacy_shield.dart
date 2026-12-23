@@ -79,7 +79,15 @@ class _PrivacyShieldState extends ConsumerState<PrivacyShield> {
         _applyScreenSecurity(settings);
       }
     });
-    final covered = _lifecycleState != AppLifecycleState.resumed;
+    final vaultStatus = ref.watch(
+      vaultControllerProvider.select((state) => state.status),
+    );
+    // When the vault is already locked, the unlock screen hides all note
+    // content; skipping the cover avoids flashing "Protected content" on top
+    // of UnlockScreen when Android's BiometricPrompt triggers `inactive`.
+    final covered =
+        _lifecycleState != AppLifecycleState.resumed &&
+        vaultStatus != VaultStatus.locked;
     return Stack(
       fit: StackFit.expand,
       children: [

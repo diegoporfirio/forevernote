@@ -21,6 +21,10 @@ class DatabaseLifecycle {
   bool _suspended = false;
   Future<void> _queue = Future<void>.value();
 
+  /// Upper bound for a single close or reopen callback so a hung background
+  /// isolate or platform channel can never wedge [_queue] forever.
+  Duration operationTimeout = const Duration(seconds: 15);
+
   /// Whether the database is currently closed because the vault locked.
   bool get isSuspended => _suspended;
 
@@ -45,14 +49,21 @@ class DatabaseLifecycle {
 
   /// Closes the database (vault locked). No-op when not registered or
   /// already suspended.
+  ///
+  /// Always transitions [_suspended] to `true` even if the close callback
+  /// fails or times out so the next [resume] opens a clean instance instead of
+  /// silently reusing a closed or half-closed database.
   Future<void> suspend() {
     return _enqueue(() async {
       final close = _close;
       if (close == null || _suspended) {
         return;
       }
-      await close();
-      _suspended = true;
+      try {
+        await close().timeout(operationTimeout);
+      } finally {
+        _suspended = true;
+      }
     });
   }
 
@@ -66,7 +77,7 @@ class DatabaseLifecycle {
       if (reopen == null || !_suspended) {
         return;
       }
-      await reopen();
+      await reopen().timeout(operationTimeout);
       _suspended = false;
     });
   }
@@ -90,5 +101,6 @@ class DatabaseLifecycle {
     _reopen = null;
     _suspended = false;
     _queue = Future<void>.value();
+    operationTimeout = const Duration(seconds: 15);
   }
 }

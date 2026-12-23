@@ -77,4 +77,39 @@ void main() {
       'false',
     );
   });
+
+  testWidgets('does not cover UnlockScreen when vault is already locked', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final security = _FakeScreenSecurity();
+    addTearDown(() async {
+      await _setLifecycle(tester, AppLifecycleState.resumed);
+      await tester.runAsync(database.close);
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          screenSecurityProvider.overrideWithValue(security),
+          vaultControllerProvider.overrideWith(_LockedVaultController.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const PrivacyShield(child: Text('tela de desbloqueio')),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await _setLifecycle(tester, AppLifecycleState.inactive);
+    expect(find.byKey(PrivacyShield.coverKey), findsNothing);
+    expect(find.text('tela de desbloqueio'), findsOneWidget);
+  });
+}
+
+class _LockedVaultController extends VaultController {
+  @override
+  VaultState build() => const VaultState(status: VaultStatus.locked);
 }

@@ -32,7 +32,14 @@ class _FakeVaultController extends VaultController {
   Object? passwordError;
   Object? recoveryError;
   int biometricCalls = 0;
+  int cancelBiometricCalls = 0;
   int passwordCalls = 0;
+
+  @override
+  void cancelPendingBiometricAttempt() {
+    cancelBiometricCalls++;
+  }
+
   int recoveryCalls = 0;
   String? lastPassword;
   String? lastRecoveryKey;
@@ -466,6 +473,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
       expect(find.text('Desbloqueando…'), findsNothing);
+      expect(controller.cancelBiometricCalls, greaterThanOrEqualTo(1));
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

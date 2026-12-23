@@ -130,18 +130,20 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
 
   Future<void> _closeCurrentDatabase() async {
     final database = _database;
-    _database = null;
-    // Deliberately keep _currentDatabaseProvider pointing at the now
-    // closed instance until the reopen swaps in a fresh one: eager
-    // readers (backup session restore, locale settings) resolve
-    // databaseProvider at arbitrary times, including while locked,
-    // and must not hit a null/throwing provider. This matches the
-    // pre-existing semantics where the locked scope held the closed
-    // database instance.
-    await database?.close();
+    if (database == null) {
+      return;
+    }
+    try {
+      await database.close();
+    } finally {
+      if (identical(_database, database)) {
+        _database = null;
+      }
+    }
   }
 
   Future<void> _reopenDatabase() async {
+    final previous = _database;
     final database = await widget.openDatabase();
     if (!mounted) {
       await database.close();
@@ -149,6 +151,9 @@ class _ForeverNoteBootstrapState extends State<ForeverNoteBootstrap> {
     }
     _database = database;
     _scopeContainer.read(_currentDatabaseProvider.notifier).set(database);
+    if (previous != null && !identical(previous, database)) {
+      unawaited(previous.close());
+    }
     setState(() {
       _error = null;
       _loading = false;
