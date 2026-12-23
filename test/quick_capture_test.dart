@@ -13,8 +13,69 @@ import 'package:forevernote/providers.dart';
 import 'package:forevernote/services/html_service.dart';
 import 'package:forevernote/services/quick_capture_service.dart';
 import 'package:forevernote/services/web_clipper_service.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+class _FailingCaptureService extends QuickCaptureService {
+  _FailingCaptureService(super.database, super.webClipper);
+
+  @override
+  Future<int> capture({
+    required String text,
+    String? title,
+    String? url,
+    int? notebookId,
+  }) async {
+    throw StateError('falha na captura');
+  }
+}
+
+Future<ProviderContainer> _pumpCaptureDialog(
+  WidgetTester tester, {
+  required AppDatabase database,
+  QuickCaptureService? service,
+  Size size = const Size(900, 1000),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final container = ProviderContainer(
+    overrides: [
+      databaseProvider.overrideWithValue(database),
+      if (service != null)
+        quickCaptureServiceProvider.overrideWithValue(service),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        home: Scaffold(
+          body: Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () => showQuickCaptureDialog(context, ref),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('abrir'));
+  await tester.pumpAndSettle();
+  return container;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -196,6 +257,136 @@ void main() {
     final captured = notes.singleWhere((note) => note.title == 'Captura teste');
     expect(captured.plainText, contains('Conteúdo capturado'));
     expect(container.read(selectedNoteIdProvider), captured.id);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 10));
+  });
+
+  testWidgets('quick capture validates text and respects selected notebook', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final notebookId = await database.createNotebook('Ideias');
+    final container = await _pumpCaptureDialog(tester, database: database);
+
+    await tester.tap(find.text('Capturar'));
+    await tester.pump();
+    expect(find.text('Digite ou cole um texto.'), findsOneWidget);
+
+    await tester.tap(find.text('Sem caderno'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ideias').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('quick-capture-text')),
+      'Guardar nesta pasta',
+    );
+    await tester.tap(find.text('Capturar'));
+    await tester.pumpAndSettle();
+
+    final notes = await database.allNotes();
+    final note = notes.singleWhere(
+      (item) => item.plainText.contains('Guardar nesta pasta'),
+    );
+    expect(note.notebookId, notebookId);
+    expect(container.read(selectedNoteIdProvider), note.id);
+    expect(find.text('Captura rápida'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 10));
+  });
+
+  testWidgets('quick capture shows failure error and can be cancelled', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final service = _FailingCaptureService(
+      database,
+      WebClipperService(
+        client: MockClient((_) async => http.Response('', 500)),
+        htmlService: const HtmlService(),
+      ),
+    );
+    await _pumpCaptureDialog(tester, database: database, service: service);
+    await tester.enterText(
+      find.byKey(const ValueKey('quick-capture-text')),
+      'vai falhar',
+    );
+    await tester.tap(find.text('Capturar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Não foi possível capturar:'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 10));
+  });
+
+  testWidgets('quick capture navigates to the created note on narrow screens', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    tester.view.physicalSize = const Size(600, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () => showQuickCaptureDialog(context, ref),
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/note/:id',
+          builder: (context, state) =>
+              Scaffold(body: Text('nota ${state.pathParameters['id']}')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(database)],
+        child: MaterialApp.router(
+          theme: AppTheme.light(),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('quick-capture-text')),
+      'Nota estreita',
+    );
+    await tester.tap(find.text('Capturar'));
+    await tester.pumpAndSettle();
+
+    final note = (await database.allNotes()).singleWhere(
+      (item) => item.plainText.contains('Nota estreita'),
+    );
+    expect(find.text('nota ${note.id}'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 10));

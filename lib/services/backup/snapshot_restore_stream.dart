@@ -132,7 +132,20 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
                   );
             case 'notes':
               final id = row['id'] as int;
-              final rawContent = row['content'] as String? ?? emptyDeltaJson;
+              final rawValue = row['content'];
+              final String rawContent;
+              if (rawValue == null) {
+                rawContent = emptyDeltaJson;
+              } else if (rawValue is String) {
+                rawContent = rawValue;
+              } else {
+                throw _corrupt(
+                  AppStrings.tr(
+                    'nota {id} com conteúdo inválido',
+                    args: {'id': '$id'},
+                  ),
+                );
+              }
               if (!isValidDeltaJson(rawContent)) {
                 throw _corrupt(
                   AppStrings.tr(
@@ -334,6 +347,10 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
               if (noteId == null) {
                 continue;
               }
+              final noteExists = await database.getNote(noteId);
+              if (noteExists == null) {
+                continue;
+              }
               if (content == null) {
                 if (!externalBlobs ||
                     contentSha == null ||
@@ -497,6 +514,10 @@ Future<({int notes, int attachments})> restoreSnapshotFromPlaintextStream(
               final noteId = row['noteId'] as int?;
               final imageHash = row['imageHash'] as String?;
               if (noteId == null || imageHash == null) {
+                continue;
+              }
+              final noteExists = await database.getNote(noteId);
+              if (noteExists == null) {
                 continue;
               }
               await database

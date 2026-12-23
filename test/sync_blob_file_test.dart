@@ -76,4 +76,66 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test(
+    'round-trips an empty blob and rejects truncated or oversized payloads',
+    () async {
+      final empty = Uint8List(0);
+      final emptySha = sha256.convert(empty).toString();
+      final sealed = await SyncBlobFile.sealStream(
+        input: Stream.value(empty),
+        masterKey: key,
+        vaultId: vaultId,
+        sha256Hex: emptySha,
+      ).expand((chunk) => chunk).toList();
+      expect(
+        await SyncBlobFile.decryptToBytes(
+          Stream.value(Uint8List.fromList(sealed)),
+          masterKey: key,
+          vaultId: vaultId,
+          sha256Hex: emptySha,
+        ),
+        isEmpty,
+      );
+
+      await expectLater(
+        SyncBlobFile.decryptToBytes(
+          Stream.value(Uint8List.fromList(sealed.sublist(0, 6))),
+          masterKey: key,
+          vaultId: vaultId,
+          sha256Hex: emptySha,
+        ),
+        throwsFormatException,
+      );
+
+      final small = await SyncBlobFile.sealStream(
+        input: Stream.value(payload),
+        masterKey: key,
+        vaultId: vaultId,
+        sha256Hex: sha,
+      ).expand((chunk) => chunk).toList();
+      await expectLater(
+        SyncBlobFile.decryptToBytes(
+          Stream.value(Uint8List.fromList(small)),
+          masterKey: key,
+          vaultId: vaultId,
+          sha256Hex: sha,
+          maxBytes: 10,
+        ),
+        throwsFormatException,
+      );
+
+      final badVersion = Uint8List.fromList(small);
+      badVersion[4] = 99;
+      await expectLater(
+        SyncBlobFile.decryptToBytes(
+          Stream.value(badVersion),
+          masterKey: key,
+          vaultId: vaultId,
+          sha256Hex: sha,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
 }

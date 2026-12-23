@@ -191,4 +191,147 @@ void main() {
       expect(keys, isNot(contains('lastOwnSnapshotId')));
     },
   );
+
+  test('hashNoteState is order-independent and covers metadata', () {
+    final base = NoteSyncBaselines.hashNoteState(
+      title: 'T',
+      content: 'C',
+      tagSyncIds: const ['b', 'a'],
+      attachmentSignatures: const ['2', '1'],
+      notebookSyncId: 'n',
+      isPinned: true,
+      isTrashed: false,
+    );
+    final reordered = NoteSyncBaselines.hashNoteState(
+      title: 'T',
+      content: 'C',
+      tagSyncIds: const ['a', 'b'],
+      attachmentSignatures: const ['1', '2'],
+      notebookSyncId: 'n',
+      isPinned: true,
+      isTrashed: false,
+    );
+    expect(base, startsWith('v2:'));
+    expect(reordered, base);
+    expect(
+      NoteSyncBaselines.hashNoteState(title: 'T', content: 'C'),
+      isNot(base),
+    );
+    expect(
+      NoteSyncBaselines.attachmentSignature(
+        id: 'i',
+        sha256: 's',
+        name: 'n',
+        size: 2,
+      ),
+      'i|s|n|2',
+    );
+  });
+
+  test(
+    'baselines round-trip, tolerate corrupt settings and track revisions',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final baselines = NoteSyncBaselines(database);
+      final updated = DateTime.utc(2026, 1, 2, 3, 4, 5);
+      await baselines.saveBaselines({
+        's1': NoteSyncBaseline(hash: 'v2:a', updatedAt: updated, revision: 3),
+        's2': const NoteSyncBaseline(hash: 'v2:b', revision: null),
+      });
+      final loaded = await baselines.loadBaselines();
+      expect(loaded['s1']?.revision, 3);
+      expect(loaded['s1']?.updatedAt, updated);
+      expect(loaded['s2']?.updatedAt, isNull);
+      expect((await baselines.load())['s1'], 'v2:a');
+
+      // Corrupt JSON is ignored instead of crashing sync.
+      await database.setSetting(NoteSyncBaselines.settingKey, '{bad');
+      expect(await baselines.loadBaselines(), isEmpty);
+
+      final map = <String, NoteSyncBaseline>{};
+      NoteSyncBaselines.record(map, 'x', 'v2:hash', updated, revision: 2);
+      NoteSyncBaselines.record(
+        map,
+        'x',
+        'v2:hash',
+        updated.add(const Duration(days: 1)),
+        revision: 1,
+      );
+      expect(map['x']?.revision, 2);
+      NoteSyncBaselines.record(map, 'x', 'v2:hash2', updated, revision: 4);
+      expect(map['x']?.hash, 'v2:hash2');
+      expect(map['x']?.revision, 4);
+    },
+  );
+
+  test('fillMissing seeds old notes, skips recent ones and removes stale baselines', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final old = DateTime.now().subtract(const Duration(days: 1));
+    final recent = DateTime.now();
+    final oldId = await database.createNote(
+      title: 'Antiga',
+      content: _delta('old'),
+      updatedAt: old,
+    );
+    final recentId = await database.createNote(
+      title: 'Recente',
+      content: _delta('new'),
+      updatedAt: recent,
+    );
+    await database.ensureAllSyncIds();
+    await NoteSyncBaselines(database).saveBaselines({
+      'stale-sync-id': const NoteSyncBaseline(hash: 'v2:stale'),
+    });
+
+    await NoteSyncBaselines(database)
+        .fillMissing(stableBefore: recent.subtract(const Duration(minutes: 1)));
+    final loaded = await NoteSyncBaselines(database).loadBaselines();
+    expect(loaded.containsKey('stale-sync-id'), isFalse);
+    final oldSync = (await database.allSyncIds()).firstWhere(
+      (row) => row.entity == 'note' && row.localId == oldId,
+    );
+    final recentSync = (await database.allSyncIds()).firstWhere(
+      (row) => row.entity == 'note' && row.localId == recentId,
+    );
+    expect(loaded[oldSync.syncId], isNotNull);
+    expect(loaded[recentSync.syncId], isNull);
+  });
+
+  test(
+    'locallyChangedNoteIds detects edits even with older timestamps',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final past = DateTime.now().subtract(const Duration(days: 2));
+      final noteId = await database.createNote(
+        title: 'Nota antiga',
+        content: _delta('v1'),
+        updatedAt: past,
+      );
+      await database.ensureAllSyncIds();
+      final syncId = (await database.allSyncIds()).firstWhere(
+        (row) => row.entity == 'note' && row.localId == noteId,
+      );
+      final baselines = NoteSyncBaselines(database);
+      await baselines.rememberDocument(
+        await SnapshotDocument.capture(database),
+      );
+      expect(await baselines.locallyChangedNoteIds(), isEmpty);
+
+      await database.updateNoteContent(noteId, _delta('v2'), updatedAt: past);
+      expect(await baselines.locallyChangedNoteIds(), {noteId});
+
+      // A legacy title/content baseline still detects divergence.
+      final legacyHash = NoteSyncBaselines.hashNote(
+        'Nota antiga',
+        _delta('v2'),
+      );
+      await baselines.save({syncId.syncId: legacyHash});
+      expect(await baselines.locallyChangedNoteIds(), isEmpty);
+      await database.updateNoteContent(noteId, _delta('v3'), updatedAt: past);
+      expect(await baselines.locallyChangedNoteIds(), {noteId});
+    },
+  );
 }

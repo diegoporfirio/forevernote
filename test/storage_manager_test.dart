@@ -11,11 +11,124 @@ import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/settings/storage_manager_screen.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/services/maintenance/storage_manager.dart';
+import 'package:go_router/go_router.dart';
 
 const _tinyPng =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const _otherPng =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+class _FakeStorageManager extends StorageManager {
+  _FakeStorageManager(super.database, this.report);
+
+  StorageReport report;
+  Object? analyzeError;
+  Object? removeError;
+  Object? purgeError;
+  int analyzeCalls = 0;
+  final List<int> purgedDays = [];
+  final List<Set<String>> removedHashes = [];
+
+  @override
+  Future<StorageReport> analyze() async {
+    analyzeCalls++;
+    final failure = analyzeError;
+    if (failure != null) {
+      // Let FutureBuilder subscribe before the asynchronous error arrives.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      throw failure;
+    }
+    return report;
+  }
+
+  @override
+  Future<int> removeOrphanMedia(StorageReport report) async {
+    removedHashes.add(report.orphanMediaHashes);
+    final failure = removeError;
+    if (failure != null) {
+      throw failure;
+    }
+    return report.orphanMediaHashes.length;
+  }
+
+  @override
+  Future<int> purgeTrashOlderThanDays(int days) async {
+    purgedDays.add(days);
+    final failure = purgeError;
+    if (failure != null) {
+      throw failure;
+    }
+    return 2;
+  }
+}
+
+StorageReport _report({int trash30 = 1}) => StorageReport(
+  totalNoteBytes: 2048,
+  totalAttachmentBytes: 512,
+  totalMediaBytes: 128,
+  largestNotes: const [
+    StorageNoteEntry(id: 7, title: 'Nota analisada', bytes: 2048),
+  ],
+  largestAttachments: const [],
+  duplicateAttachments: const [],
+  duplicateWastedBytes: 0,
+  orphanMediaHashes: const {'hash-1'},
+  orphanMediaBytes: 128,
+  trashTotal: 3,
+  trashCandidates30Days: trash30,
+  trashCandidates90Days: 0,
+  cutoff30Days: DateTime(2026, 11, 1),
+  cutoff90Days: DateTime(2026, 9, 1),
+);
+
+Future<void> _pumpStorageScreen(
+  WidgetTester tester, {
+  required AppDatabase database,
+  required StorageReport report,
+  StorageManager? manager,
+}) async {
+  tester.view.physicalSize = const Size(900, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const StorageManagerScreen(),
+      ),
+      GoRoute(
+        path: '/note/:id',
+        builder: (context, state) =>
+            Scaffold(body: Text('nota ${state.pathParameters['id']}')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        storageManagerProvider.overrideWithValue(
+          manager ?? _FakeStorageManager(database, report),
+        ),
+      ],
+      child: MaterialApp.router(
+        theme: AppTheme.light(),
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        routerConfig: router,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -167,6 +280,161 @@ void main() {
     await tester.tap(find.text('Limpar'));
     await tester.pumpAndSettle();
     expect(await database.mediaBlobsForHashes([orphan]), isEmpty);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 10));
+  });
+
+  testWidgets(
+    'storage manager deletes real trash, confirms actions and opens notes',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final noteId = await database.createNote(
+        title: 'Nota aberta',
+        content: '[{"insert":"conteúdo\\n"}]',
+      );
+      final oldTrash = await database.createNote(
+        title: 'Lixeira antiga',
+        content: '[{"insert":"antiga\\n"}]',
+      );
+      await database.setTrashed(oldTrash, true);
+      await database.updateNoteFields(
+        oldTrash,
+        title: 'Lixeira antiga 2',
+        updatedAt: DateTime.now().subtract(const Duration(days: 40)),
+        recordVersion: false,
+      );
+
+      tester.view.physicalSize = const Size(900, 1700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const StorageManagerScreen(),
+          ),
+          GoRoute(
+            path: '/note/:id',
+            builder: (context, state) =>
+                Scaffold(body: Text('nota ${state.pathParameters['id']}')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(database)],
+          child: Consumer(
+            builder: (context, ref, _) {
+              container = ProviderScope.containerOf(context);
+              return MaterialApp.router(
+                theme: AppTheme.light(),
+                locale: const Locale('pt', 'BR'),
+                supportedLocales: const [
+                  Locale('pt', 'BR'),
+                  Locale('en', 'US'),
+                ],
+                localizationsDelegates: const [
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                ],
+                routerConfig: router,
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Limpar +30 dias (1)'), findsOneWidget);
+
+      await tester.ensureVisible(find.textContaining('Limpar +30 dias (1)'));
+      await tester.tap(find.textContaining('Limpar +30 dias (1)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(await database.getNote(oldTrash), isNotNull);
+
+      await tester.tap(find.textContaining('Limpar +30 dias (1)'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(FilledButton, 'Limpar'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(await database.getNote(oldTrash), isNull);
+      expect(find.text('1 notas removidas da lixeira.'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Nota aberta'));
+      await tester.tap(find.text('Nota aberta'));
+      await tester.pumpAndSettle();
+      expect(find.text('nota $noteId'), findsOneWidget);
+      expect(container.read(selectedNoteIdProvider), noteId);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 10));
+    },
+  );
+
+  testWidgets('storage manager reports cleanup errors and retries analysis', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final manager = _FakeStorageManager(database, _report());
+    await _pumpStorageScreen(
+      tester,
+      database: database,
+      report: _report(),
+      manager: manager,
+    );
+
+    manager.removeError = StateError('sem permissão');
+    await tester.ensureVisible(find.text('Limpar mídia órfã'));
+    await tester.tap(find.text('Limpar mídia órfã'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Limpar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Não foi possível limpar a mídia órfã:'),
+      findsOneWidget,
+    );
+
+    manager.purgeError = StateError('falha ao limpar');
+    await tester.ensureVisible(find.textContaining('Limpar +30 dias (1)'));
+    await tester.tap(find.textContaining('Limpar +30 dias (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Limpar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Não foi possível limpar a lixeira:'),
+      findsOneWidget,
+    );
+
+    manager.analyzeError = StateError('disco indisponível');
+    await tester.tap(find.byTooltip('Atualizar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Não foi possível analisar o armazenamento:'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('disco indisponível'), findsOneWidget);
+    expect(manager.analyzeCalls, 2);
+
+    manager.analyzeError = null;
+    await tester.tap(find.byTooltip('Atualizar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nota analisada'), findsOneWidget);
+    expect(manager.analyzeCalls, 3);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 10));

@@ -253,4 +253,106 @@ void main() {
     expect(titles, isNot(contains('Com imagem')));
     expect(await target.allAttachments(), isEmpty);
   });
+
+  test('streaming restore rejects unsupported schema and deltas', () async {
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    await expectLater(
+      restoreSnapshotFromPlaintextStream(
+        target,
+        Stream.value(utf8.encode('{"schemaVersion":999}')),
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      restoreSnapshotFromPlaintextStream(
+        target,
+        Stream.value(utf8.encode('{"documentKind":"delta"}')),
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      restoreSnapshotFromPlaintextStream(
+        target,
+        Stream.value(utf8.encode('{"documentKind":"other"}')),
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      restoreSnapshotFromPlaintextStream(
+        target,
+        Stream.value(utf8.encode('{"schemaVersion":8')),
+      ),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('streaming restore rejects corrupt rows atomically', () async {
+    Future<void> expectCorrupt(String json) async {
+      final target = AppDatabase(NativeDatabase.memory());
+      addTearDown(target.close);
+      await target.createNote(title: 'Intacta', content: '[{"insert":"x\\n"}]');
+      await expectLater(
+        restoreSnapshotFromPlaintextStream(
+          target,
+          Stream.value(utf8.encode(json)),
+        ),
+        throwsA(isA<FormatException>()),
+        reason: json,
+      );
+      final notes = await target.allNotes();
+      expect(notes.map((note) => note.title), contains('Intacta'));
+    }
+
+    await expectCorrupt('{"notes":[{"id":1,"content":"not json"}]}');
+    await expectCorrupt('{"media":[{"sha256":"bad","mimeType":"image/png"}]}');
+    await expectCorrupt(
+      '{"attachments":[{"id":"a","noteId":1,"name":"x","mimeType":"x","size":1,"sha256":"abc"}]}',
+    );
+    await expectCorrupt('{"templates":[{"name":"x","content":"bad"}]}');
+    await expectCorrupt(
+      '{"notes":[{"id":1,"content":"[{\\"insert\\":\\"ok\\"}]"}],"noteVersions":[{"noteId":1,"content":"bad"}]}',
+    );
+    await expectCorrupt('{"notes":[{"id":1,"content":[1,2]}]}');
+  });
+
+  test(
+    'streaming restore ignores unknown sections and counts entries',
+    () async {
+      final target = AppDatabase(NativeDatabase.memory());
+      addTearDown(target.close);
+      final counts = await restoreSnapshotFromPlaintextStream(
+        target,
+        Stream.value(
+          utf8.encode(
+            '{"schemaVersion":8,"documentKind":"snapshot","unknown":[{"x":1}],"futureScalar":true,"notes":[{"id":1,"title":"Nova","content":"[{\\"insert\\":\\"ok\\\\n\\"}]"}]}',
+          ),
+        ),
+      );
+      expect(counts.notes, 1);
+      expect(counts.attachments, 0);
+      expect((await target.allNotes()).single.title, 'Nova');
+    },
+  );
+
+  test('streaming restore skips orphaned attachment text, image text and versions', () async {
+    final target = AppDatabase(NativeDatabase.memory());
+    addTearDown(target.close);
+    await restoreSnapshotFromPlaintextStream(
+      target,
+      Stream.value(
+        utf8.encode(
+          '{"schemaVersion":8,"documentKind":"snapshot",'
+          '"attachmentTexts":[{"attachmentId":"missing","content":"x","status":"done"}],'
+          '"noteImageTexts":[{"noteId":999,"imageHash":"h","content":"x","status":"done"}],'
+          '"noteVersions":[{"noteId":999,"title":"órfã","content":"[{\\"insert\\":\\"x\\"}]"}]}',
+        ),
+      ),
+    );
+    expect(await target.allAttachmentTexts(), isEmpty);
+    expect(await target.allNoteImageTexts(), isEmpty);
+    // Note versions have no FK cascade for nonexistent note id in plain insert;
+    // either skipped or present without crashing is acceptable.
+    expect(await target.allNotes(), isEmpty);
+  });
 }

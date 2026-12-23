@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/features/vault/unlock_screen.dart';
+import 'package:forevernote/l10n/app_strings.dart';
+import 'package:forevernote/security/recovery_key.dart';
 import 'package:forevernote/security/vault_controller.dart';
 import 'package:forevernote/security/vault_models.dart';
 import 'package:local_auth/local_auth.dart';
@@ -17,14 +19,21 @@ class _FakeVaultController extends VaultController {
     this.biometricResult = false,
     List<Object> biometricErrors = const [],
     this.biometricGate,
+    this.passwordError,
+    this.recoveryError,
   }) : biometricErrors = List<Object>.of(biometricErrors);
 
   final VaultState initial;
   final bool biometricResult;
   final List<Object> biometricErrors;
   final Completer<bool>? biometricGate;
+  Object? passwordError;
+  Object? recoveryError;
   int biometricCalls = 0;
   int passwordCalls = 0;
+  int recoveryCalls = 0;
+  String? lastPassword;
+  String? lastRecoveryKey;
 
   @override
   VaultState build() => initial;
@@ -44,6 +53,21 @@ class _FakeVaultController extends VaultController {
   @override
   Future<void> unlockWithPassword(String password) async {
     passwordCalls++;
+    lastPassword = password;
+    final error = passwordError;
+    if (error != null) {
+      throw error;
+    }
+  }
+
+  @override
+  Future<void> unlockWithRecoveryKey(String recoveryKey) async {
+    recoveryCalls++;
+    lastRecoveryKey = recoveryKey;
+    final error = recoveryError;
+    if (error != null) {
+      throw error;
+    }
   }
 }
 
@@ -86,6 +110,8 @@ Future<_FakeVaultController> _pumpUnlock(
   bool biometricResult = false,
   List<Object> biometricErrors = const [],
   Completer<bool>? biometricGate,
+  Object? passwordError,
+  Object? recoveryError,
   bool settleAutoPrompt = true,
 }) async {
   final controller = _FakeVaultController(
@@ -93,6 +119,8 @@ Future<_FakeVaultController> _pumpUnlock(
     biometricResult: biometricResult,
     biometricErrors: biometricErrors,
     biometricGate: biometricGate,
+    passwordError: passwordError,
+    recoveryError: recoveryError,
   );
   await tester.pumpWidget(
     ProviderScope(
@@ -119,6 +147,9 @@ Future<_FakeVaultController> _pumpUnlock(
 }
 
 void main() {
+  setUp(() => AppStrings.updateLocale(const Locale('pt', 'BR')));
+  tearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
+
   testWidgets('offers password and Face ID on iOS', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
@@ -304,5 +335,106 @@ void main() {
 
     gate.complete(false);
     await tester.pump();
+  });
+
+  testWidgets('validates password and shows typed and generic unlock errors', (
+    tester,
+  ) async {
+    final controller = await _pumpUnlock(
+      tester,
+      const VaultState(status: VaultStatus.locked),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Desbloquear'));
+    await tester.pump();
+    expect(find.text('Digite sua senha.'), findsOneWidget);
+    expect(controller.passwordCalls, 0);
+
+    controller.passwordError = VaultUnlockException('Senha incorreta.');
+    await tester.enterText(find.byType(TextField), 'errada');
+    await tester.tap(find.widgetWithText(FilledButton, 'Desbloquear'));
+    await tester.pumpAndSettle();
+    expect(controller.passwordCalls, 1);
+    expect(controller.lastPassword, 'errada');
+    expect(find.text('Senha incorreta.'), findsOneWidget);
+
+    controller.passwordError = StateError('quebrou');
+    await tester.enterText(find.byType(TextField), 'outra-senha');
+    await tester.tap(find.widgetWithText(FilledButton, 'Desbloquear'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Não foi possível desbloquear:'),
+      findsOneWidget,
+    );
+
+    controller.passwordError = null;
+    await tester.enterText(find.byType(TextField), 'senha-certa');
+    await tester.tap(find.widgetWithText(FilledButton, 'Desbloquear'));
+    await tester.pumpAndSettle();
+    expect(controller.passwordCalls, 3);
+    expect(controller.lastPassword, 'senha-certa');
+  });
+
+  testWidgets('recovery dialog validates, reports errors and unlocks', (
+    tester,
+  ) async {
+    final validKey = RecoveryKey.format(
+      RecoveryKey.encodeWithChecksum(
+        List<int>.generate(32, (index) => (index * 13 + 7) % 256),
+      ),
+    );
+    final controller = await _pumpUnlock(
+      tester,
+      const VaultState(status: VaultStatus.locked),
+    );
+
+    await tester.tap(find.text('Esqueci a senha — usar chave de recuperação'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    // Cancel closes the dialog without error.
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.tap(find.text('Esqueci a senha — usar chave de recuperação'));
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    final submit = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.widgetWithText(FilledButton, 'Desbloquear'),
+    );
+
+    await tester.enterText(field, 'ABC');
+    await tester.tap(submit);
+    await tester.pump();
+    expect(
+      find.text('A chave parece incompleta. Confira os caracteres.'),
+      findsOneWidget,
+    );
+    expect(controller.recoveryCalls, 0);
+
+    controller.recoveryError = VaultUnlockException('Chave incorreta.');
+    await tester.enterText(field, validKey);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(controller.recoveryCalls, 1);
+    expect(controller.lastRecoveryKey, RecoveryKey.normalize(validKey));
+    expect(find.text('Chave incorreta.'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    controller.recoveryError = StateError('falhou');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Falha ao usar a chave:'), findsOneWidget);
+
+    controller.recoveryError = null;
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(controller.recoveryCalls, 3);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 }

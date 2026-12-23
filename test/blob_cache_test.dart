@@ -403,4 +403,191 @@ void main() {
       expect(cached?.bytes, bytes);
     },
   );
+
+  test('blob metadata/reference helpers preserve cached data and read local bytes', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Meta',
+      content: '[{"insert":"x\\n"}]',
+    );
+    final raw = Uint8List.fromList([1, 2, 3]);
+    final rawSha = sha256.convert(raw).toString();
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-a',
+        noteId: noteId,
+        name: 'a.bin',
+        mimeType: 'application/octet-stream',
+        size: raw.length,
+        sha256: rawSha,
+        bytes: raw,
+      ),
+    );
+    expect(await database.localBlobBytes(rawSha), raw);
+    expect(await database.attachmentsMetadataForNotes([noteId]), hasLength(1));
+    expect(await database.attachmentsMetadataForNotes(const []), isEmpty);
+
+    const uri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final imageBytes = decodeDataUriBytes(uri)!;
+    final mediaSha = mediaDataUriHash('image/png', imageBytes);
+    await database.storeMediaBlobReference(
+      sha256: mediaSha,
+      mimeType: 'image/png',
+      size: imageBytes.length,
+      cached: false,
+    );
+    await database.recordSyncedBlob(mediaSha, mediaSha.length);
+    final payload = await database.localBlobBytes(mediaSha);
+    expect(payload, isNull); // not cached yet
+    await database.cacheMediaBlobBytes(mediaSha, imageBytes);
+    expect(await database.localBlobBytes(mediaSha), utf8.encode(uri));
+    expect(await database.getMediaDataUri(mediaSha), uri);
+    final metadata = await database.mediaBlobsMetadataForHashes([mediaSha]);
+    expect(metadata.single.sha256, mediaSha);
+    expect(metadata.single.bytes, isEmpty);
+    expect(await database.mediaBlobsMetadataForHashes(const []), isEmpty);
+
+    // A cached media reference is never downgraded by a lazy placeholder.
+    await database.storeMediaBlobReference(
+      sha256: mediaSha,
+      mimeType: 'image/png',
+      size: imageBytes.length,
+      cached: false,
+    );
+    expect(await database.getMediaDataUri(mediaSha), uri);
+
+    final versionContent = '[{"insert":"antiga\\n"}]';
+    final versionSha = sha256.convert(utf8.encode(versionContent)).toString();
+    await database
+        .into(database.noteVersions)
+        .insert(
+          NoteVersionsCompanion.insert(
+            noteId: noteId,
+            title: 'Meta',
+            content: '',
+            plainText: 'antiga',
+            contentSha256: Value(versionSha),
+            contentCached: const Value(false),
+          ),
+        );
+    await database.upsertNoteImageTextRow(
+      noteId: noteId,
+      imageHash: 'old-hash',
+      content: 'texto ocr',
+      status: 'done',
+    );
+    await database.deleteObsoleteNoteImageTexts(noteId, const {'new-hash'});
+    expect(
+      await (database.select(
+        database.noteImageTexts,
+      )..where((row) => row.noteId.equals(noteId))).get(),
+      isEmpty,
+    );
+  });
+
+  test('search text change detectors and image FTS refresh work', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'FTS',
+      content: '[{"insert":"x\\n"}]',
+    );
+    expect(await database.attachmentTextsChangedSince(null), isFalse);
+    expect(await database.noteImageTextsChangedSince(null), isFalse);
+    final past = DateTime.now().subtract(const Duration(hours: 1));
+    // Create a valid attachment text row.
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'att-text-check',
+        noteId: noteId,
+        name: 't.txt',
+        mimeType: 'text/plain',
+        size: 1,
+        sha256: 'hash',
+        bytes: Uint8List.fromList([1]),
+      ),
+    );
+    await database.mergeAttachmentText(
+      attachmentId: 'att-text-check',
+      noteId: noteId,
+      content: 'conteúdo',
+      status: 'done',
+      source: 'text',
+      updatedAt: DateTime.now(),
+    );
+    expect(await database.attachmentTextsChangedSince(past), isTrue);
+    expect(
+      await database.attachmentTextsChangedSince(
+        DateTime.now().add(const Duration(minutes: 1)),
+      ),
+      isFalse,
+    );
+
+    await database.upsertNoteImageTextRow(
+      noteId: noteId,
+      imageHash: 'img',
+      content: 'termo ocr',
+      status: 'done',
+      updatedAt: DateTime.now(),
+    );
+    expect(await database.noteImageTextsChangedSince(past), isTrue);
+    expect(
+      await database.noteImageTextsChangedSince(
+        DateTime.now().add(const Duration(minutes: 1)),
+      ),
+      isFalse,
+    );
+  });
+
+  test('all-blob cache fetch handles media and note versions', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Tudo',
+      content: '[{"insert":"x\\n"}]',
+    );
+    const uri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    final rawImage = decodeDataUriBytes(uri)!;
+    final mediaSha = mediaDataUriHash('image/png', rawImage);
+    await database.storeMediaBlobReference(
+      sha256: mediaSha,
+      mimeType: 'image/png',
+      size: rawImage.length,
+      cached: false,
+    );
+    await database.recordSyncedBlob(mediaSha, mediaSha.length);
+    final versionContent = '[{"insert":"versão\\n"}]';
+    final versionSha = sha256.convert(utf8.encode(versionContent)).toString();
+    await database
+        .into(database.noteVersions)
+        .insert(
+          NoteVersionsCompanion.insert(
+            noteId: noteId,
+            title: 'Tudo',
+            content: '',
+            plainText: 'versão',
+            contentSha256: Value(versionSha),
+            contentCached: const Value(false),
+          ),
+        );
+    await database.recordSyncedBlob(versionSha, 10);
+    expect(await database.ensureAllBlobsCached(), 2);
+    database.remoteBlobLoader = (sha) async {
+      if (sha == mediaSha) {
+        return Uint8List.fromList(utf8.encode(uri));
+      }
+      if (sha == versionSha) {
+        return Uint8List.fromList(utf8.encode(versionContent));
+      }
+      return null;
+    };
+    expect(await database.ensureAllBlobsCached(), 0);
+    expect(await database.getMediaDataUri(mediaSha), uri);
+    final version = await database.getNoteVersion(1);
+    expect(version?.content, versionContent);
+    expect(await database.enforceBlobCacheLimit(limitMb: 0), 0);
+  });
 }
