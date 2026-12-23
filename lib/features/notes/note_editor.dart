@@ -23,6 +23,7 @@ import 'youtube_embed.dart';
 import '../../widgets/dialogs.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
+import '../../data/database_lifecycle.dart';
 import '../../providers.dart';
 import '../../services/share_service.dart';
 import '../../widgets/empty_state.dart';
@@ -92,6 +93,7 @@ class NoteEditorPage extends StatelessWidget {
         ),
       ),
       body: NoteEditor(
+        key: ValueKey(noteId),
         noteId: noteId,
         isPage: true,
         keyboardVisible: keyboardVisible,
@@ -153,6 +155,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   bool _busyMedia = false;
   bool _syncingFromNote = false;
   bool _disposed = false;
+  late final AppLifecycleListener _lifecycle;
 
   String _currentContent() {
     final quill = _quill;
@@ -160,6 +163,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       return _editing.lastSavedContent;
     }
     return stripInternalLinks(jsonEncode(quill.document.toDelta().toJson()));
+  }
+
+  Future<void> _flushBeforeSuspend() async {
+    if (_disposed || _editing.readOnly) {
+      return;
+    }
+    await _editing.save();
   }
 
   @override
@@ -188,6 +198,18 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       },
     )..addListener(_onEditingChanged);
     _titleController.addListener(_scheduleSave);
+    DatabaseLifecycle.instance.addBeforeSuspend(_flushBeforeSuspend);
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        if (state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused) {
+          if (!_disposed && !_editing.readOnly) {
+            unawaited(_editing.save());
+          }
+        }
+      },
+    );
   }
 
   void _onEditingChanged() {
@@ -199,6 +221,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
   @override
   void dispose() {
     _disposed = true;
+    DatabaseLifecycle.instance.removeBeforeSuspend(_flushBeforeSuspend);
+    _lifecycle.dispose();
     // Snapshot and persist while the title/quill controllers are still alive.
     _editing.removeListener(_onEditingChanged);
     _editing.dispose();
@@ -296,7 +320,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     _titleController.selection = TextSelection.collapsed(
       offset: note.title.length,
     );
-    _editing.loadSaved(content: note.content, title: note.title);
+    // Snapshot the normalized/hydrated Delta currently inside _quill so
+    // opening a note with fnmedia: references or Quill-normalized ops does
+    // not immediately mark the editor dirty and trigger phantom writes.
+    _editing.loadSaved(
+      content: _currentContent(),
+      title: note.title,
+      readOnly: note.isTrashed,
+    );
     _loadedNoteId = note.id;
     _initializing = false;
     _searchOpen = false;
@@ -473,7 +504,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       }
       final ok = await ref
           .read(backupControllerProvider.notifier)
-          .syncNow(session);
+          .syncNote(session, widget.noteId);
       if (!mounted) {
         return;
       }
@@ -1058,6 +1089,22 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
+  void _openLinkedNote(int linkedNoteId) {
+    if (!widget.isPage) {
+      final currentList = ref.read(notesListProvider).value;
+      if (currentList != null &&
+          !currentList.any((item) => item.id == linkedNoteId)) {
+        // Clear any restricting notebook/tag filter so the linked note is not
+        // evicted from the split-view editor on the next autosave.
+        ref.read(notesFilterProvider.notifier).showAll();
+      }
+    }
+    ref.read(selectedNoteIdProvider.notifier).select(linkedNoteId);
+    if (widget.isPage) {
+      unawaited(context.push('/note/$linkedNoteId'));
+    }
+  }
+
   Future<void> _restore(Note note) async {
     try {
       await ref.read(databaseProvider).setTrashed(note.id, false);
@@ -1117,7 +1164,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
 
     ref.listen<AsyncValue<Note?>>(noteByIdProvider(widget.noteId), (_, next) {
       final value = next.value;
-      if (value != null && _loadedNoteId != value.id) {
+      if (value != null && _loadedNoteId != value.id && !_initializing) {
+        _initializing = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             _initialize(value);
@@ -1128,7 +1176,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
       // Unsaved local text is never discarded by a background sync.
       if (value != null &&
           _loadedNoteId == value.id &&
-          (value.content != _editing.lastSavedContent ||
+          (dehydrateInlineImages(value.content) !=
+                  dehydrateInlineImages(_editing.lastSavedContent) ||
               value.title != _editing.lastSavedTitle)) {
         final controller = _quill;
         if (controller != null &&
@@ -1178,6 +1227,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
 
     final quill = _quill!;
     quill.readOnly = note.isTrashed;
+    _editing.setReadOnly(note.isTrashed);
     final palette = context.palette;
     final notebooks = ref.watch(notebooksProvider).value ?? const [];
     final noteTags = ref.watch(noteTagsProvider(note.id)).value ?? const [];
@@ -1381,12 +1431,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                         onLaunchUrl: (url) async {
                           final linkedNoteId = internalLinkNoteId(url);
                           if (linkedNoteId != null) {
-                            ref
-                                .read(selectedNoteIdProvider.notifier)
-                                .select(linkedNoteId);
-                            if (widget.isPage) {
-                              unawaited(context.push('/note/$linkedNoteId'));
-                            }
+                            _openLinkedNote(linkedNoteId);
                             return;
                           }
                           final videoId = youtubeVideoId(url);
@@ -1433,14 +1478,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                 if (backlinks.isNotEmpty)
                   BacklinksBar(
                     notes: backlinks,
-                    onOpen: (linked) {
-                      ref
-                          .read(selectedNoteIdProvider.notifier)
-                          .select(linked.id);
-                      if (widget.isPage) {
-                        unawaited(context.push('/note/${linked.id}'));
-                      }
-                    },
+                    onOpen: (linked) => _openLinkedNote(linked.id),
                   ),
                 if (attachments.isNotEmpty)
                   AttachmentsBar(
@@ -1513,8 +1551,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                       );
                       if (confirmed) {
                         final database = ref.read(databaseProvider);
+                        final searchIndex = ref.read(
+                          searchIndexServiceProvider,
+                        );
                         final full = await database.getAttachment(
                           attachment.id,
+                          allowRemoteFetch: false,
                         );
                         await database.deleteAttachment(attachment.id);
                         if (context.mounted) {
@@ -1523,11 +1565,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                             context.tr('Anexo removido.'),
                             actionLabel: context.tr('Desfazer'),
                             onAction: () async {
-                              if (full != null) {
+                              if (full != null && !database.isClosed) {
                                 await database.restoreAttachment(full);
-                                await ref
-                                    .read(searchIndexServiceProvider)
-                                    .processPending();
+                                await searchIndex.processPending();
                               }
                             },
                           );

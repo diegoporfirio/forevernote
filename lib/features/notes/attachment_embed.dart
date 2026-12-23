@@ -127,6 +127,22 @@ class _AttachmentEmbedState extends State<AttachmentEmbed> {
           );
         }
         if (attachment.bytes.isEmpty) {
+          if (!attachment.cached && attachment.size > 0) {
+            return _AttachmentStatusCard(
+              icon: Icons.cloud_download_outlined,
+              label: context.tr(
+                'Anexo na nuvem — conecte-se ao Google Drive para baixar.',
+              ),
+              actionLabel: context.tr('Tentar novamente'),
+              onAction: () {
+                setState(() {
+                  _attachmentFuture = widget.loadAttachment(
+                    widget.attachmentId,
+                  );
+                });
+              },
+            );
+          }
           return _AttachmentStatusCard(
             icon: Icons.attach_file,
             label: context.tr('O anexo está vazio.'),
@@ -379,11 +395,15 @@ class _AttachmentStatusCard extends StatelessWidget {
     required this.label,
     this.icon,
     this.progress = false,
+    this.actionLabel,
+    this.onAction,
   });
 
   final String label;
   final IconData? icon;
   final bool progress;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -414,6 +434,17 @@ class _AttachmentStatusCard extends StatelessWidget {
               style: context.texts.bodySmall?.copyWith(color: palette.inkMuted),
             ),
           ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+              child: Text(actionLabel!),
+            ),
+          ],
         ],
       ),
     );

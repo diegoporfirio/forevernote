@@ -140,4 +140,26 @@ void main() {
     expect(reopens, 2);
     expect(lifecycle.isSuspended, isFalse);
   });
+
+  test(
+    'beforeSuspend hooks run before close and failures do not block suspend',
+    () async {
+      final events = <String>[];
+      lifecycle.register(
+        close: () async => events.add('close'),
+        reopen: () async => events.add('reopen'),
+      );
+      Future<void> flush() async => events.add('flush');
+      Future<void> failingHook() async => throw StateError('hook error');
+      lifecycle.addBeforeSuspend(flush);
+      lifecycle.addBeforeSuspend(failingHook);
+
+      await lifecycle.suspend();
+      expect(events, ['flush', 'close']);
+      expect(lifecycle.isSuspended, isTrue);
+
+      lifecycle.removeBeforeSuspend(flush);
+      lifecycle.removeBeforeSuspend(failingHook);
+    },
+  );
 }

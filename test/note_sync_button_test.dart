@@ -55,6 +55,7 @@ class _FakeBackupController extends BackupController {
 
   final Future<void> Function() onSync;
   final bool connected;
+  int? syncedNoteId;
 
   @override
   BackupState build() {
@@ -62,7 +63,8 @@ class _FakeBackupController extends BackupController {
   }
 
   @override
-  Future<bool> syncNow(VaultSession session) async {
+  Future<bool> syncNote(VaultSession session, int noteId) async {
+    syncedNoteId = noteId;
     await onSync();
     state = state.copyWith(message: AppStrings.tr('Sincronização concluída.'));
     return true;
@@ -130,15 +132,17 @@ void main() {
       ),
     ))!;
     String? syncedTitle;
+    late _FakeBackupController backup;
 
+    backup = _FakeBackupController(() async {
+      final note = await database.getNote(noteId);
+      syncedTitle = note?.title;
+    });
     await _pumpEditor(
       tester,
       database: database,
       noteId: noteId,
-      backupController: () => _FakeBackupController(() async {
-        final note = await database.getNote(noteId);
-        syncedTitle = note?.title;
-      }),
+      backupController: () => backup,
     );
 
     expect(find.byKey(const ValueKey('note-sync-button')), findsOneWidget);
@@ -152,6 +156,7 @@ void main() {
     await _waitFor(tester, () => syncedTitle != null);
 
     expect(syncedTitle, 'Título salvo antes do sync');
+    expect(backup.syncedNoteId, noteId);
     expect(find.text('Sincronização concluída.'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());

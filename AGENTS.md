@@ -71,6 +71,25 @@ fvm flutter test integration_test/app_test.dart -d macos   # UI/flow changes
   For example:
   `cp build/dist/ForeverNote-<version>.apk build/dist/ForeverNote-<version>-macos.zip ~/Desktop/`.
 
+## Web builds and Tailscale deployment
+
+- **Whenever the user asks for the web build** (including simply "web"),
+  compile the release web build with the OAuth dart-defines and deploy it to
+  the Tailscale-served site:
+  ```bash
+  fvm flutter build web --release --dart-define-from-file=dart_defines.json
+  rsync -a --delete build/web/ "$HOME/.local/share/forevernote-web/site/"
+  ```
+- The site is served by the LaunchAgent `com.diegoporfirio.forevernote-web`
+  (`server.py` on `127.0.0.1:3000`) and exposed through Tailscale Funnel at
+  `https://mac-mini-de-diego.tail4034e4.ts.net/`. Static file replacements do
+  not require restarting the server; verify the new version is live with:
+  ```bash
+  curl -s https://mac-mini-de-diego.tail4034e4.ts.net/version.json
+  ```
+- As with other releases, refresh `build/dist/ForeverNote-<version>-web.zip`,
+  copy it to `~/Desktop/`, and clean intermediate build files afterwards.
+
 ## Disk cleanup
 
 - **Always clean old build artifacts before finishing a task** that ran

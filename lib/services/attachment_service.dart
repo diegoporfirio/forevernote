@@ -153,21 +153,98 @@ class AttachmentService {
         suppliedMime != null && suppliedMime.startsWith('image/')
         ? suppliedMime
         : _mimeFromName(file.name);
-    if (!originalMime.startsWith('image/')) {
+    if (!originalMime.startsWith('image/') ||
+        originalMime == 'image/svg+xml' ||
+        _looksLikeSvgOrHtml(bytes)) {
       throw AttachmentException(
         AppStrings.tr('O arquivo selecionado não é uma imagem.'),
       );
     }
+    final effectiveMime = _sniffImageMime(bytes) ?? originalMime;
 
-    final isGif = originalMime == 'image/gif';
-    final isWebp = originalMime == 'image/webp';
-    final isHeic = originalMime == 'image/heic' || originalMime == 'image/heif';
+    final isGif = effectiveMime == 'image/gif';
+    final isWebp = effectiveMime == 'image/webp';
+    final isHeic =
+        effectiveMime == 'image/heic' || effectiveMime == 'image/heif';
     if (isGif || isWebp || isHeic || bytes.length <= _resizeThresholdBytes) {
-      return 'data:$originalMime;base64,${base64Encode(bytes)}';
+      return 'data:$effectiveMime;base64,${base64Encode(bytes)}';
     }
     // Decoding/resizing/encoding a multi-megabyte photo is CPU heavy; keep it
     // off the UI isolate.
-    return compute(_encodeImageDataUri, <Object>[bytes, originalMime]);
+    return compute(_encodeImageDataUri, <Object>[bytes, effectiveMime]);
+  }
+
+  static bool _looksLikeSvgOrHtml(Uint8List bytes) {
+    final head = utf8
+        .decode(
+          bytes.sublist(0, math.min(bytes.length, 256)),
+          allowMalformed: true,
+        )
+        .trimLeft()
+        .toLowerCase();
+    return head.startsWith('<svg') ||
+        head.startsWith('<?xml') ||
+        head.startsWith('<!doctype') ||
+        head.startsWith('<html') ||
+        head.startsWith('<script');
+  }
+
+  static String? _sniffImageMime(Uint8List bytes) {
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return 'image/png';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 6 &&
+        bytes[0] == 0x47 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x38 &&
+        (bytes[4] == 0x37 || bytes[4] == 0x39) &&
+        bytes[5] == 0x61) {
+      return 'image/gif';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    if (bytes.length >= 12 &&
+        bytes[4] == 0x66 &&
+        bytes[5] == 0x74 &&
+        bytes[6] == 0x79 &&
+        bytes[7] == 0x70) {
+      final brand = String.fromCharCodes(bytes.sublist(8, 12));
+      if (const {
+        'heic',
+        'heix',
+        'hevc',
+        'hevx',
+        'mif1',
+        'msf1',
+      }.contains(brand)) {
+        return 'image/heic';
+      }
+    }
+    return null;
   }
 
   static String _encodeImageDataUri(List<Object> args) {
@@ -177,15 +254,22 @@ class AttachmentService {
     if (decoded == null) {
       return 'data:$originalMime;base64,${base64Encode(bytes)}';
     }
-    final longestSide = math.max(decoded.width, decoded.height);
+    // Bake EXIF orientation BEFORE resizing so portrait phone photos larger
+    // than 1600px keep their upright orientation after re-encoding.
+    final oriented = img.bakeOrientation(decoded);
+    final longestSide = math.max(oriented.width, oriented.height);
     final resized = longestSide > _maxImageDimension
         ? img.copyResize(
-            decoded,
-            width: decoded.width >= decoded.height ? _maxImageDimension : null,
-            height: decoded.height > decoded.width ? _maxImageDimension : null,
+            oriented,
+            width: oriented.width >= oriented.height
+                ? _maxImageDimension
+                : null,
+            height: oriented.height > oriented.width
+                ? _maxImageDimension
+                : null,
             interpolation: img.Interpolation.linear,
           )
-        : img.bakeOrientation(decoded);
+        : oriented;
 
     final keepPng = originalMime == 'image/png';
     final encoded = keepPng

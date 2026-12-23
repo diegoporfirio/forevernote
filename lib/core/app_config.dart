@@ -54,6 +54,7 @@ class AppConfig {
   static const String driveSnapshotsFolderName = 'snapshots';
   static const String driveDeltasFolderName = 'deltas';
   static const String driveBlobsFolderName = 'blobs';
+  static const String driveNotesFolderName = 'notes';
   static const int defaultBlobCacheLimitMb = 1024;
 
   /// Name of the local backup file, without extension.

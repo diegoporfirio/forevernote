@@ -385,6 +385,17 @@ class NoteSyncBaselines {
     };
   }
 
+  /// Canonical sync hash of the local note right now, or null if it no
+  /// longer exists. Used by per-note sync to compare against the note file.
+  Future<String?> currentNoteHash(int noteId) async {
+    final note = await _db.getNote(noteId);
+    if (note == null) {
+      return null;
+    }
+    final hashes = await _localNoteHashes([note]);
+    return hashes[noteId];
+  }
+
   /// Local notes whose current content differs from the last synced baseline.
   ///
   /// Used as an extra safety net so an edit is uploaded even when its local

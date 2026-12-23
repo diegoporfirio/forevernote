@@ -314,6 +314,20 @@ const Map<String, String> englishStrings = <String, String>{
   'Google Drive': 'Google Drive',
   'Backup em arquivo': 'File backup',
   'Sincronizar agora': 'Sync now',
+  'A nota não existe mais neste aparelho.':
+      'The note no longer exists on this device.',
+  'Nota já está sincronizada.': 'Note is already in sync.',
+  'Nota atualizada do Google Drive.': 'Note updated from Google Drive.',
+  'Nota enviada para o Google Drive.': 'Note sent to Google Drive.',
+  'Nota sincronizada com o Google Drive.': 'Note synced with Google Drive.',
+  'O arquivo de sincronização da nota está inválido.':
+      'The note sync file is invalid.',
+  'O arquivo de sincronização da nota pertence a outro cofre.':
+      'The note sync file belongs to another vault.',
+  'O arquivo de sincronização da nota é inválido.':
+      'The note sync file is invalid.',
+  'Não foi possível criar a pasta de notas no Drive.':
+      'Could not create the notes folder in Drive.',
   'Conecte o Google Drive em Configurações → Backup para sincronizar.':
       'Connect Google Drive in Settings → Backup to sync.',
   'Sincronizar ao abrir': 'Sync on open',
@@ -554,7 +568,11 @@ const Map<String, String> englishStrings = <String, String>{
   'PDF anexado inválido.': 'Invalid attached PDF.',
   'Anexo inválido.': 'Invalid attachment.',
   'O PDF anexado está vazio.': 'The attached PDF is empty.',
+  'PDF na nuvem — conecte-se ao Google Drive para baixar.':
+      'PDF in the cloud — connect to Google Drive to download.',
   'O anexo está vazio.': 'The attachment is empty.',
+  'Anexo na nuvem — conecte-se ao Google Drive para baixar.':
+      'Attachment in the cloud — connect to Google Drive to download.',
   'Abrir em tela cheia': 'Open full screen',
 
   'Não foi possível compartilhar o PDF: {error}':
@@ -1629,6 +1647,8 @@ const Map<String, String> englishStrings = <String, String>{
       'Unsupported sync manifest version.',
   'Não foi possível abrir o banco local. Tente novamente.':
       'Could not open the local database. Try again.',
+  'O banco local demorou demais para responder. Tente novamente.':
+      'The local database took too long to respond. Try again.',
   'Versão dos metadados do cofre inválida.': 'Invalid vault metadata version.',
   'Os metadados do cofre no Google Drive são mais recentes que os deste aparelho. Feche e abra o app para recarregar os metadados atuais antes de sincronizar.': 'The vault metadata on Google Drive is newer than on this device. Close and reopen the app to reload the current metadata before syncing.',
   'O vault.json remoto é uma cópia antiga dos metadados do cofre (anterior à última troca de credenciais registrada no manifesto). Nada foi enviado.': 'The remote vault.json is an old copy of the vault metadata (older than the last credential change recorded in the manifest). Nothing was sent.',

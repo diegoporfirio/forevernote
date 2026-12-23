@@ -192,6 +192,20 @@ void main() {
     );
   });
 
+  test('rejects SVG images in the image flow', () async {
+    final svg = XFile.fromData(
+      Uint8List.fromList(
+        utf8.encode('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      ),
+      name: 'vector.svg',
+      mimeType: 'image/svg+xml',
+    );
+    await expectLater(
+      service.imageDataUri(svg),
+      throwsA(isA<AttachmentException>()),
+    );
+  });
+
   test('restores a deleted attachment and removes its tombstone', () async {
     final attachment = await service.addBytes(
       noteId: noteId,

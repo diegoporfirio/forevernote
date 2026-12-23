@@ -32,7 +32,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               if (id == null) {
                 return const _RouteError();
               }
-              return NoteEditorPage(noteId: id);
+              return NoteEditorPage(key: ValueKey(id), noteId: id);
             },
           ),
           GoRoute(

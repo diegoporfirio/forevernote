@@ -77,6 +77,28 @@ it opens or resumes, periodically while open, and shortly after local changes.
 9. Seal and upload a new sync manifest (format v3) with a higher sequence.
 10. Store `lastSyncAt`, the applied-delta list, and the manifest sequence.
 
+## Per-note sync (note editor button)
+
+The sync button in the note editor synchronizes only the current note instead
+of the whole vault:
+
+1. Reads the authenticated manifest and downloads only the sealed per-note file
+   `ForeverNote/notes/note_<syncId>.fns` for that note (no snapshot and no
+   unrelated deltas/blobs).
+2. Compares the local and remote note state (`updatedAt`, `revision`, content
+   hash). The latest state wins and overwrites the older one without creating a
+   conflict copy. If the remote wins, only that note, its notebook, tags,
+   attachments metadata, inline media references, reminders and extracted search
+   text are merged.
+3. If the local note wins, uploads its missing encrypted blobs, the updated
+   per-note file and a scoped delta containing only that note, then publishes
+   a new manifest so regular full syncs on the other devices also receive it.
+4. Full syncs keep the per-note files up to date for every note changed in an
+   uploaded delta (and upload tombstone note files for permanent deletions).
+   When a legacy vault has no per-note file yet and the cloud manifest is ahead,
+   the first note sync falls back to one full sync (latest-wins for that note)
+   and creates the per-note file for subsequent scoped syncs.
+
 ## Automatic sync and retention
 
 - **Sync on open** (Settings → Data) syncs when the vault is unlocked and Drive

@@ -13,6 +13,7 @@ import '../../core/app_config.dart';
 import '../../l10n/app_strings.dart';
 import '../../security/vault_models.dart';
 import 'google_auth.dart';
+import 'google_auth_sign_in.dart';
 import 'snapshot_file.dart';
 import 'sync_blob_file.dart';
 import '../sync/sync_manifest.dart';
@@ -77,15 +78,32 @@ class GoogleDriveService {
       Duration(milliseconds: 300),
       Duration(milliseconds: 900),
     ],
+    this.requestTimeout = const Duration(seconds: 60),
   });
 
   final GoogleAuthService _auth;
   final List<Duration> retryDelays;
+  final Duration requestTimeout;
   String? _rootFolderId;
   String? _snapshotsFolderId;
   String? _deltasFolderId;
   String? _blobsFolderId;
+  String? _notesFolderId;
   bool _hasDuplicateFolders = false;
+
+  static String noteSyncFileName(String syncId) => 'note_$syncId.fns';
+
+  static String _escapeDriveQuery(String value) =>
+      value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+
+  void _clearFolderCache() {
+    _rootFolderId = null;
+    _snapshotsFolderId = null;
+    _deltasFolderId = null;
+    _blobsFolderId = null;
+    _notesFolderId = null;
+    _hasDuplicateFolders = false;
+  }
 
   /// True when folder resolution found more than one candidate folder (for
   /// example two devices creating the root concurrently). The oldest folder
@@ -116,23 +134,37 @@ class GoogleDriveService {
     _snapshotsFolderId = null;
     _deltasFolderId = null;
     _blobsFolderId = null;
+    _notesFolderId = null;
     _hasDuplicateFolders = false;
   }
 
   Future<T> _withClient<T>(
     Future<T> Function(drive.DriveApi api) action,
   ) async {
+    final canRetryAuth =
+        _auth is GoogleSignInAuthService && _auth.supportsSilentTokenRetry;
+    var retriedAuth = false;
     for (var attempt = 0; ; attempt++) {
-      final client = await _auth.client();
+      final rawClient = await _auth.client();
+      final client = _TimeoutHttpClient(rawClient, requestTimeout);
       var retryDelay = Duration.zero;
+      var retryImmediately = false;
       try {
         final api = drive.DriveApi(client);
         return await action(api);
       } on drive.DetailedApiRequestError catch (error) {
-        if (error.status == 401) {
-          throw _sessionExpired();
+        if (error.status == 404) {
+          _clearFolderCache();
         }
-        if (_isRetryableStatus(error.status) && attempt < retryDelays.length) {
+        if (error.status == 401) {
+          if (canRetryAuth && !retriedAuth) {
+            retriedAuth = true;
+            retryImmediately = true;
+          } else {
+            throw _sessionExpired();
+          }
+        } else if (_isRetryableStatus(error.status) &&
+            attempt < retryDelays.length) {
           retryDelay = retryDelays[attempt];
         } else {
           throw _driveError(_describe(error));
@@ -140,7 +172,12 @@ class GoogleDriveService {
       } on AccessDeniedException {
         throw _sessionExpired();
       } on GoogleAuthException {
-        rethrow;
+        if (canRetryAuth && !retriedAuth) {
+          retriedAuth = true;
+          retryImmediately = true;
+        } else {
+          rethrow;
+        }
       } on DriveException {
         rethrow;
       } on FormatException {
@@ -156,7 +193,9 @@ class GoogleDriveService {
       } finally {
         client.close();
       }
-      await Future<void>.delayed(retryDelay);
+      if (!retryImmediately) {
+        await Future<void>.delayed(retryDelay);
+      }
     }
   }
 
@@ -254,7 +293,8 @@ class GoogleDriveService {
     if (_rootFolderId != null &&
         _snapshotsFolderId != null &&
         _deltasFolderId != null &&
-        _blobsFolderId != null) {
+        _blobsFolderId != null &&
+        _notesFolderId != null) {
       return;
     }
 
@@ -339,6 +379,27 @@ class GoogleDriveService {
       throw _driveError('Não foi possível criar a pasta de blobs no Drive.');
     }
     _blobsFolderId = blobsId;
+
+    var notesId = await _findChildFolder(
+      api,
+      name: AppConfig.driveNotesFolderName,
+      parentId: rootId,
+    );
+    if (notesId == null) {
+      final created = await api.files.create(
+        drive.File(
+          name: AppConfig.driveNotesFolderName,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: [rootId],
+        ),
+        $fields: 'id',
+      );
+      notesId = created.id;
+    }
+    if (notesId == null) {
+      throw _driveError('Não foi possível criar a pasta de notas no Drive.');
+    }
+    _notesFolderId = notesId;
   }
 
   /// Finds the encrypted content-addressed blob file for [sha256Hex], or null
@@ -346,7 +407,7 @@ class GoogleDriveService {
   Future<DriveBackupFile?> findBlob(String sha256Hex) {
     return _withClient((api) async {
       await _ensureFolders(api);
-      final name = SyncBlobFile.fileNameFor(sha256Hex).replaceAll("'", r"\'");
+      final name = _escapeDriveQuery(SyncBlobFile.fileNameFor(sha256Hex));
       final list = await api.files.list(
         q: "name = '$name' and '$_blobsFolderId' in parents and trashed = false",
         spaces: 'drive',
@@ -416,7 +477,7 @@ class GoogleDriveService {
           null,
           contentType: 'application/octet-stream',
         );
-        final escapedName = fileName.replaceAll("'", r"\'");
+        final escapedName = _escapeDriveQuery(fileName);
         final existingList = await api.files.list(
           q: "name = '$escapedName' and '$parentId' in parents and trashed = false",
           spaces: 'drive',
@@ -442,8 +503,9 @@ class GoogleDriveService {
         final drive.File created;
         if (existing?.id != null) {
           createdFileId = existing!.id;
+          // Drive API v3 forbids writing `parents` in files.update (PATCH).
           created = await api.files.update(
-            drive.File(name: fileName, parents: [parentId]),
+            drive.File(name: fileName),
             existing.id!,
             uploadMedia: media,
             uploadOptions: uploadOptions,
@@ -461,7 +523,9 @@ class GoogleDriveService {
         }
         final uploadedSize = int.tryParse(created.size ?? '') ?? total;
         if (uploadedSize != total) {
-          await _deleteFileQuietly(api, createdFileId);
+          if (createdNewFile) {
+            await _deleteFileQuietly(api, createdFileId);
+          }
           createdFileId = null;
           throw _driveError(
             'O Google Drive recebeu {size} bytes, mas o blob tem {expected}. O arquivo foi removido.',
@@ -484,7 +548,54 @@ class GoogleDriveService {
   }
 
   Stream<List<int>> downloadBlobStream(String fileId, {int? expectedSize}) {
-    return downloadSnapshotStream(fileId, expectedSize: expectedSize);
+    return _downloadFileStream(
+      fileId,
+      expectedSize: expectedSize,
+      maxBytes: SyncBlobFile.defaultMaxBlobBytes + 1024 * 1024,
+    );
+  }
+
+  /// Finds the encrypted single-note sync file (`notes/note_<syncId>.fns`).
+  Future<DriveBackupFile?> findNoteSyncFile(String syncId) {
+    final fileName = noteSyncFileName(syncId);
+    return _withClient((api) async {
+      await _ensureFolders(api);
+      final escaped = _escapeDriveQuery(fileName);
+      final list = await api.files.list(
+        q: "name = '$escaped' and '$_notesFolderId' in parents and trashed = false",
+        spaces: 'drive',
+        orderBy: 'createdTime',
+        pageSize: 10,
+        $fields: 'files(id,name,size,createdTime)',
+      );
+      final files = list.files;
+      if (files == null || files.isEmpty) {
+        return null;
+      }
+      final file = files.first;
+      if (file.id == null) {
+        return null;
+      }
+      return DriveBackupFile(
+        id: file.id!,
+        name: file.name ?? fileName,
+        size: int.tryParse(file.size ?? '') ?? 0,
+        createdAt: file.createdTime,
+      );
+    });
+  }
+
+  /// Uploads or updates a sealed single-note sync file by deterministic name.
+  Future<DriveUploadResult> uploadNoteSyncFile({
+    required String syncId,
+    required Uint8List bytes,
+  }) {
+    return _uploadSealedStream(
+      fileName: noteSyncFileName(syncId),
+      bytes: () => Stream<List<int>>.value(bytes),
+      snapshot: false,
+      noteSync: true,
+    );
   }
 
   Future<void> uploadVaultMetadata(VaultMetadata metadata) async {
@@ -574,6 +685,7 @@ class GoogleDriveService {
     required String fileName,
     required Stream<List<int>> Function() bytes,
     required bool snapshot,
+    bool noteSync = false,
   }) {
     return _withClient((api) async {
       final prepared = await _prepareSealedUploadStream(bytes());
@@ -581,7 +693,11 @@ class GoogleDriveService {
       var createdNewFile = false;
       try {
         await _ensureFolders(api);
-        final parentId = snapshot ? _snapshotsFolderId! : _deltasFolderId!;
+        final parentId = noteSync
+            ? _notesFolderId!
+            : snapshot
+            ? _snapshotsFolderId!
+            : _deltasFolderId!;
         final digest = StreamDigest();
         var total = 0;
         final transformed = prepared.stream.transform(
@@ -616,7 +732,7 @@ class GoogleDriveService {
         );
         // Idempotent by deterministic name: a retry after a lost response
         // updates the already-created file instead of duplicating it.
-        final escapedName = fileName.replaceAll("'", r"\'");
+        final escapedName = _escapeDriveQuery(fileName);
         final existingList = await api.files.list(
           q:
               "name = '$escapedName' and "
@@ -644,8 +760,9 @@ class GoogleDriveService {
         final drive.File created;
         if (existing?.id != null) {
           createdFileId = existing!.id;
+          // Drive API v3 forbids writing `parents` in files.update (PATCH).
           created = await api.files.update(
-            drive.File(name: fileName, parents: [parentId]),
+            drive.File(name: fileName),
             existing.id!,
             uploadMedia: media,
             uploadOptions: uploadOptions,
@@ -663,7 +780,9 @@ class GoogleDriveService {
         }
         final uploadedSize = int.tryParse(created.size ?? '') ?? total;
         if (uploadedSize != total) {
-          await _deleteFileQuietly(api, createdFileId);
+          if (createdNewFile) {
+            await _deleteFileQuietly(api, createdFileId);
+          }
           createdFileId = null;
           throw _driveError(
             snapshot
@@ -1024,19 +1143,28 @@ class GoogleDriveService {
 
   /// Streams a backup or delta from Drive with download-size validation as
   /// chunks arrive.
-  Stream<List<int>> downloadSnapshotStream(
+  Stream<List<int>> downloadSnapshotStream(String fileId, {int? expectedSize}) {
+    return _downloadFileStream(
+      fileId,
+      expectedSize: expectedSize,
+      maxBytes: SnapshotFile.defaultMaxDecodedBytes,
+    );
+  }
+
+  Stream<List<int>> _downloadFileStream(
     String fileId, {
     int? expectedSize,
+    required int maxBytes,
   }) async* {
-    if (expectedSize != null &&
-        expectedSize > SnapshotFile.defaultMaxDecodedBytes) {
+    if (expectedSize != null && expectedSize > maxBytes) {
       throw _driveError(
         'O backup excede o limite de tamanho permitido ({size} bytes).',
-        {'size': SnapshotFile.defaultMaxDecodedBytes},
+        {'size': maxBytes},
       );
     }
     for (var attempt = 0; ; attempt++) {
-      final client = await _auth.client();
+      final rawClient = await _auth.client();
+      final client = _TimeoutHttpClient(rawClient, requestTimeout);
       final api = drive.DriveApi(client);
       var retryDelay = Duration.zero;
       var yielded = false;
@@ -1051,11 +1179,11 @@ class GoogleDriveService {
           while (await iterator.moveNext()) {
             final chunk = iterator.current;
             total += chunk.length;
-            if (total > SnapshotFile.defaultMaxDecodedBytes ||
+            if (total > maxBytes ||
                 (expectedSize != null && total > expectedSize)) {
               throw _driveError(
                 'O backup excede o limite de tamanho permitido ({size} bytes).',
-                {'size': SnapshotFile.defaultMaxDecodedBytes},
+                {'size': maxBytes},
               );
             }
             yielded = true;
@@ -1072,6 +1200,9 @@ class GoogleDriveService {
         }
         return;
       } on drive.DetailedApiRequestError catch (error) {
+        if (error.status == 404) {
+          _clearFolderCache();
+        }
         if (error.status == 401) {
           throw _sessionExpired();
         }
@@ -1135,8 +1266,19 @@ class GoogleDriveService {
   /// A missing folder is treated as already deleted.
   Future<void> deleteAllData() async {
     await _withClient((api) async {
-      final rootId = _rootFolderId ?? await _findRootFolder(api);
-      if (rootId != null) {
+      final folderName = _escapeDriveQuery(AppConfig.driveFolderName);
+      final folders = await _listAllFiles(
+        api,
+        query:
+            "name = '$folderName' and "
+            "mimeType = 'application/vnd.google-apps.folder' and "
+            'trashed = false',
+      );
+      final ids = <String>{
+        ?_rootFolderId,
+        for (final folder in folders) ?folder.id,
+      };
+      for (final rootId in ids) {
         try {
           await api.files.delete(rootId);
         } on drive.DetailedApiRequestError catch (error) {
@@ -1145,10 +1287,7 @@ class GoogleDriveService {
           }
         }
       }
-      _rootFolderId = null;
-      _snapshotsFolderId = null;
-      _deltasFolderId = null;
-      _blobsFolderId = null;
+      _clearFolderCache();
     });
   }
 
@@ -1174,4 +1313,23 @@ class _PreparedUploadStream {
 
   final Stream<List<int>> stream;
   final Future<void> Function() cancel;
+}
+
+/// Bounds each HTTP request send so a half-open socket can never wedge a
+/// Drive sync/backup operation indefinitely.
+class _TimeoutHttpClient extends http.BaseClient {
+  _TimeoutHttpClient(this._inner, this._timeout);
+
+  final http.Client _inner;
+  final Duration _timeout;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    return _inner.send(request).timeout(_timeout);
+  }
+
+  @override
+  void close() {
+    _inner.close();
+  }
 }

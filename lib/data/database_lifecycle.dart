@@ -20,10 +20,26 @@ class DatabaseLifecycle {
   Future<void> Function()? _reopen;
   bool _suspended = false;
   Future<void> _queue = Future<void>.value();
+  final List<Future<void> Function()> _beforeSuspend = [];
 
   /// Upper bound for a single close or reopen callback so a hung background
   /// isolate or platform channel can never wedge [_queue] forever.
   Duration operationTimeout = const Duration(seconds: 15);
+
+  /// Upper bound for pre-suspend flush callbacks (e.g. active note editor).
+  Duration beforeSuspendTimeout = const Duration(seconds: 2);
+
+  /// Registers a callback that flushes pending in-memory work (such as active
+  /// editor edits) before the database closes on vault lock.
+  void addBeforeSuspend(Future<void> Function() callback) {
+    if (!_beforeSuspend.contains(callback)) {
+      _beforeSuspend.add(callback);
+    }
+  }
+
+  void removeBeforeSuspend(Future<void> Function() callback) {
+    _beforeSuspend.remove(callback);
+  }
 
   /// Whether the database is currently closed because the vault locked.
   bool get isSuspended => _suspended;
@@ -58,6 +74,16 @@ class DatabaseLifecycle {
       final close = _close;
       if (close == null || _suspended) {
         return;
+      }
+      // Best-effort flush of active editors before closing SQLite so edits
+      // inside the autosave debounce window are not lost on background lock.
+      final hooks = List<Future<void> Function()>.of(_beforeSuspend);
+      for (final hook in hooks) {
+        try {
+          await hook().timeout(beforeSuspendTimeout);
+        } catch (_) {
+          // Never block locking on a failing flush hook.
+        }
       }
       try {
         await close().timeout(operationTimeout);
@@ -101,6 +127,8 @@ class DatabaseLifecycle {
     _reopen = null;
     _suspended = false;
     _queue = Future<void>.value();
+    _beforeSuspend.clear();
     operationTimeout = const Duration(seconds: 15);
+    beforeSuspendTimeout = const Duration(seconds: 2);
   }
 }

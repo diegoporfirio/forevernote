@@ -105,6 +105,7 @@ class SnapshotMergeService {
   Future<SnapshotMergeResult> mergeParsed(
     ParsedSnapshotData remoteData, {
     DateTime? now,
+    Set<String> latestWinsNoteSyncIds = const <String>{},
   }) async {
     if (remoteData.schemaVersion < 2 ||
         (remoteData.notes.isNotEmpty && !remoteData.hasSyncIds)) {
@@ -168,6 +169,7 @@ class SnapshotMergeService {
           local,
           baselines,
           result,
+          latestWinsNoteSyncIds: latestWinsNoteSyncIds,
         );
         if (tombstone.entity == 'note' && applied) {
           baselines.remove(tombstone.syncId);
@@ -587,6 +589,73 @@ class SnapshotMergeService {
             : remoteHash;
         final differs = localFullHash != remoteHash;
 
+        if (latestWinsNoteSyncIds.contains(remoteNote.syncId)) {
+          final timeCompare = localNote.updatedAt.compareTo(
+            remoteNote.updatedAt,
+          );
+          final revisionCompare = localNote.revision.compareTo(
+            remoteNote.revision,
+          );
+          final hashCompare = localFullHash.compareTo(remoteHash);
+          final localWins =
+              timeCompare > 0 ||
+              (timeCompare == 0 &&
+                  (revisionCompare > 0 ||
+                      (revisionCompare == 0 && hashCompare > 0)));
+          if (localWins ||
+              (!differs && timeCompare == 0 && revisionCompare == 0)) {
+            if (localWins && localNote.revision <= remoteNote.revision) {
+              final nextRevision = remoteNote.revision + 1;
+              await (_db.update(_db.notes)
+                    ..where((row) => row.id.equals(localId)))
+                  .write(NotesCompanion(revision: Value(nextRevision)));
+              local.notes[localId] = Note(
+                id: localNote.id,
+                notebookId: localNote.notebookId,
+                title: localNote.title,
+                content: localNote.content,
+                plainText: localNote.plainText,
+                isPinned: localNote.isPinned,
+                isTrashed: localNote.isTrashed,
+                createdAt: localNote.createdAt,
+                updatedAt: localNote.updatedAt,
+                revision: nextRevision,
+              );
+            }
+            NoteSyncBaselines.record(
+              baselines,
+              remoteNote.syncId,
+              remoteHash,
+              remoteNote.updatedAt,
+              revision: remoteNote.revision,
+            );
+            continue;
+          }
+          await _db.recordNoteVersion(localId);
+          await _prepareLatestWinsAttachments(
+            localId,
+            remoteNote.attachments,
+            remoteNote.updatedAt,
+          );
+          await _applyRemoteNote(
+            localId,
+            remoteNote,
+            notebookId: notebookId,
+            tagIds: tagIds,
+            attachments: remoteNote.attachments,
+            local: local,
+          );
+          NoteSyncBaselines.record(
+            baselines,
+            remoteNote.syncId,
+            remoteHash,
+            remoteNote.updatedAt,
+            revision: remoteNote.revision,
+          );
+          result.notesUpdated++;
+          continue;
+        }
+
         // SQLite stores timestamps with second precision. The 2s margin
         // prevents treating a local edit as "already synced" just
         // because it happened in the same second as the last sync. When a
@@ -875,8 +944,9 @@ class SnapshotMergeService {
     RemoteTombstone tombstone,
     _LocalState local,
     Map<String, NoteSyncBaseline> baselines,
-    SnapshotMergeResult result,
-  ) async {
+    SnapshotMergeResult result, {
+    Set<String> latestWinsNoteSyncIds = const <String>{},
+  }) async {
     switch (tombstone.entity) {
       case 'note':
         final localId = local.noteIdBySyncId[tombstone.syncId];
@@ -894,6 +964,53 @@ class SnapshotMergeService {
           return false;
         }
         final deletedAt = tombstone.deletedAt;
+        // Replaying a tombstone for a note already in the local trash must be
+        // idempotent: never duplicate conflict copies after the baseline was
+        // already cleared on the first deletion.
+        if (note.isTrashed) {
+          final existingDeletedAt =
+              local.tombstones['note:${tombstone.syncId}'];
+          if (existingDeletedAt == null ||
+              deletedAt.isAfter(existingDeletedAt)) {
+            await _db.recordTombstone(
+              'note',
+              tombstone.syncId,
+              deletedAt: deletedAt,
+            );
+            local.tombstones['note:${tombstone.syncId}'] = deletedAt;
+          }
+          return false;
+        }
+        if (latestWinsNoteSyncIds.contains(tombstone.syncId)) {
+          if (note.updatedAt.isAfter(deletedAt)) {
+            // The local edit is newer than the remote deletion: keep the
+            // local version without creating a conflict copy.
+            return false;
+          }
+          await _db.recordNoteVersion(localId);
+          await (_db.update(_db.notes)..where((row) => row.id.equals(localId)))
+              .write(const NotesCompanion(isTrashed: Value(true)));
+          await _db.recordTombstone(
+            'note',
+            tombstone.syncId,
+            deletedAt: tombstone.deletedAt,
+          );
+          local.tombstones['note:${tombstone.syncId}'] = tombstone.deletedAt;
+          local.notes[localId] = Note(
+            id: note.id,
+            notebookId: note.notebookId,
+            title: note.title,
+            content: note.content,
+            plainText: note.plainText,
+            isPinned: note.isPinned,
+            isTrashed: true,
+            createdAt: note.createdAt,
+            updatedAt: note.updatedAt,
+            revision: note.revision,
+          );
+          result.notesDeleted++;
+          return true;
+        }
         if (note.updatedAt.isAfter(deletedAt.add(const Duration(seconds: 2)))) {
           return false;
         }
@@ -1186,6 +1303,48 @@ class SnapshotMergeService {
     await _replaceAttachments(localId, attachments, local);
     await _db.setNoteTags(localId, tagIds);
     await _queueInlineImages(localId, remoteNote.content);
+  }
+
+  /// Latest-wins scoped sync replaces the note's attachment set exactly:
+  /// attachments missing from the winning remote note are removed (and
+  /// tombstoned), while reused IDs with changed metadata are refreshed.
+  Future<void> _prepareLatestWinsAttachments(
+    int noteId,
+    List<Map<String, dynamic>> remoteAttachments,
+    DateTime when,
+  ) async {
+    final remoteById = <String, Map<String, dynamic>>{};
+    for (final row in remoteAttachments) {
+      final id = row['id'];
+      if (id is String && id.isNotEmpty) {
+        remoteById[id] = row;
+      }
+    }
+    final existing = await _db.attachmentsMetadataForNote(noteId);
+    for (final row in existing) {
+      final remote = remoteById[row.id];
+      var changed = remote == null;
+      if (remote != null) {
+        final sha = remote['sha256'] as String? ?? '';
+        final name = safeAttachmentFileName(
+          remote['name'] as String? ?? 'anexo',
+        );
+        final size = remote['size'] is int ? remote['size'] as int : 0;
+        changed = sha != row.sha256 || name != row.name || size != row.size;
+      }
+      if (!changed) {
+        continue;
+      }
+      await (_db.delete(
+        _db.attachmentTexts,
+      )..where((item) => item.attachmentId.equals(row.id))).go();
+      await (_db.delete(
+        _db.attachments,
+      )..where((item) => item.id.equals(row.id))).go();
+      if (remote == null) {
+        await _db.recordTombstone('attachment', row.id, deletedAt: when);
+      }
+    }
   }
 
   Future<void> _replaceAttachments(
@@ -1508,7 +1667,7 @@ class SnapshotMergeService {
           'mimeType': row.mimeType,
           'size': row.size,
           'sha256': row.sha256,
-          'bytes': row.bytes,
+          if (row.cached) 'bytes': row.bytes,
           'createdAt': row.createdAt.toUtc().toIso8601String(),
         },
     ];
@@ -1565,6 +1724,7 @@ class SnapshotMergeService {
               size: attachment.size,
               sha256: attachment.sha256,
               bytes: attachment.bytes,
+              cached: Value(attachment.cached),
               createdAt: Value(attachment.createdAt),
             ),
           );

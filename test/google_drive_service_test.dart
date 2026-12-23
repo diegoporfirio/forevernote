@@ -120,6 +120,13 @@ class _FakeDriveServer {
         (method == 'PATCH' &&
             url.path.startsWith('/resumable/upload/drive/v3/files/'))) {
       final metadata = _metadata(request);
+      if (method == 'PATCH' && metadata.containsKey('parents')) {
+        return http.Response(
+          '{"error":{"code":403,"message":"The parents field is not directly writable in update requests."}}',
+          403,
+          headers: {'content-type': 'application/json'},
+        );
+      }
       final sessionId = 'session-${_nextSessionId++}';
       final lastSegment = url.pathSegments.last;
       final existing = lastSegment == 'files'
@@ -952,6 +959,49 @@ void main() {
       expect(server.files, isEmpty);
     },
   );
+
+  test('uploads and finds per-note sync files in the notes folder', () async {
+    final server = _FakeDriveServer();
+    final service = GoogleDriveService(_FakeAuth(server.client));
+    final sealed = await _sealedBackup();
+
+    final uploaded = await service.uploadNoteSyncFile(
+      syncId: 'note-sync-1',
+      bytes: sealed,
+    );
+    expect(uploaded.file.name, 'note_note-sync-1.fns');
+    final root = server.files.singleWhere((file) => file.name == 'ForeverNote');
+    final notesFolder = server.files.singleWhere(
+      (file) => file.name == 'notes',
+    );
+    expect(notesFolder.parents, [root.id]);
+    expect(
+      server.files
+          .singleWhere((file) => file.name == 'note_note-sync-1.fns')
+          .parents,
+      [notesFolder.id],
+    );
+    final found = await service.findNoteSyncFile('note-sync-1');
+    expect(found?.id, uploaded.file.id);
+    expect(
+      await service.downloadSnapshot(
+        uploaded.file.id,
+        expectedSize: sealed.length,
+      ),
+      sealed,
+    );
+
+    // Uploading again updates the same file instead of duplicating it.
+    final again = await service.uploadNoteSyncFile(
+      syncId: 'note-sync-1',
+      bytes: sealed,
+    );
+    expect(again.file.id, uploaded.file.id);
+    expect(
+      server.files.where((file) => file.name == 'note_note-sync-1.fns'),
+      hasLength(1),
+    );
+  });
 }
 
 Uint8List _incompressibleBytes(int length) {

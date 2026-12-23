@@ -43,6 +43,8 @@ class NoteEditingController extends ChangeNotifier {
   DateTime? _savedAt;
   String _lastSavedContent = '';
   String _lastSavedTitle = '';
+  bool _readOnly = false;
+  int _loadGeneration = 0;
   final List<String> _pendingEncryptionSecrets = [];
 
   String get lastSavedContent => _lastSavedContent;
@@ -51,10 +53,21 @@ class NoteEditingController extends ChangeNotifier {
   bool get saveInFlight => _saveInFlight;
   String? get saveError => _saveError;
   DateTime? get savedAt => _savedAt;
+  bool get readOnly => _readOnly;
 
-  void loadSaved({required String content, required String title}) {
+  void setReadOnly(bool value) {
+    _readOnly = value;
+  }
+
+  void loadSaved({
+    required String content,
+    required String title,
+    bool readOnly = false,
+  }) {
     _saveTimer?.cancel();
     _saveTimer = null;
+    _loadGeneration++;
+    _readOnly = readOnly;
     _lastSavedContent = content;
     _lastSavedTitle = title;
     _savedAt = null;
@@ -63,6 +76,9 @@ class NoteEditingController extends ChangeNotifier {
   }
 
   bool editorDiffersFromSaved() {
+    if (_readOnly) {
+      return false;
+    }
     return readContent() != _lastSavedContent || readTitle() != _lastSavedTitle;
   }
 
@@ -72,7 +88,7 @@ class NoteEditingController extends ChangeNotifier {
   }
 
   void scheduleSave() {
-    if (_disposed) {
+    if (_disposed || _readOnly) {
       return;
     }
     _saveTimer?.cancel();
@@ -90,7 +106,7 @@ class NoteEditingController extends ChangeNotifier {
   }
 
   Future<void> save() async {
-    if (_disposed) {
+    if (_disposed || _readOnly) {
       return;
     }
     _saveTimer?.cancel();
@@ -183,6 +199,7 @@ class NoteEditingController extends ChangeNotifier {
   }
 
   Future<bool> _persist(String content, String title) async {
+    final generation = _loadGeneration;
     final previousContent = _lastSavedContent;
     final previousTitle = _lastSavedTitle;
     final encryptionSecrets = List<String>.of(_pendingEncryptionSecrets);
@@ -202,13 +219,17 @@ class NoteEditingController extends ChangeNotifier {
       } else if (content != previousContent || title != previousTitle) {
         await database.updateNoteFields(noteId, title: title, content: content);
       }
-      _savedAt = _now();
-      _saveError = null;
+      if (generation == _loadGeneration) {
+        _savedAt = _now();
+        _saveError = null;
+      }
       return true;
     } catch (_) {
-      _lastSavedContent = previousContent;
-      _lastSavedTitle = previousTitle;
-      _saveError = AppStrings.tr('Não foi possível salvar.');
+      if (generation == _loadGeneration) {
+        _lastSavedContent = previousContent;
+        _lastSavedTitle = previousTitle;
+        _saveError = AppStrings.tr('Não foi possível salvar.');
+      }
       return false;
     }
   }
@@ -225,7 +246,9 @@ class NoteEditingController extends ChangeNotifier {
     // active write finishes; otherwise a fire-and-forget drain persists it.
     final content = readContent();
     final title = readTitle();
-    final hasPending = content != _lastSavedContent || title != _lastSavedTitle;
+    final hasPending =
+        !_readOnly &&
+        (content != _lastSavedContent || title != _lastSavedTitle);
     _disposed = true;
     if (hasPending) {
       _disposedContent = content;

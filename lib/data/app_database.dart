@@ -1406,6 +1406,13 @@ class AppDatabase extends _$AppDatabase {
     await updateNoteFields(id, content: content, updatedAt: updatedAt);
   }
 
+  /// Updates only the note revision without touching its content/timestamp.
+  Future<void> setNoteRevision(int id, int revision) {
+    return (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(revision: Value(revision)),
+    );
+  }
+
   Future<void> updateNoteTitle(int id, String title) async {
     await updateNoteFields(id, title: title);
   }

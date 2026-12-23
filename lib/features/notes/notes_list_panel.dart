@@ -370,6 +370,11 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
     final tags = ref.watch(tagsProvider).value ?? const [];
     final selectedId = ref.watch(selectedNoteIdProvider);
 
+    ref.listen(notesFilterProvider, (previous, next) {
+      if (previous != next && _selecting) {
+        _exitSelection();
+      }
+    });
     ref.listen(notesFilterProvider.select((state) => state.query), (_, next) {
       _searchDebounce?.cancel();
       if (_searchController.text != next) {

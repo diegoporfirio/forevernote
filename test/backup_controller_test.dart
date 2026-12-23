@@ -24,6 +24,7 @@ import 'package:forevernote/services/backup/snapshot_file.dart';
 import 'package:forevernote/services/backup/stream_digest.dart';
 import 'package:forevernote/services/reminders/reminder_scheduler.dart';
 import 'package:forevernote/services/reminders/reminder_service.dart';
+import 'package:forevernote/services/sync/note_sync_baselines.dart';
 import 'package:forevernote/services/sync/sync_manifest.dart';
 import 'package:http/http.dart' as http;
 
@@ -109,6 +110,7 @@ class _FakeDrive extends GoogleDriveService {
   final Map<String, Uint8List> snapshots = {};
   final Map<String, Uint8List> deltas = {};
   final Map<String, Uint8List> blobs = {};
+  final Map<String, Uint8List> noteSyncFiles = {};
   int blobUploadCalls = 0;
   int snapshotDownloadCalls = 0;
   final Map<String, DateTime> snapshotDates = {};
@@ -143,6 +145,7 @@ class _FakeDrive extends GoogleDriveService {
   Future<void> disconnect() async {
     snapshots.clear();
     deltas.clear();
+    noteSyncFiles.clear();
   }
 
   @override
@@ -236,6 +239,16 @@ class _FakeDrive extends GoogleDriveService {
     String fileId, {
     int? expectedSize,
   }) async* {
+    final noteBytes = noteSyncFiles[fileId];
+    if (noteBytes != null) {
+      for (var offset = 0; offset < noteBytes.length; offset += 29) {
+        final end = offset + 29 < noteBytes.length
+            ? offset + 29
+            : noteBytes.length;
+        yield Uint8List.sublistView(noteBytes, offset, end);
+      }
+      return;
+    }
     snapshotDownloadCalls++;
     final bytes = snapshots[fileId];
     if (bytes == null) {
@@ -245,6 +258,39 @@ class _FakeDrive extends GoogleDriveService {
       final end = offset + 29 < bytes.length ? offset + 29 : bytes.length;
       yield Uint8List.sublistView(bytes, offset, end);
     }
+  }
+
+  @override
+  Future<DriveBackupFile?> findNoteSyncFile(String syncId) async {
+    final id = 'note_$syncId';
+    final bytes = noteSyncFiles[id];
+    if (bytes == null) {
+      return null;
+    }
+    return DriveBackupFile(
+      id: id,
+      name: 'note_$syncId.fns',
+      size: bytes.length,
+      createdAt: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<DriveUploadResult> uploadNoteSyncFile({
+    required String syncId,
+    required Uint8List bytes,
+  }) async {
+    final id = 'note_$syncId';
+    noteSyncFiles[id] = bytes;
+    return DriveUploadResult(
+      file: DriveBackupFile(
+        id: id,
+        name: 'note_$syncId.fns',
+        size: bytes.length,
+        createdAt: DateTime.now(),
+      ),
+      sha256: sha256.convert(bytes).toString(),
+    );
   }
 
   @override
@@ -4267,4 +4313,399 @@ void main() {
       expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
     },
   );
+
+  test('createBackup recreates a missing sync manifest', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-manifesto');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    await database.setSetting('syncManifestSequence', '5');
+    await database.createNote(
+      title: 'Nota preservada',
+      content: _delta('conteudo'),
+    );
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+
+    expect(await controller.syncNow(session), isFalse);
+    expect(
+      container.read(backupControllerProvider).error,
+      contains('sync manifest is missing'),
+    );
+    expect(drive.manifestBytes, isNull);
+
+    expect(await controller.createBackup(session), isTrue);
+    expect(drive.manifestBytes, isNotNull);
+    expect(drive.snapshots, hasLength(1));
+    final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+        .open(creation.masterKey);
+    expect(manifest.sequence, greaterThan(5));
+    expect(await controller.syncNow(session), isTrue);
+  });
+
+  test('syncNote applies a newer remote note latest-wins without snapshot or conflict copy', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-nota-remota');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final base = DateTime.now().toUtc().subtract(const Duration(hours: 2));
+    final localId = await database.createNote(
+      title: 'Local',
+      content: _delta('versao antiga'),
+      createdAt: base,
+      updatedAt: base,
+    );
+    final syncId = await database.ensureSyncId('note', localId);
+    await NoteSyncBaselines(database).recordCurrentState();
+    await database.updateNoteContent(
+      localId,
+      _delta('versao local'),
+      updatedAt: base.add(const Duration(minutes: 30)),
+    );
+
+    final remoteId = await remote.createNote(
+      title: 'Remota',
+      content: _delta('versao remota'),
+      createdAt: base,
+      updatedAt: base.add(const Duration(hours: 1)),
+    );
+    await remote
+        .into(remote.syncIds)
+        .insertOnConflictUpdate(
+          SyncIdsCompanion.insert(
+            entity: 'note',
+            localId: remoteId,
+            syncId: syncId,
+          ),
+        );
+    final remoteDoc = await SnapshotDocument.captureNote(remote, remoteId);
+    drive.noteSyncFiles['note_$syncId'] = await SnapshotFile.seal(
+      document: remoteDoc,
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    expect(await controller.syncNote(session, localId), isTrue);
+
+    final note = await database.getNote(localId);
+    expect(note?.title, 'Remota');
+    expect(note?.plainText, contains('versao remota'));
+    expect(await database.unresolvedConflictCount(), 0);
+    expect(
+      (await database.allNotes()).where(
+        (item) => item.title.contains('(conflito'),
+      ),
+      isEmpty,
+    );
+    expect(drive.snapshotDownloadCalls, 0);
+    expect(drive.snapshots, isEmpty);
+    expect(drive.deltas, isEmpty);
+    expect(
+      container.read(backupControllerProvider).message,
+      contains('updated from Google Drive'),
+    );
+  });
+
+  test('syncNote uploads only the edited note and replaces a stale remote note file', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-nota-local');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final now = DateTime.now().toUtc();
+    final base = now.subtract(const Duration(hours: 1));
+    final localId = await database.createNote(
+      title: 'Atualizada',
+      content: _delta('versao nova'),
+      createdAt: now,
+      updatedAt: now,
+    );
+    await database.createNote(
+      title: 'Outra nota',
+      content: _delta('outra'),
+      createdAt: now,
+      updatedAt: now,
+    );
+    final syncId = await database.ensureSyncId('note', localId);
+
+    final remoteId = await remote.createNote(
+      title: 'Antiga',
+      content: _delta('versao antiga'),
+      createdAt: base,
+      updatedAt: base,
+    );
+    await remote
+        .into(remote.syncIds)
+        .insertOnConflictUpdate(
+          SyncIdsCompanion.insert(
+            entity: 'note',
+            localId: remoteId,
+            syncId: syncId,
+          ),
+        );
+    final remoteDoc = await SnapshotDocument.captureNote(remote, remoteId);
+    final staleBytes = await SnapshotFile.seal(
+      document: remoteDoc,
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    drive.noteSyncFiles['note_$syncId'] = staleBytes;
+
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    expect(await controller.syncNote(session, localId), isTrue);
+
+    expect(drive.snapshots, isEmpty);
+    expect(drive.snapshotDownloadCalls, 0);
+    expect(drive.deltas, hasLength(1));
+    final deltaDoc = await SnapshotFile.parse(drive.deltas.values.single)
+        .decrypt(creation.masterKey, expectedKind: SnapshotDocumentKind.delta);
+    expect(deltaDoc.notes, hasLength(1));
+    expect(deltaDoc.notes.single['title'], 'Atualizada');
+    expect((await database.getNote(localId))?.revision, 2);
+    final updatedNoteBytes = drive.noteSyncFiles['note_$syncId'];
+    expect(updatedNoteBytes, isNotNull);
+    expect(updatedNoteBytes, isNot(staleBytes));
+    final updatedDoc = await SnapshotFile.parse(updatedNoteBytes!)
+        .decrypt(creation.masterKey, expectedKind: SnapshotDocumentKind.delta);
+    expect(updatedDoc.notes.single['title'], 'Atualizada');
+    final manifest = await SyncManifestFile.parse(drive.manifestBytes!)
+        .open(creation.masterKey);
+    expect(manifest.artifacts, hasLength(1));
+    expect(manifest.artifacts.single.kind, SnapshotDocumentKind.delta);
+  });
+
+  test(
+    'syncNote applies a newer remote tombstone without conflict copy',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final drive = _FakeDrive();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          googleDriveServiceProvider.overrideWithValue(drive),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final creation = await crypto.createVault(password: 'senha-nota-lixeira');
+      final session = VaultSession(
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+      final base = DateTime.now().toUtc().subtract(const Duration(hours: 2));
+      final localId = await database.createNote(
+        title: 'Para lixeira',
+        content: _delta('conteudo'),
+        createdAt: base,
+        updatedAt: base,
+      );
+      final syncId = await database.ensureSyncId('note', localId);
+      final tombstoneDoc = SnapshotDocument(
+        schemaVersion: SnapshotDocument.currentSchemaVersion,
+        createdAt: base,
+        deviceId: 'remote-device',
+        appVersion: '0.22.42',
+        notebooks: const [],
+        notes: const [],
+        tags: const [],
+        noteTags: const [],
+        attachments: const [],
+        settings: const [],
+        syncIds: const [],
+        tombstones: [
+          <String, dynamic>{
+            'entity': 'note',
+            'syncId': syncId,
+            'deletedAt': base.add(const Duration(hours: 1)).toIso8601String(),
+          },
+        ],
+        externalBlobs: true,
+        partial: true,
+        documentKind: SnapshotDocumentKind.delta,
+      );
+      drive.noteSyncFiles['note_$syncId'] = await SnapshotFile.seal(
+        document: tombstoneDoc,
+        metadata: creation.metadata,
+        masterKey: creation.masterKey,
+      );
+
+      await _waitUntilReady(container);
+      final controller = container.read(backupControllerProvider.notifier);
+      expect(await controller.syncNote(session, localId), isTrue);
+      final note = await database.getNote(localId);
+      expect(note?.isTrashed, isTrue);
+      expect(await database.unresolvedConflictCount(), 0);
+      expect(
+        (await database.allNotes()).where(
+          (item) => item.title.contains('(conflito'),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('full sync publishes per-note files for changed notes', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-nota-full');
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final noteId = await database.createNote(
+      title: 'Nota publicada',
+      content: _delta('conteudo full'),
+    );
+    final syncId = await database.ensureSyncId('note', noteId);
+
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    expect(await controller.syncNow(session), isTrue);
+
+    final bytes = drive.noteSyncFiles['note_$syncId'];
+    expect(bytes, isNotNull);
+    final noteDoc = await SnapshotFile.parse(bytes!)
+        .decrypt(creation.masterKey, expectedKind: SnapshotDocumentKind.delta);
+    expect(noteDoc.notes.single['title'], 'Nota publicada');
+  });
+
+  test('syncNote rejects a note file from another vault', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    final remote = AppDatabase(NativeDatabase.memory());
+    final drive = _FakeDrive();
+    addTearDown(database.close);
+    addTearDown(remote.close);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        googleDriveServiceProvider.overrideWithValue(drive),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final crypto = VaultCrypto(
+      memoryKib: 16 * 1024,
+      iterations: 2,
+      parallelism: 1,
+    );
+    final creation = await crypto.createVault(password: 'senha-cofre-a-nota');
+    final otherCreation = await crypto.createVault(
+      password: 'senha-cofre-b-nota',
+    );
+    final session = VaultSession(
+      metadata: creation.metadata,
+      masterKey: creation.masterKey,
+    );
+    final localId = await database.createNote(
+      title: 'Minha nota',
+      content: _delta('local'),
+    );
+    final syncId = await database.ensureSyncId('note', localId);
+    final remoteId = await remote.createNote(
+      title: 'Outra nota',
+      content: _delta('outra'),
+    );
+    await remote
+        .into(remote.syncIds)
+        .insertOnConflictUpdate(
+          SyncIdsCompanion.insert(
+            entity: 'note',
+            localId: remoteId,
+            syncId: syncId,
+          ),
+        );
+    final foreignDoc = await SnapshotDocument.captureNote(remote, remoteId);
+    drive.noteSyncFiles['note_$syncId'] = await SnapshotFile.seal(
+      document: foreignDoc,
+      metadata: otherCreation.metadata,
+      masterKey: otherCreation.masterKey,
+    );
+
+    await _waitUntilReady(container);
+    final controller = container.read(backupControllerProvider.notifier);
+    expect(await controller.syncNote(session, localId), isFalse);
+    expect(
+      container.read(backupControllerProvider).error,
+      contains('another vault'),
+    );
+    final note = await database.getNote(localId);
+    expect(note?.title, 'Minha nota');
+  });
 }

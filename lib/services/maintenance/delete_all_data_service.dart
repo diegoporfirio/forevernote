@@ -48,9 +48,15 @@ class DeleteAllDataService {
       if (deleteCloud) {
         await drive.deleteAllData();
         await drive.verifyAllDataDeleted();
-        // Deleting everything must not leave a live Drive session (desktop
-        // refresh token) behind for the next user of this device.
         await drive.disconnect();
+      } else {
+        // Even a local-only wipe must sign out the local Google Drive session
+        // so refresh tokens / saved sessions do not remain for the next user.
+        try {
+          await drive.disconnect();
+        } catch (_) {
+          // Best effort when Drive is not configured or offline.
+        }
       }
 
       // Cancel scheduled notifications before removing their rows so deleted

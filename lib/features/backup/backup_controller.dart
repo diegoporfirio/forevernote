@@ -4,7 +4,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_config.dart';
 import '../../core/app_providers.dart';
+import '../../core/delta_utils.dart';
 import '../../core/formatting.dart';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
@@ -335,14 +337,28 @@ class BackupController extends Notifier<BackupState> {
   }
 
   Future<void> disconnect() async {
-    await _drive.disconnect();
-    state = state.copyWith(
-      connected: false,
-      accountEmail: null,
-      backups: const [],
-      clearAccount: true,
-      message: AppStrings.tr('Conta desconectada.'),
-    );
+    if (state.busy) {
+      return;
+    }
+    try {
+      await _drive.disconnect();
+    } catch (error) {
+      if (ref.mounted) {
+        state = state.copyWith(error: _describe(error), clearMessage: true);
+      }
+      return;
+    }
+    if (ref.mounted) {
+      state = state.copyWith(
+        connected: false,
+        accountEmail: null,
+        backups: const [],
+        spaceSnapshotBytes: 0,
+        spaceDeltaBytes: 0,
+        clearAccount: true,
+        message: AppStrings.tr('Conta desconectada.'),
+      );
+    }
   }
 
   Future<void> refresh({bool silent = false}) async {
@@ -485,6 +501,15 @@ class BackupController extends Notifier<BackupState> {
         remoteManifest = null;
       }
       token.throwIfCancelled();
+      if (remoteManifest != null) {
+        // Explicit backup may repair a missing manifest, but must still refuse
+        // a rolled-back remote manifest when one is present.
+        await _validateRemoteIntegrity(
+          remoteManifest: remoteManifest,
+          remoteSequence: remoteManifest.sequence,
+          localSequence: await _localManifestSequence(),
+        );
+      }
       await _manifestService.assertRemoteVaultMatches(session);
       _reportProgress(0.08);
       token.throwIfCancelled();
@@ -502,6 +527,7 @@ class BackupController extends Notifier<BackupState> {
       await _drive.uploadVaultMetadata(session.metadata);
       _reportProgress(0.48);
       token.throwIfCancelled();
+      await _manifestService.assertRemoteVaultMatches(session);
       final uploaded = await _uploadSealedWithProgress(
         fileName: SnapshotFile.fileNameFor(now),
         document: document,
@@ -579,335 +605,869 @@ class BackupController extends Notifier<BackupState> {
     });
   }
 
-  Future<bool> syncNow(VaultSession session) async {
-    return _run(VaultOperationKind.sync, (token) async {
-      _reportProgress(0);
-      final now = DateTime.now();
-      final deviceId = await _db.getOrCreateDeviceId();
-      final lastSyncAt = DateTime.tryParse(
-        await _db.getSetting('lastSyncAt') ?? '',
-      );
-      final restoreWatermark = DateTime.tryParse(
-        await _db.getSetting('syncRestoreWatermarkAt') ?? '',
-      );
-      final applied = await _readAppliedDeltas();
-      token.throwIfCancelled();
-      _reportProgress(0.04);
-      final backups = await _drive.listSnapshots();
-      token.throwIfCancelled();
-      _reportProgress(0.08);
-      final deltas = await _drive.listDeltas();
-      token.throwIfCancelled();
-      _reportProgress(0.12);
-      await _importLegacyAppliedDeltas(applied, deltas);
-      final remoteManifest = await _manifestService.readManifest(session);
-      token.throwIfCancelled();
-      final remoteSequence = remoteManifest?.sequence ?? 0;
-      final localSequence = await _localManifestSequence();
-      await _validateRemoteIntegrity(
-        remoteManifest: remoteManifest,
-        remoteSequence: remoteSequence,
-        localSequence: localSequence,
-      );
-      _reportProgress(0.18);
-      bool isListed(DriveBackupFile file, SnapshotDocumentKind kind) {
-        final manifest = remoteManifest;
-        if (manifest == null || !manifest.enforcesArtifacts) {
-          return true;
-        }
-        return manifest.artifactFor(file.id, kind) != null;
+  Future<bool> syncNow(VaultSession session) {
+    return _run(
+      VaultOperationKind.sync,
+      (token) => _syncNowLocked(session, token),
+    );
+  }
+
+  Future<void> _syncNowLocked(
+    VaultSession session,
+    VaultOperationToken token, {
+    Set<String> latestWinsNoteSyncIds = const <String>{},
+  }) async {
+    _reportProgress(0);
+    final now = DateTime.now();
+    final deviceId = await _db.getOrCreateDeviceId();
+    final lastSyncAt = DateTime.tryParse(
+      await _db.getSetting('lastSyncAt') ?? '',
+    );
+    final restoreWatermark = DateTime.tryParse(
+      await _db.getSetting('syncRestoreWatermarkAt') ?? '',
+    );
+    final applied = await _readAppliedDeltas();
+    token.throwIfCancelled();
+    _reportProgress(0.04);
+    final backups = await _drive.listSnapshots();
+    token.throwIfCancelled();
+    _reportProgress(0.08);
+    final deltas = await _drive.listDeltas();
+    token.throwIfCancelled();
+    _reportProgress(0.12);
+    await _importLegacyAppliedDeltas(applied, deltas);
+    final remoteManifest = await _manifestService.readManifest(session);
+    token.throwIfCancelled();
+    final remoteSequence = remoteManifest?.sequence ?? 0;
+    final localSequence = await _localManifestSequence();
+    await _validateRemoteIntegrity(
+      remoteManifest: remoteManifest,
+      remoteSequence: remoteSequence,
+      localSequence: localSequence,
+    );
+    _reportProgress(0.18);
+    bool isListed(DriveBackupFile file, SnapshotDocumentKind kind) {
+      final manifest = remoteManifest;
+      if (manifest == null || !manifest.enforcesArtifacts) {
+        return true;
       }
+      return manifest.artifactFor(file.id, kind) != null;
+    }
 
-      // Unlisted artifacts are never applied: a file can remain unlisted after
-      // an interrupted upload or a concurrent manifest write, and a malicious
-      // provider must not be able to inject one. The owning device republishes
-      // its own unlisted artifacts; readers simply skip them.
-      final listedBackups = backups
-          .where((file) => isListed(file, SnapshotDocumentKind.snapshot))
-          .toList();
-      final pendingDeltas =
-          deltas
-              .where(
-                (delta) =>
-                    !applied.isApplied(delta) &&
-                    !delta.name.startsWith('${deviceId}_') &&
-                    isListed(delta, SnapshotDocumentKind.delta) &&
-                    (restoreWatermark == null ||
-                        (delta.createdAt?.isAfter(restoreWatermark) ?? false)),
-              )
-              .toList()
-            ..sort(_compareDeltas);
-      final mergeResult = SnapshotMergeResult();
-      final latestSnapshot = listedBackups.isNotEmpty
-          ? listedBackups.first
-          : null;
-      final lastOwnSnapshotId = await _db.getSetting('lastOwnSnapshotId');
-      final snapshotIsNewer =
-          latestSnapshot?.createdAt != null &&
-          (lastSyncAt == null ||
-              latestSnapshot!.createdAt!.isAfter(lastSyncAt));
-      final snapshotAfterRestore =
-          restoreWatermark == null ||
-          (latestSnapshot?.createdAt?.isAfter(restoreWatermark) ?? true);
-      // A synced device that already applied (or is about to apply in this
-      // sync) every delta covered by the newest snapshot already has that
-      // state: downloading the whole snapshot again would only waste
-      // bandwidth/disk. New devices (lastSyncAt null) still bootstrap from it.
-      final snapshotArtifact = latestSnapshot == null
-          ? null
-          : remoteManifest?.artifactFor(
-              latestSnapshot.id,
-              SnapshotDocumentKind.snapshot,
-            );
-      final pendingDeltaIds = {for (final delta in pendingDeltas) delta.id};
-      final snapshotCovered =
-          lastSyncAt != null &&
-          snapshotArtifact != null &&
-          snapshotArtifact.coversDeltaIds.isNotEmpty &&
-          snapshotArtifact.coversDeltaIds.every(
-            (id) => applied.ids.contains(id) || pendingDeltaIds.contains(id),
-          );
-      final shouldApplySnapshot =
-          latestSnapshot != null &&
-          snapshotAfterRestore &&
-          latestSnapshot.id != lastOwnSnapshotId &&
-          (lastSyncAt == null || snapshotIsNewer) &&
-          !snapshotCovered;
-
-      // Download, authenticate and validate every remote document before any
-      // local mutation (including recovery point capture).
-      final knownArtifacts = await _readPendingArtifacts();
-      _PreparedSnapshot? preparedSnapshot;
-      if (shouldApplySnapshot) {
-        _reportProgress(0.20);
-        preparedSnapshot = await _prepareRemoteSnapshot(
-          session: session,
-          snapshot: latestSnapshot,
-          localDeviceId: deviceId,
-          manifest: remoteManifest,
-          token: token,
-        );
-        final pendingKey = SyncManifestService.artifactKey(
-          SnapshotDocumentKind.snapshot,
-          latestSnapshot.id,
-        );
-        knownArtifacts[pendingKey] = SyncManifestArtifact(
-          id: latestSnapshot.id,
-          name: latestSnapshot.name,
-          kind: SnapshotDocumentKind.snapshot,
-          sha256: preparedSnapshot.sha256,
-          sequence: 0,
-          coversDeltaIds:
-              preparedSnapshot.parsed?.coversDeltaIds ??
-              knownArtifacts[pendingKey]?.coversDeltaIds ??
-              const [],
-        );
-        _reportProgress(0.36);
-      }
-      final preparedDeltas = <_PreparedDelta>[];
-      final prepareStart = shouldApplySnapshot ? 0.36 : 0.18;
-      for (var index = 0; index < pendingDeltas.length; index++) {
-        final delta = pendingDeltas[index];
-        final prepared = await _prepareRemoteDelta(
-          session: session,
-          delta: delta,
-          manifest: remoteManifest,
-          token: token,
-        );
-        preparedDeltas.add(prepared);
-        knownArtifacts[SyncManifestService.artifactKey(
-          SnapshotDocumentKind.delta,
-          delta.id,
-        )] = SyncManifestArtifact(
-          id: delta.id,
-          name: delta.name,
-          kind: SnapshotDocumentKind.delta,
-          sha256: prepared.sha256,
-          sequence: 0,
-        );
-        _reportProgress(
-          prepareStart +
-              (0.50 - prepareStart) * (index + 1) / pendingDeltas.length,
-        );
-      }
-      _reportProgress(0.50);
-      token.throwIfCancelled();
-
-      // Before replacing any local data, store an encrypted recovery point
-      // inside the database itself.
-      if (shouldApplySnapshot || pendingDeltas.isNotEmpty) {
-        _reportProgress(0.52);
-        token.throwIfCancelled();
-        await RecoveryPointService(_db).capture('Antes de sincronizar');
-        _reportProgress(0.56);
-        token.throwIfCancelled();
-      }
-
-      // New device or a snapshot newer than the last sync: start from the
-      // latest full snapshot before applying deltas.
-      final snapshotParsed = preparedSnapshot?.parsed;
-      if (snapshotParsed != null) {
-        mergeResult.add(
-          await SnapshotMergeService(_db).mergeParsed(snapshotParsed),
-        );
-      }
-      _reportProgress(0.62);
-
-      // Applies deltas from other devices that have not been seen yet.
-      final appliedDeltas = await _applyPreparedDeltas(
-        deviceId: deviceId,
-        preparedDeltas: preparedDeltas,
-        applied: applied,
-        mergeResult: mergeResult,
-        token: token,
-      );
-      _reportProgress(0.68);
-      token.throwIfCancelled();
-
-      if (mergeResult.remindersAdded +
-              mergeResult.remindersUpdated +
-              mergeResult.remindersDeleted >
-          0) {
-        token.throwIfCancelled();
-        try {
-          await ref.read(reminderServiceProvider).rescheduleAll();
-        } catch (error) {
-          // Reminders remain stored; notification scheduling is best effort.
-          NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
-        }
-      }
-      if (mergeResult.totalChanges > 0 || mergeResult.searchTextsUpdated > 0) {
-        token.throwIfCancelled();
-        try {
-          // Merged attachments/images queued pending extraction rows during
-          // the merge; index them now instead of at the next app start.
-          await ref.read(searchIndexServiceProvider).processPending();
-        } catch (error) {
-          // Search indexing is retried on the next sync/start.
-          NonFatalErrors.report(error, context: 'backup:process-pending');
-        }
-      }
-      _reportProgress(0.72);
-      token.throwIfCancelled();
-
-      // Keeps vault.json (public vault metadata) up to date, after proving
-      // the remote vault.json belongs to this vault.
-      await _manifestService.assertRemoteVaultMatches(session);
-      await _drive.uploadVaultMetadata(session.metadata);
-      _reportProgress(0.76);
-      token.throwIfCancelled();
-
-      // Uploads only what changed on this device since the last sync.
-      _reportProgress(0.78);
-      final (deltaDocument, uploadedDelta) = await _uploadLocalDelta(
-        session: session,
-        deviceId: deviceId,
-        now: now,
-        lastSyncAt: lastSyncAt,
-        applied: applied,
-        token: token,
-        knownArtifacts: knownArtifacts,
-        onProgress: (fraction) => _reportRangeProgress(0.78, 0.86, fraction),
-      );
-      _reportProgress(0.86);
-      token.throwIfCancelled();
-
-      // Keeps a recent full snapshot for restoration on a new device.
-      final uploadedBackup = await _uploadSnapshotIfDue(
-        session: session,
-        now: now,
-        backups: backups,
-        token: token,
-        knownArtifacts: knownArtifacts,
-        onProgress: (fraction) => _reportRangeProgress(0.86, 0.94, fraction),
-      );
-      _reportProgress(0.94);
-      token.throwIfCancelled();
-
-      // Seeds baselines for older notes that did not change in this sync.
-      await NoteSyncBaselines(_db)
-          .fillMissing(stableBefore: now.subtract(const Duration(seconds: 2)));
-      token.throwIfCancelled();
-
-      await _persistLegacyAppliedNames(applied);
-      _reportProgress(0.93);
-      // Publish the manifest before any pruning: if pruning fails or the
-      // process dies mid-prune, freshly uploaded artifacts must already be
-      // listed or every other device would skip them forever.
-      final writtenManifest = await _manifestService.writeManifest(
-        session: session,
-        deviceId: deviceId,
-        remoteSequence: remoteSequence,
-        localSequence: localSequence,
-        now: now,
-        token: token,
-        previousManifest: remoteManifest,
-        knownArtifacts: knownArtifacts,
-        appliedDeltas: applied,
-      );
-      _reportProgress(0.96);
-      token.throwIfCancelled();
-      await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
-      await _db.setSetting('restoreSyncPending', '');
-      token.throwIfCancelled();
-      final pruneResult = await _pruneBackups(manifest: writtenManifest);
-      token.throwIfCancelled();
-      final deltaPruneResult = await _pruneDeltas(manifest: writtenManifest);
-      _reportProgress(0.99);
-      final pruneWarnings = <String>[
-        ...pruneResult.errors,
-        ...deltaPruneResult.errors,
-      ];
-      token.throwIfCancelled();
-      final list = pruneResult.files;
-      final summary = mergeResult.totalChanges == 0
-          ? AppStrings.tr(
-              'Sincronização concluída. {count} nota(s) alterada(s) neste aparelho.',
-              args: {'count': deltaDocument?.noteCount ?? 0},
+    // Unlisted artifacts are never applied: a file can remain unlisted after
+    // an interrupted upload or a concurrent manifest write, and a malicious
+    // provider must not be able to inject one. The owning device republishes
+    // its own unlisted artifacts; readers simply skip them.
+    final listedBackups = backups
+        .where((file) => isListed(file, SnapshotDocumentKind.snapshot))
+        .toList();
+    final pendingDeltas =
+        deltas
+            .where(
+              (delta) =>
+                  !applied.isApplied(delta) &&
+                  !delta.name.startsWith('${deviceId}_') &&
+                  isListed(delta, SnapshotDocumentKind.delta) &&
+                  (restoreWatermark == null ||
+                      (delta.createdAt?.isAfter(restoreWatermark) ?? false)),
             )
-          : AppStrings.tr(
-              'Sincronização: +{added} nota(s), {updated} atualizada(s), {deleted} removida(s), {conflicts} conflito(s).',
-              args: {
-                'added': mergeResult.notesAdded,
-                'updated': mergeResult.notesUpdated,
-                'deleted': mergeResult.notesDeleted,
-                'conflicts': mergeResult.conflicts,
-              },
+            .toList()
+          ..sort(_compareDeltas);
+    final mergeResult = SnapshotMergeResult();
+    final latestSnapshot = listedBackups.isNotEmpty
+        ? listedBackups.first
+        : null;
+    final lastOwnSnapshotId = await _db.getSetting('lastOwnSnapshotId');
+    final snapshotIsNewer =
+        latestSnapshot?.createdAt != null &&
+        (lastSyncAt == null || latestSnapshot!.createdAt!.isAfter(lastSyncAt));
+    final snapshotAfterRestore =
+        restoreWatermark == null ||
+        (latestSnapshot?.createdAt?.isAfter(restoreWatermark) ?? true);
+    // A synced device that already applied (or is about to apply in this
+    // sync) every delta covered by the newest snapshot already has that
+    // state: downloading the whole snapshot again would only waste
+    // bandwidth/disk. New devices (lastSyncAt null) still bootstrap from it.
+    final snapshotArtifact = latestSnapshot == null
+        ? null
+        : remoteManifest?.artifactFor(
+            latestSnapshot.id,
+            SnapshotDocumentKind.snapshot,
+          );
+    final pendingDeltaIds = {for (final delta in pendingDeltas) delta.id};
+    final snapshotCovered =
+        lastSyncAt != null &&
+        snapshotArtifact != null &&
+        snapshotArtifact.coversDeltaIds.isNotEmpty &&
+        snapshotArtifact.coversDeltaIds.every(
+          (id) => applied.ids.contains(id) || pendingDeltaIds.contains(id),
+        );
+    final shouldApplySnapshot =
+        latestSnapshot != null &&
+        snapshotAfterRestore &&
+        latestSnapshot.id != lastOwnSnapshotId &&
+        (lastSyncAt == null || snapshotIsNewer) &&
+        !snapshotCovered;
+
+    // Download, authenticate and validate every remote document before any
+    // local mutation (including recovery point capture).
+    final knownArtifacts = await _readPendingArtifacts();
+    _PreparedSnapshot? preparedSnapshot;
+    if (shouldApplySnapshot) {
+      _reportProgress(0.20);
+      preparedSnapshot = await _prepareRemoteSnapshot(
+        session: session,
+        snapshot: latestSnapshot,
+        localDeviceId: deviceId,
+        manifest: remoteManifest,
+        token: token,
+      );
+      final pendingKey = SyncManifestService.artifactKey(
+        SnapshotDocumentKind.snapshot,
+        latestSnapshot.id,
+      );
+      knownArtifacts[pendingKey] = SyncManifestArtifact(
+        id: latestSnapshot.id,
+        name: latestSnapshot.name,
+        kind: SnapshotDocumentKind.snapshot,
+        sha256: preparedSnapshot.sha256,
+        sequence: 0,
+        coversDeltaIds:
+            preparedSnapshot.parsed?.coversDeltaIds ??
+            knownArtifacts[pendingKey]?.coversDeltaIds ??
+            const [],
+      );
+      _reportProgress(0.36);
+    }
+    final preparedDeltas = <_PreparedDelta>[];
+    final prepareStart = shouldApplySnapshot ? 0.36 : 0.18;
+    for (var index = 0; index < pendingDeltas.length; index++) {
+      final delta = pendingDeltas[index];
+      final prepared = await _prepareRemoteDelta(
+        session: session,
+        delta: delta,
+        manifest: remoteManifest,
+        token: token,
+      );
+      preparedDeltas.add(prepared);
+      knownArtifacts[SyncManifestService.artifactKey(
+        SnapshotDocumentKind.delta,
+        delta.id,
+      )] = SyncManifestArtifact(
+        id: delta.id,
+        name: delta.name,
+        kind: SnapshotDocumentKind.delta,
+        sha256: prepared.sha256,
+        sequence: 0,
+      );
+      _reportProgress(
+        prepareStart +
+            (0.50 - prepareStart) * (index + 1) / pendingDeltas.length,
+      );
+    }
+    _reportProgress(0.50);
+    token.throwIfCancelled();
+
+    // Before replacing any local data, store an encrypted recovery point
+    // inside the database itself.
+    if (shouldApplySnapshot || pendingDeltas.isNotEmpty) {
+      _reportProgress(0.52);
+      token.throwIfCancelled();
+      await RecoveryPointService(_db).capture('Antes de sincronizar');
+      _reportProgress(0.56);
+      token.throwIfCancelled();
+    }
+
+    // New device or a snapshot newer than the last sync: start from the
+    // latest full snapshot before applying deltas.
+    final snapshotParsed = preparedSnapshot?.parsed;
+    if (snapshotParsed != null) {
+      mergeResult.add(
+        await SnapshotMergeService(_db).mergeParsed(
+          snapshotParsed,
+          latestWinsNoteSyncIds: latestWinsNoteSyncIds,
+        ),
+      );
+    }
+    _reportProgress(0.62);
+
+    // Applies deltas from other devices that have not been seen yet.
+    final appliedDeltas = await _applyPreparedDeltas(
+      deviceId: deviceId,
+      preparedDeltas: preparedDeltas,
+      applied: applied,
+      mergeResult: mergeResult,
+      token: token,
+      latestWinsNoteSyncIds: latestWinsNoteSyncIds,
+    );
+    _reportProgress(0.68);
+    token.throwIfCancelled();
+
+    if (mergeResult.remindersAdded +
+            mergeResult.remindersUpdated +
+            mergeResult.remindersDeleted >
+        0) {
+      token.throwIfCancelled();
+      try {
+        await ref.read(reminderServiceProvider).rescheduleAll();
+      } catch (error) {
+        // Reminders remain stored; notification scheduling is best effort.
+        NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
+      }
+    }
+    if (mergeResult.totalChanges > 0 || mergeResult.searchTextsUpdated > 0) {
+      token.throwIfCancelled();
+      try {
+        // Merged attachments/images queued pending extraction rows during
+        // the merge; index them now instead of at the next app start.
+        await ref.read(searchIndexServiceProvider).processPending();
+      } catch (error) {
+        // Search indexing is retried on the next sync/start.
+        NonFatalErrors.report(error, context: 'backup:process-pending');
+      }
+    }
+    _reportProgress(0.72);
+    token.throwIfCancelled();
+
+    // Keeps vault.json (public vault metadata) up to date, after proving
+    // the remote vault.json belongs to this vault.
+    await _manifestService.assertRemoteVaultMatches(session);
+    await _drive.uploadVaultMetadata(session.metadata);
+    _reportProgress(0.76);
+    token.throwIfCancelled();
+
+    // Uploads only what changed on this device since the last sync.
+    _reportProgress(0.78);
+    final (deltaDocument, uploadedDelta) = await _uploadLocalDelta(
+      session: session,
+      deviceId: deviceId,
+      now: now,
+      lastSyncAt: lastSyncAt,
+      applied: applied,
+      token: token,
+      knownArtifacts: knownArtifacts,
+      onProgress: (fraction) => _reportRangeProgress(0.78, 0.86, fraction),
+    );
+    if (deltaDocument != null) {
+      await _uploadNoteSyncFilesForDelta(
+        session: session,
+        deltaDocument: deltaDocument,
+        token: token,
+      );
+    }
+    _reportProgress(0.86);
+    token.throwIfCancelled();
+
+    // Keeps a recent full snapshot for restoration on a new device.
+    final uploadedBackup = await _uploadSnapshotIfDue(
+      session: session,
+      now: now,
+      backups: backups,
+      token: token,
+      knownArtifacts: knownArtifacts,
+      onProgress: (fraction) => _reportRangeProgress(0.86, 0.94, fraction),
+    );
+    _reportProgress(0.94);
+    token.throwIfCancelled();
+
+    // Seeds baselines for older notes that did not change in this sync.
+    await NoteSyncBaselines(_db)
+        .fillMissing(stableBefore: now.subtract(const Duration(seconds: 2)));
+    token.throwIfCancelled();
+
+    await _persistLegacyAppliedNames(applied);
+    _reportProgress(0.93);
+    // Publish the manifest before any pruning: if pruning fails or the
+    // process dies mid-prune, freshly uploaded artifacts must already be
+    // listed or every other device would skip them forever.
+    final writtenManifest = await _manifestService.writeManifest(
+      session: session,
+      deviceId: deviceId,
+      remoteSequence: remoteSequence,
+      localSequence: localSequence,
+      now: now,
+      token: token,
+      previousManifest: remoteManifest,
+      knownArtifacts: knownArtifacts,
+      appliedDeltas: applied,
+    );
+    _reportProgress(0.96);
+    token.throwIfCancelled();
+    await _db.setSetting('lastSyncAt', now.toUtc().toIso8601String());
+    await _db.setSetting('restoreSyncPending', '');
+    token.throwIfCancelled();
+    final pruneResult = await _pruneBackups(manifest: writtenManifest);
+    token.throwIfCancelled();
+    final deltaPruneResult = await _pruneDeltas(manifest: writtenManifest);
+    _reportProgress(0.99);
+    final pruneWarnings = <String>[
+      ...pruneResult.errors,
+      ...deltaPruneResult.errors,
+    ];
+    token.throwIfCancelled();
+    final list = pruneResult.files;
+    final summary = mergeResult.totalChanges == 0
+        ? AppStrings.tr(
+            'Sincronização concluída. {count} nota(s) alterada(s) neste aparelho.',
+            args: {'count': deltaDocument?.noteCount ?? 0},
+          )
+        : AppStrings.tr(
+            'Sincronização: +{added} nota(s), {updated} atualizada(s), {deleted} removida(s), {conflicts} conflito(s).',
+            args: {
+              'added': mergeResult.notesAdded,
+              'updated': mergeResult.notesUpdated,
+              'deleted': mergeResult.notesDeleted,
+              'conflicts': mergeResult.conflicts,
+            },
+          );
+    final parts = <String>[
+      summary,
+      if (appliedDeltas > 0)
+        AppStrings.tr(
+          '{count} delta(s) remoto(s) aplicado(s)',
+          args: {'count': appliedDeltas},
+        ),
+      if (uploadedDelta != null) AppStrings.tr('delta local enviado'),
+      if (uploadedBackup != null)
+        AppStrings.tr(
+          'backup completo atualizado ({size})',
+          args: {'size': formatBytes(uploadedBackup.size)},
+        ),
+      if (pruneWarnings.isNotEmpty)
+        AppStrings.tr(
+          'limpeza da nuvem falhou em {count} arquivo(s)',
+          args: {'count': pruneWarnings.length},
+        ),
+      if (_drive.hasDuplicateFolders)
+        AppStrings.tr(
+          'pastas duplicadas detectadas no Drive; usando a mais antiga',
+        ),
+    ];
+    state = state.copyWith(
+      backups: list,
+      connected: true,
+      accountEmail: _drive.accountEmail,
+      lastBackupAt: uploadedBackup != null ? now : state.lastBackupAt,
+      lastSyncAt: now,
+      pendingChanges: false,
+      message: '${parts.join(' • ')}.',
+    );
+    _reportProgress(1);
+  }
+
+  /// Synchronizes only [noteId] (latest write wins, no conflict copies).
+  ///
+  /// Uses the sealed per-note file in Drive's `notes/` folder to download only
+  /// the remote version of this item, and publishes a scoped delta when the
+  /// local version wins so full sync on other devices also receives it.
+  Future<bool> syncNote(VaultSession session, int noteId) {
+    return _run(
+      VaultOperationKind.sync,
+      (token) => _syncNoteLocked(session, noteId, token),
+    );
+  }
+
+  Future<void> _syncNoteLocked(
+    VaultSession session,
+    int noteId,
+    VaultOperationToken token,
+  ) async {
+    _reportProgress(0);
+    final now = DateTime.now();
+    final deviceId = await _db.getOrCreateDeviceId();
+    final note = await _db.getNote(noteId);
+    if (note == null) {
+      throw StateError(AppStrings.tr('A nota não existe mais neste aparelho.'));
+    }
+    final noteSyncId = await _db.ensureSyncId('note', noteId);
+    token.throwIfCancelled();
+    _reportProgress(0.08);
+    final remoteManifest = await _manifestService.readManifest(session);
+    token.throwIfCancelled();
+    final remoteSequence = remoteManifest?.sequence ?? 0;
+    final localSequence = await _localManifestSequence();
+    await _validateRemoteIntegrity(
+      remoteManifest: remoteManifest,
+      remoteSequence: remoteSequence,
+      localSequence: localSequence,
+    );
+    token.throwIfCancelled();
+    _reportProgress(0.16);
+    final restoreWatermarkRaw = await _db.getSetting('syncRestoreWatermarkAt');
+    final restoreWatermarkAt = restoreWatermarkRaw == null
+        ? null
+        : DateTime.tryParse(restoreWatermarkRaw);
+    var remoteFile = await _drive.findNoteSyncFile(noteSyncId);
+    if (remoteFile != null &&
+        restoreWatermarkAt != null &&
+        remoteFile.createdAt != null &&
+        !remoteFile.createdAt!.isAfter(restoreWatermarkAt)) {
+      // Ignore pre-restore remote note files so a restored note is not
+      // overwritten or re-trashed by stale cloud state.
+      remoteFile = null;
+    }
+    token.throwIfCancelled();
+    _reportProgress(0.30);
+    ParsedSnapshotData? remoteData;
+    if (remoteFile != null) {
+      remoteData = await _downloadNoteSyncData(
+        session: session,
+        file: remoteFile,
+        token: token,
+      );
+      _reportProgress(0.55);
+    }
+    token.throwIfCancelled();
+
+    final localBefore = await _db.getNote(noteId);
+    if (localBefore == null) {
+      throw StateError(AppStrings.tr('A nota não existe mais neste aparelho.'));
+    }
+    if (remoteData != null) {
+      final hasForeignNotes = remoteData.notes.any(
+        (item) => item.syncId != noteSyncId,
+      );
+      final hasForeignNoteTombstones = remoteData.tombstones.any(
+        (item) => item.entity == 'note' && item.syncId != noteSyncId,
+      );
+      final hasForeignTemplates = remoteData.templateRows.isNotEmpty;
+      final matchingNotes = remoteData.notes
+          .where((item) => item.syncId == noteSyncId)
+          .length;
+      final matchingTombstones = remoteData.tombstones
+          .where((item) => item.entity == 'note' && item.syncId == noteSyncId)
+          .length;
+      if (hasForeignNotes ||
+          hasForeignNoteTombstones ||
+          hasForeignTemplates ||
+          matchingNotes > 1 ||
+          matchingTombstones > 1 ||
+          matchingNotes + matchingTombstones == 0) {
+        throw const DriveException(
+          'O arquivo de sincronização da nota está inválido.',
+        );
+      }
+    }
+    final remoteNote = remoteData?.notes
+        .where((item) => item.syncId == noteSyncId)
+        .firstOrNull;
+    final remoteTombstoneAt = remoteData?.tombstones
+        .where((item) => item.entity == 'note' && item.syncId == noteSyncId)
+        .map((item) => item.deletedAt)
+        .firstOrNull;
+
+    if (remoteData != null &&
+        (remoteNote != null || remoteTombstoneAt != null)) {
+      bool remoteWins;
+      if (remoteTombstoneAt != null) {
+        remoteWins = !localBefore.updatedAt.isAfter(remoteTombstoneAt);
+      } else {
+        final localHash =
+            await NoteSyncBaselines(_db).currentNoteHash(noteId) ?? '';
+        final remoteHash = _remoteNoteStateHash(remoteNote!);
+        final timeCompare = localBefore.updatedAt.compareTo(
+          remoteNote.updatedAt,
+        );
+        final revisionCompare = localBefore.revision.compareTo(
+          remoteNote.revision,
+        );
+        final hashCompare = localHash.compareTo(remoteHash);
+        if (timeCompare == 0 && revisionCompare == 0 && hashCompare == 0) {
+          _reportProgress(1);
+          state = state.copyWith(
+            connected: true,
+            accountEmail: _drive.accountEmail,
+            message: AppStrings.tr('Nota já está sincronizada.'),
+          );
+          return;
+        }
+        remoteWins =
+            timeCompare < 0 ||
+            (timeCompare == 0 &&
+                (revisionCompare < 0 ||
+                    (revisionCompare == 0 && hashCompare < 0)));
+      }
+      if (remoteWins) {
+        _reportProgress(0.65);
+        final result = await SnapshotMergeService(_db)
+            .mergeParsed(remoteData, latestWinsNoteSyncIds: {noteSyncId});
+        token.throwIfCancelled();
+        if (result.remindersAdded +
+                result.remindersUpdated +
+                result.remindersDeleted >
+            0) {
+          try {
+            await ref.read(reminderServiceProvider).rescheduleAll();
+          } catch (error) {
+            NonFatalErrors.report(
+              error,
+              context: 'backup:reschedule-reminders',
             );
-      final parts = <String>[
-        summary,
-        if (appliedDeltas > 0)
-          AppStrings.tr(
-            '{count} delta(s) remoto(s) aplicado(s)',
-            args: {'count': appliedDeltas},
-          ),
-        if (uploadedDelta != null) AppStrings.tr('delta local enviado'),
-        if (uploadedBackup != null)
-          AppStrings.tr(
-            'backup completo atualizado ({size})',
-            args: {'size': formatBytes(uploadedBackup.size)},
-          ),
-        if (pruneWarnings.isNotEmpty)
-          AppStrings.tr(
-            'limpeza da nuvem falhou em {count} arquivo(s)',
-            args: {'count': pruneWarnings.length},
-          ),
-        if (_drive.hasDuplicateFolders)
-          AppStrings.tr(
-            'pastas duplicadas detectadas no Drive; usando a mais antiga',
-          ),
-      ];
+          }
+        }
+        if (result.totalChanges > 0 || result.searchTextsUpdated > 0) {
+          try {
+            await ref.read(searchIndexServiceProvider).processPending();
+          } catch (error) {
+            NonFatalErrors.report(error, context: 'backup:process-pending');
+          }
+        }
+        _reportProgress(1);
+        state = state.copyWith(
+          connected: true,
+          accountEmail: _drive.accountEmail,
+          message: AppStrings.tr('Nota atualizada do Google Drive.'),
+        );
+        return;
+      }
+    }
+
+    // No per-note file yet (legacy data or a device still on an older build):
+    // if the cloud is ahead, do one full sync for this note with latest-wins
+    // and then create the per-note file so future syncs stay scoped.
+    if (remoteFile == null && remoteSequence > localSequence) {
+      await _syncNowLocked(session, token, latestWinsNoteSyncIds: {noteSyncId});
+      token.throwIfCancelled();
+      if (await _db.getNote(noteId) != null) {
+        await _uploadNoteSyncFileForNote(
+          session: session,
+          noteId: noteId,
+          syncId: noteSyncId,
+          token: token,
+        );
+      }
+      _reportProgress(1);
       state = state.copyWith(
-        backups: list,
         connected: true,
         accountEmail: _drive.accountEmail,
-        lastBackupAt: uploadedBackup != null ? now : state.lastBackupAt,
-        lastSyncAt: now,
-        pendingChanges: false,
-        message: '${parts.join(' • ')}.',
+        message: AppStrings.tr('Nota sincronizada com o Google Drive.'),
       );
-      _reportProgress(1);
-    });
+      return;
+    }
+
+    _reportProgress(0.70);
+    final localNote = await _db.getNote(noteId);
+    if (localNote == null) {
+      throw StateError(AppStrings.tr('A nota não existe mais neste aparelho.'));
+    }
+    var bumpedRevision = false;
+    if (remoteNote != null && localNote.revision <= remoteNote.revision) {
+      // Keep the revision monotonic across devices so a later full sync does
+      // not treat this latest-wins edit as a stale replay.
+      await _db.setNoteRevision(noteId, remoteNote.revision + 1);
+      bumpedRevision = true;
+    }
+    final noteDoc = await SnapshotDocument.captureNote(_db, noteId);
+    token.throwIfCancelled();
+    _reportProgress(0.78);
+    await _uploadNoteSyncFileDocument(
+      session: session,
+      syncId: noteSyncId,
+      document: noteDoc,
+      token: token,
+    );
+    token.throwIfCancelled();
+    _reportProgress(0.86);
+    final needsDelta =
+        bumpedRevision ||
+        await _noteNeedsRegularDeltaUpload(noteId, noteSyncId, localNote);
+    if (needsDelta) {
+      await _publishNoteDelta(
+        session: session,
+        deviceId: deviceId,
+        now: now,
+        document: noteDoc,
+        remoteManifest: remoteManifest,
+        token: token,
+      );
+    }
+    _reportProgress(1);
+    state = state.copyWith(
+      connected: true,
+      accountEmail: _drive.accountEmail,
+      message: AppStrings.tr('Nota enviada para o Google Drive.'),
+    );
+  }
+
+  Future<ParsedSnapshotData> _downloadNoteSyncData({
+    required VaultSession session,
+    required DriveBackupFile file,
+    required VaultOperationToken token,
+  }) async {
+    final opened = await SnapshotFile.openStream(
+      _drive.downloadSnapshotStream(file.id, expectedSize: file.size),
+    );
+    try {
+      if (opened.file.metadata.vaultId != session.metadata.vaultId) {
+        throw const DriveException(
+          'O arquivo de sincronização da nota pertence a outro cofre.',
+        );
+      }
+      if (opened.file.kind != SnapshotDocumentKind.delta) {
+        throw const FormatException(
+          'O arquivo de sincronização da nota é inválido.',
+        );
+      }
+      final document = await opened.decrypt(
+        session.masterKey,
+        expectedKind: SnapshotDocumentKind.delta,
+      );
+      token.throwIfCancelled();
+      if (document.documentKind != SnapshotDocumentKind.delta) {
+        throw const FormatException(
+          'O arquivo de sincronização da nota é inválido.',
+        );
+      }
+      return ParsedSnapshotData.parse(document);
+    } finally {
+      await opened.cancel();
+    }
+  }
+
+  String _remoteNoteStateHash(RemoteNote note) {
+    return NoteSyncBaselines.hashNoteState(
+      title: note.title,
+      content: dehydrateInlineImages(note.content),
+      notebookSyncId: note.notebookSyncId,
+      isPinned: note.isPinned,
+      isTrashed: note.isTrashed,
+      tagSyncIds: note.tagSyncIds,
+      attachmentSignatures: note.attachments.map(
+        (row) => NoteSyncBaselines.attachmentSignature(
+          id: row['id'] as String? ?? '',
+          sha256: row['sha256'] as String? ?? '',
+          name: row['name'] as String? ?? 'anexo',
+          size: row['size'] as int? ?? 0,
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _noteNeedsRegularDeltaUpload(
+    int noteId,
+    String noteSyncId,
+    Note note,
+  ) async {
+    final lastSyncAt = DateTime.tryParse(
+      await _db.getSetting('lastSyncAt') ?? '',
+    );
+    if (lastSyncAt == null ||
+        note.updatedAt.isAfter(
+          lastSyncAt.subtract(const Duration(seconds: 2)),
+        )) {
+      return true;
+    }
+    final baselines = NoteSyncBaselines(_db);
+    final saved = (await baselines.loadBaselines())[noteSyncId];
+    if (saved == null) {
+      return true;
+    }
+    final currentHash = await baselines.currentNoteHash(noteId);
+    return currentHash == null || currentHash != saved.hash;
+  }
+
+  Future<void> _uploadNoteSyncFileDocument({
+    required VaultSession session,
+    required String syncId,
+    required SnapshotDocument document,
+    required VaultOperationToken token,
+  }) async {
+    token.throwIfCancelled();
+    await _ensureDocumentBlobsUploaded(document, session, token);
+    token.throwIfCancelled();
+    final bytes = await SnapshotFile.seal(
+      document: document,
+      metadata: session.metadata,
+      masterKey: session.masterKey,
+    );
+    token.throwIfCancelled();
+    await _drive.uploadNoteSyncFile(syncId: syncId, bytes: bytes);
+  }
+
+  Future<void> _uploadNoteSyncFileForNote({
+    required VaultSession session,
+    required int noteId,
+    required String syncId,
+    required VaultOperationToken token,
+  }) async {
+    if (await _db.getNote(noteId) == null) {
+      return;
+    }
+    final document = await SnapshotDocument.captureNote(_db, noteId);
+    await _uploadNoteSyncFileDocument(
+      session: session,
+      syncId: syncId,
+      document: document,
+      token: token,
+    );
+  }
+
+  Future<void> _uploadNoteSyncFilesForDelta({
+    required VaultSession session,
+    required SnapshotDocument deltaDocument,
+    required VaultOperationToken token,
+  }) async {
+    final syncIdByLocalId = <int, String>{};
+    for (final row in deltaDocument.syncIds) {
+      final entity = row['entity'];
+      final localId = row['localId'];
+      final syncId = row['syncId'];
+      if (entity == 'note' && localId is int && syncId is String) {
+        syncIdByLocalId[localId] = syncId;
+      }
+    }
+    final handled = <String>{};
+    for (final row in deltaDocument.notes) {
+      token.throwIfCancelled();
+      final localId = row['id'];
+      if (localId is! int) {
+        continue;
+      }
+      final syncId = syncIdByLocalId[localId];
+      if (syncId == null || !handled.add(syncId)) {
+        continue;
+      }
+      if (await _db.getNote(localId) == null) {
+        continue;
+      }
+      try {
+        await _uploadNoteSyncFileForNote(
+          session: session,
+          noteId: localId,
+          syncId: syncId,
+          token: token,
+        );
+      } on VaultOperationCancelled {
+        rethrow;
+      } catch (error, stackTrace) {
+        NonFatalErrors.report(
+          error,
+          context: 'backup:note-sync-file',
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    for (final row in deltaDocument.tombstones) {
+      token.throwIfCancelled();
+      if (row['entity'] != 'note') {
+        continue;
+      }
+      final syncId = row['syncId'];
+      if (syncId is! String || syncId.isEmpty || !handled.add(syncId)) {
+        continue;
+      }
+      final deletedAt =
+          DateTime.tryParse(row['deletedAt'] as String? ?? '') ??
+          DateTime.now().toUtc();
+      try {
+        await _uploadNoteSyncTombstoneFile(
+          session: session,
+          syncId: syncId,
+          deletedAt: deletedAt,
+          token: token,
+        );
+      } on VaultOperationCancelled {
+        rethrow;
+      } catch (error, stackTrace) {
+        NonFatalErrors.report(
+          error,
+          context: 'backup:note-sync-file',
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
+
+  Future<void> _uploadNoteSyncTombstoneFile({
+    required VaultSession session,
+    required String syncId,
+    required DateTime deletedAt,
+    required VaultOperationToken token,
+  }) async {
+    token.throwIfCancelled();
+    final document = SnapshotDocument(
+      schemaVersion: SnapshotDocument.currentSchemaVersion,
+      createdAt: DateTime.now().toUtc(),
+      deviceId: await _db.getOrCreateDeviceId(),
+      appVersion: AppConfig.appVersion,
+      notebooks: const [],
+      notes: const [],
+      tags: const [],
+      noteTags: const [],
+      attachments: const [],
+      settings: const [],
+      syncIds: const [],
+      tombstones: [
+        <String, dynamic>{
+          'entity': 'note',
+          'syncId': syncId,
+          'deletedAt': deletedAt.toUtc().toIso8601String(),
+        },
+      ],
+      templates: const [],
+      externalBlobs: true,
+      partial: true,
+      documentKind: SnapshotDocumentKind.delta,
+    );
+    final bytes = await SnapshotFile.seal(
+      document: document,
+      metadata: session.metadata,
+      masterKey: session.masterKey,
+    );
+    token.throwIfCancelled();
+    await _drive.uploadNoteSyncFile(syncId: syncId, bytes: bytes);
+  }
+
+  Future<void> _publishNoteDelta({
+    required VaultSession session,
+    required String deviceId,
+    required DateTime now,
+    required SnapshotDocument document,
+    required SyncManifest? remoteManifest,
+    required VaultOperationToken token,
+  }) async {
+    await _manifestService.assertRemoteVaultMatches(session);
+    final uploaded = await _uploadSealedWithProgress(
+      fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
+      document: document,
+      session: session,
+      snapshot: false,
+      onProgress: (fraction) => _reportRangeProgress(0.86, 0.96, fraction),
+    );
+    token.throwIfCancelled();
+    final artifact = SyncManifestArtifact(
+      id: uploaded.file.id,
+      name: uploaded.file.name,
+      kind: SnapshotDocumentKind.delta,
+      sha256: uploaded.sha256,
+      sequence: 0,
+    );
+    final knownArtifacts = await _readPendingArtifacts();
+    knownArtifacts[SyncManifestService.artifactKey(
+          SnapshotDocumentKind.delta,
+          uploaded.file.id,
+        )] =
+        artifact;
+    await _rememberPendingArtifact(artifact);
+    await NoteSyncBaselines(_db).rememberDocument(document);
+    await _db.recordAppliedDelta(
+      fileId: uploaded.file.id,
+      fileName: uploaded.file.name,
+    );
+    final applied = await _readAppliedDeltas();
+    final localSequence = await _localManifestSequence();
+    await _manifestService.writeManifest(
+      session: session,
+      deviceId: deviceId,
+      remoteSequence: remoteManifest?.sequence ?? 0,
+      localSequence: localSequence,
+      now: now,
+      token: token,
+      previousManifest: remoteManifest,
+      knownArtifacts: knownArtifacts,
+      appliedDeltas: applied,
+    );
+    token.throwIfCancelled();
   }
 
   Future<void> _validateRemoteIntegrity({
@@ -1071,6 +1631,7 @@ class BackupController extends Notifier<BackupState> {
     required AppliedDeltaIndex applied,
     required SnapshotMergeResult mergeResult,
     required VaultOperationToken token,
+    Set<String> latestWinsNoteSyncIds = const <String>{},
   }) async {
     var appliedDeltas = 0;
     for (final prepared in preparedDeltas) {
@@ -1084,7 +1645,10 @@ class BackupController extends Notifier<BackupState> {
         continue;
       }
       mergeResult.add(
-        await SnapshotMergeService(_db).mergeParsed(prepared.parsed),
+        await SnapshotMergeService(_db).mergeParsed(
+          prepared.parsed,
+          latestWinsNoteSyncIds: latestWinsNoteSyncIds,
+        ),
       );
       // Recorded by file ID immediately after the merge commits; replay is
       // idempotent if the process dies between the two steps.
@@ -1137,6 +1701,7 @@ class BackupController extends Notifier<BackupState> {
     );
     onProgress?.call(0.50);
     token.throwIfCancelled();
+    await _manifestService.assertRemoteVaultMatches(session);
     final uploaded = await _uploadSealedWithProgress(
       fileName: '${deviceId}_${now.millisecondsSinceEpoch}.fnec',
       document: deltaDocument,
@@ -1243,6 +1808,7 @@ class BackupController extends Notifier<BackupState> {
     await _drive.uploadVaultMetadata(session.metadata);
     onProgress?.call(0.40);
     token.throwIfCancelled();
+    await _manifestService.assertRemoteVaultMatches(session);
     final uploaded = await _uploadSealedWithProgress(
       fileName: SnapshotFile.fileNameFor(now),
       document: full,
@@ -1973,43 +2539,54 @@ class BackupController extends Notifier<BackupState> {
         ),
       );
     }
+    state = state.copyWith(busy: true, clearError: true, clearMessage: true);
     final coordinator = ref.read(vaultOperationCoordinatorProvider);
-    return coordinator.runExclusive(
-      kind: VaultOperationKind.restore,
-      action: (token) async {
-        state = state.copyWith(
-          busy: true,
-          clearError: true,
-          clearMessage: true,
-        );
-        final operation = ref.read(operationInProgressProvider.notifier);
-        operation.set(true);
-        try {
-          await _recordHealthStart(VaultOperationKind.restore, DateTime.now());
-          final result = await _db.runInternalWrite(() => action(token));
-          await _recordHealthSuccess(
-            VaultOperationKind.restore,
-            DateTime.now(),
-          );
-          return result;
-        } on VaultOperationCancelled {
-          await _recordHealthFailure(
-            VaultOperationKind.restore,
-            AppStrings.tr('Operação cancelada.'),
-          );
-          state = state.copyWith(busy: false);
-          rethrow;
-        } catch (error) {
-          final description = _describe(error);
-          await _recordHealthFailure(VaultOperationKind.restore, description);
-          state = state.copyWith(busy: false, error: description);
-          rethrow;
-        } finally {
-          state = state.copyWith(busy: false);
-          operation.set(false);
-        }
-      },
-    );
+    final operation = ref.read(operationInProgressProvider.notifier);
+    return coordinator
+        .runExclusive(
+          kind: VaultOperationKind.restore,
+          action: (token) async {
+            operation.set(true);
+            try {
+              await _recordHealthStart(
+                VaultOperationKind.restore,
+                DateTime.now(),
+              );
+              final result = await _db.runInternalWrite(() => action(token));
+              await _recordHealthSuccess(
+                VaultOperationKind.restore,
+                DateTime.now(),
+              );
+              return result;
+            } on VaultOperationCancelled {
+              await _recordHealthFailure(
+                VaultOperationKind.restore,
+                AppStrings.tr('Operação cancelada.'),
+              );
+              rethrow;
+            } on RestoreNeedsCredentials {
+              // Normal flow: UI prompts the user for the backup's password.
+              rethrow;
+            } catch (error) {
+              final description = _describe(error);
+              await _recordHealthFailure(
+                VaultOperationKind.restore,
+                description,
+              );
+              if (ref.mounted) {
+                state = state.copyWith(busy: false, error: description);
+              }
+              rethrow;
+            } finally {
+              operation.set(false);
+            }
+          },
+        )
+        .whenComplete(() {
+          if (ref.mounted) {
+            state = state.copyWith(busy: false);
+          }
+        });
   }
 
   /// Downloads, decrypts and restores the newest snapshot into a disposable
@@ -2461,21 +3038,28 @@ class BackupController extends Notifier<BackupState> {
     } on VaultOperationBlocked catch (error) {
       final description = _describe(error);
       await _recordHealthFailure(kind, description);
-      state = state.copyWith(error: description, clearMessage: true);
+      if (ref.mounted) {
+        state = state.copyWith(error: description, clearMessage: true);
+      }
       return false;
     } catch (error) {
-      final lostAuthorization = error is GoogleAuthException && state.connected;
+      final lostAuthorization =
+          error is GoogleAuthException && ref.mounted && state.connected;
       final description = _describe(error);
       await _recordHealthFailure(kind, description);
-      state = state.copyWith(
-        error: description,
-        connected: lostAuthorization ? false : null,
-        clearAccount: lostAuthorization,
-      );
+      if (ref.mounted) {
+        state = state.copyWith(
+          error: description,
+          connected: lostAuthorization ? false : null,
+          clearAccount: lostAuthorization,
+        );
+      }
       return false;
     } finally {
-      state = state.copyWith(busy: false, clearProgress: true);
       operation.set(false);
+      if (ref.mounted) {
+        state = state.copyWith(busy: false, clearProgress: true);
+      }
     }
   }
 
