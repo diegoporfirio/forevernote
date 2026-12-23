@@ -1244,6 +1244,160 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Creates a full copy of [noteId] with a new title.
+  ///
+  /// Copies content, notebook, pinned state, tags, attachments (with fresh
+  /// attachment IDs and remapped inline embeds), extracted attachment text and
+  /// inline-image OCR rows. Reminders and version history are intentionally
+  /// not copied. The duplicate is always active (never trashed).
+  Future<int?> duplicateNote(int noteId, {String? title}) async {
+    return transaction(() async {
+      final source = await getNote(noteId);
+      if (source == null) {
+        return null;
+      }
+      final now = DateTime.now();
+      final trimmedTitle = source.title.trim();
+      final requestedTitle = title?.trim();
+      final duplicateTitle = requestedTitle != null && requestedTitle.isNotEmpty
+          ? requestedTitle
+          : AppStrings.tr(
+              trimmedTitle.isEmpty ? 'Cópia' : '{title} (cópia)',
+              args: {'title': trimmedTitle},
+            );
+
+      final sourceAttachments =
+          await (select(attachments)
+                ..where((row) => row.noteId.equals(noteId))
+                ..orderBy([(row) => OrderingTerm(expression: row.createdAt)]))
+              .get();
+      final attachmentIdMap = <String, String>{
+        for (final row in sourceAttachments) row.id: const Uuid().v4(),
+      };
+      final content = remapAttachmentEmbedIds(source.content, attachmentIdMap);
+      final newId = await into(notes).insert(
+        NotesCompanion.insert(
+          notebookId: Value(source.notebookId),
+          title: Value(duplicateTitle),
+          content: content,
+          plainText: Value(plainTextFromDeltaJson(content)),
+          isPinned: Value(source.isPinned),
+          isTrashed: const Value(false),
+          createdAt: Value(now),
+          updatedAt: Value(now),
+          revision: const Value(1),
+        ),
+      );
+      await ensureSyncId('note', newId);
+
+      final sourceTags = await (select(
+        noteTags,
+      )..where((row) => row.noteId.equals(noteId))).get();
+      if (sourceTags.isNotEmpty) {
+        await batch((batch) {
+          batch.insertAll(noteTags, [
+            for (final tag in sourceTags)
+              NoteTagsCompanion.insert(noteId: newId, tagId: tag.tagId),
+          ]);
+        });
+      }
+
+      for (final attachment in sourceAttachments) {
+        final copyId = attachmentIdMap[attachment.id]!;
+        await into(attachments).insert(
+          AttachmentsCompanion.insert(
+            id: copyId,
+            noteId: newId,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            size: attachment.size,
+            sha256: attachment.sha256,
+            bytes: attachment.bytes,
+            cached: Value(attachment.cached),
+            lastAccessedAt: Value(attachment.lastAccessedAt),
+            createdAt: Value(attachment.createdAt),
+          ),
+        );
+        final extracted =
+            await (select(attachmentTexts)
+                  ..where((row) => row.attachmentId.equals(attachment.id)))
+                .getSingleOrNull();
+        await into(attachmentTexts).insert(
+          AttachmentTextsCompanion.insert(
+            attachmentId: copyId,
+            noteId: newId,
+            content: Value(extracted?.content ?? ''),
+            status: Value(extracted?.status ?? 'pending'),
+            source: Value(extracted?.source ?? ''),
+            pageStarts: Value(extracted?.pageStarts ?? '[]'),
+            updatedAt: Value(extracted?.updatedAt ?? now),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+
+      final sourceImageTexts = await (select(
+        noteImageTexts,
+      )..where((row) => row.noteId.equals(noteId))).get();
+      final copiedHashes = <String>{};
+      for (final row in sourceImageTexts) {
+        copiedHashes.add(row.imageHash);
+        await into(noteImageTexts).insert(
+          NoteImageTextsCompanion.insert(
+            noteId: newId,
+            imageHash: row.imageHash,
+            content: Value(row.content),
+            status: Value(row.status),
+            updatedAt: Value(row.updatedAt),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      for (final hash in inlineImageHashes(content)) {
+        if (copiedHashes.contains(hash)) {
+          continue;
+        }
+        await into(noteImageTexts).insert(
+          NoteImageTextsCompanion.insert(noteId: newId, imageHash: hash),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      await _refreshImageSearchForNote(newId);
+      return newId;
+    });
+  }
+
+  Future<void> _refreshImageSearchForNote(int noteId) async {
+    if (!ftsAvailable) {
+      return;
+    }
+    try {
+      await customStatement('DELETE FROM image_search WHERE note_id = ?', [
+        noteId,
+      ]);
+      final rows =
+          await (select(noteImageTexts)..where(
+                (row) =>
+                    row.noteId.equals(noteId) &
+                    row.status.equals('done') &
+                    row.content.isNotValue(''),
+              ))
+              .get();
+      final body = rows
+          .map((row) => row.content.trim())
+          .where((text) => text.isNotEmpty)
+          .join('\n');
+      if (body.isNotEmpty) {
+        await customStatement(
+          'INSERT INTO image_search(note_id, body) VALUES (?, ?)',
+          [noteId, body],
+        );
+      }
+    } catch (_) {
+      // FTS is optional; the LIKE fallback still works.
+    }
+  }
+
   Future<void> updateNoteContent(
     int id,
     String content, {

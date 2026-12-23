@@ -114,4 +114,69 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });
+
+  testWidgets(
+    'duplicates a single note from its menu and selected notes in bulk',
+    (tester) async {
+      AppStrings.updateLocale(const Locale('pt', 'BR'));
+      addTearDown(() => AppStrings.updateLocale(const Locale('en', 'US')));
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      await database.createNote(title: 'Alpha', content: '[{"insert":"a\\n"}]');
+      await database.createNote(title: 'Beta', content: '[{"insert":"b\\n"}]');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(database)],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            locale: const Locale('pt', 'BR'),
+            supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+            ],
+            home: Scaffold(body: NotesListPanel(onOpenNote: (_) {})),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final alphaTile = find
+          .ancestor(of: find.text('Alpha'), matching: find.byType(InkWell))
+          .first;
+      await tester.tap(
+        find.descendant(
+          of: alphaTile,
+          matching: find.byTooltip('Ações da nota'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Duplicar'), findsOneWidget);
+      await tester.tap(find.text('Duplicar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha (cópia)'), findsOneWidget);
+      expect(find.text('Nota duplicada.'), findsOneWidget);
+
+      await tester.longPress(find.text('Alpha'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Beta'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ações em lote'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Duplicar selecionadas'));
+      await tester.pumpAndSettle();
+
+      final titles = (await database.allNotes())
+          .map((note) => note.title)
+          .toList();
+      expect(titles, contains('Beta (cópia)'));
+      expect(titles.where((title) => title == 'Alpha (cópia)'), hasLength(2));
+      expect(find.text('Notas duplicadas.'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+    },
+  );
 }

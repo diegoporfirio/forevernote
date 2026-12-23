@@ -413,6 +413,45 @@ bool _deltaContainsAttachmentEmbed(
   return false;
 }
 
+/// Rewrites inline attachment/PDF embed IDs in [content] according to [idMap].
+///
+/// Used when duplicating a note: the copy owns independent attachment rows, so
+/// embeds in the copied body must point at the duplicate attachments.
+String remapAttachmentEmbedIds(String content, Map<String, String> idMap) {
+  if (idMap.isEmpty) {
+    return content;
+  }
+  try {
+    final decoded = jsonDecode(content);
+    if (decoded is! List) {
+      return content;
+    }
+    var changed = false;
+    for (final raw in decoded) {
+      if (raw is! Map) {
+        continue;
+      }
+      final insert = raw['insert'];
+      if (insert is! Map) {
+        continue;
+      }
+      for (final type in const [attachmentEmbedType, pdfAttachmentEmbedType]) {
+        final rawId = insert[type];
+        if (rawId is String) {
+          final next = idMap[rawId.trim()];
+          if (next != null && next != rawId) {
+            insert[type] = next;
+            changed = true;
+          }
+        }
+      }
+    }
+    return changed ? jsonEncode(decoded) : content;
+  } catch (_) {
+    return content;
+  }
+}
+
 /// Replaces encrypted embeds with a readable placeholder for export/share.
 String deltaJsonForExport(String content) {
   try {

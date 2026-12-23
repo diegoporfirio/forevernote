@@ -22,6 +22,7 @@ class EditorHeader extends StatelessWidget {
     required this.onTogglePin,
     required this.onSearch,
     required this.onMove,
+    required this.onDuplicate,
     required this.onTags,
     required this.onRemoveTag,
     required this.onExport,
@@ -52,6 +53,7 @@ class EditorHeader extends StatelessWidget {
   final VoidCallback onTogglePin;
   final VoidCallback onSearch;
   final ValueChanged<int?> onMove;
+  final VoidCallback onDuplicate;
   final VoidCallback onTags;
   final ValueChanged<Tag> onRemoveTag;
   final VoidCallback onExport;
@@ -303,6 +305,8 @@ class EditorHeader extends StatelessWidget {
 
   void _handleMoreSelected(String value) {
     switch (value) {
+      case 'duplicate':
+        onDuplicate();
       case 'export':
         onExport();
       case 'export-html':
@@ -332,6 +336,11 @@ class EditorHeader extends StatelessWidget {
 
   List<PopupMenuEntry<String>> _moreItems(BuildContext context) {
     return [
+      if (!note.isTrashed)
+        PopupMenuItem(
+          value: 'duplicate',
+          child: Text(context.tr('Duplicar nota')),
+        ),
       PopupMenuItem(
         value: 'share',
         child: Text(context.tr('Compartilhar nota')),

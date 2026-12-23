@@ -375,6 +375,27 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
 
   Future<void> _retrySave() => _editing.retrySave();
 
+  Future<void> _duplicateNote(Note note) async {
+    if (note.isTrashed || _disposed) {
+      return;
+    }
+    // Flush pending typing/title edits before cloning the database row.
+    await _save();
+    if (!mounted) {
+      return;
+    }
+    if (_editing.saveError != null) {
+      showAppSnack(context, _editing.saveError!, error: true);
+      return;
+    }
+    await duplicateNote(
+      ref,
+      context,
+      note,
+      titleOverride: _titleController.text,
+    );
+  }
+
   Future<bool> _saveBeforeConflict() async {
     if (_disposed) {
       return false;
@@ -1216,6 +1237,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                     onMove: (notebookId) => ref
                         .read(databaseProvider)
                         .setNoteNotebook(note.id, notebookId),
+                    onDuplicate: () => _duplicateNote(note),
                     onTags: () =>
                         showTagPickerDialog(context, ref, note.id, noteTags),
                     onRemoveTag: (tag) => _removeTag(note, tag),

@@ -280,3 +280,55 @@ Future<bool> deleteNotePermanently(
   }
   return true;
 }
+
+/// Default title for a duplicated note, localized for the current UI.
+String duplicatedNoteTitle(BuildContext context, String sourceTitle) {
+  final trimmed = sourceTitle.trim();
+  if (trimmed.isEmpty) {
+    return context.tr('Cópia');
+  }
+  return context.tr('{title} (cópia)', args: {'title': trimmed});
+}
+
+/// Duplicates [note] in the database and selects/opens the copy.
+Future<int?> duplicateNote(
+  WidgetRef ref,
+  BuildContext context,
+  Note note, {
+  String? titleOverride,
+}) async {
+  final database = ref.read(databaseProvider);
+  final title = duplicatedNoteTitle(context, titleOverride ?? note.title);
+  final int? id;
+  try {
+    id = await database.duplicateNote(note.id, title: title);
+  } catch (_) {
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        context.tr('Não foi possível duplicar a nota.'),
+        error: true,
+      );
+    }
+    return null;
+  }
+  if (id == null) {
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        context.tr('Não foi possível duplicar a nota.'),
+        error: true,
+      );
+    }
+    return null;
+  }
+  ref.read(selectedNoteIdProvider.notifier).select(id);
+  if (!context.mounted) {
+    return id;
+  }
+  showAppSnack(context, context.tr('Nota duplicada.'));
+  if (MediaQuery.sizeOf(context).width < 760) {
+    unawaited(context.push('/note/$id'));
+  }
+  return id;
+}

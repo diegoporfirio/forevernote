@@ -145,6 +145,42 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
       await showSelectiveExportDialog(context, ref, selectedNoteIds: ids);
       return;
     }
+    if (action == 'duplicate') {
+      final originals = selected.where((note) => !note.isTrashed).toList();
+      if (originals.isEmpty) {
+        _exitSelection();
+        return;
+      }
+      final database = ref.read(databaseProvider);
+      try {
+        for (final note in originals) {
+          await database.duplicateNote(
+            note.id,
+            title: duplicatedNoteTitle(context, note.title),
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          showAppSnack(
+            context,
+            context.tr('Não foi possível duplicar a nota.'),
+            error: true,
+          );
+        }
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
+      _exitSelection();
+      showAppSnack(
+        context,
+        originals.length == 1
+            ? context.tr('Nota duplicada.')
+            : context.tr('Notas duplicadas.'),
+      );
+      return;
+    }
     final service = ref.read(notesBulkActionsProvider);
     final snapshots = await service.snapshot(ids);
     if (!mounted) {
@@ -432,6 +468,11 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                             value: 'move',
                             child: Text(context.tr('Mover selecionadas')),
                           ),
+                          if (selectedNotes.any((note) => !note.isTrashed))
+                            PopupMenuItem(
+                              value: 'duplicate',
+                              child: Text(context.tr('Duplicar selecionadas')),
+                            ),
                           PopupMenuItem(
                             value: 'tags',
                             child: Text(context.tr('Adicionar tags')),
@@ -673,6 +714,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                           onTogglePin: () =>
                               ref.read(databaseProvider).togglePinned(note),
                           onMove: () => moveNoteToNotebook(ref, context, note),
+                          onDuplicate: () => duplicateNote(ref, context, note),
                           onTrash: () => toggleNoteTrash(ref, context, note),
                           onDelete: () =>
                               deleteNotePermanently(ref, context, note),
@@ -810,6 +852,7 @@ class _NoteListItem extends ConsumerWidget {
     required this.onToggleSelect,
     required this.onTogglePin,
     required this.onMove,
+    required this.onDuplicate,
     required this.onTrash,
     required this.onDelete,
   });
@@ -826,6 +869,7 @@ class _NoteListItem extends ConsumerWidget {
   final VoidCallback onToggleSelect;
   final VoidCallback onTogglePin;
   final VoidCallback onMove;
+  final VoidCallback onDuplicate;
   final VoidCallback onTrash;
   final VoidCallback onDelete;
 
@@ -932,6 +976,8 @@ class _NoteListItem extends ConsumerWidget {
                             onTogglePin();
                           case 'move':
                             onMove();
+                          case 'duplicate':
+                            onDuplicate();
                           case 'trash':
                           case 'restore':
                             onTrash();
@@ -956,6 +1002,11 @@ class _NoteListItem extends ConsumerWidget {
                           PopupMenuItem(
                             value: 'move',
                             child: Text(context.tr('Mover para caderno')),
+                          ),
+                        if (!note.isTrashed)
+                          PopupMenuItem(
+                            value: 'duplicate',
+                            child: Text(context.tr('Duplicar')),
                           ),
                         if (note.isTrashed)
                           PopupMenuItem(

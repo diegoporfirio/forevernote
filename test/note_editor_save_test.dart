@@ -283,4 +283,54 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });
+
+  testWidgets('duplicate note saves pending typing and creates the copy', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Original',
+      content: _delta('conteúdo original'),
+    );
+    await _pumpEditor(tester, database: database, noteId: noteId);
+
+    await tester.enterText(
+      find.byKey(const Key('note-title-field')),
+      'Editado antes de duplicar',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Mais ações'));
+    await tester.pumpAndSettle();
+    expect(find.text('Duplicar nota'), findsOneWidget);
+    await tester.tap(find.text('Duplicar nota'));
+    await tester.pump();
+
+    Note? copy;
+    await tester.runAsync(() async {
+      for (var attempt = 0; attempt < 150 && copy == null; attempt++) {
+        final notes = await database.allNotes();
+        for (final note in notes) {
+          if (note.title == 'Editado antes de duplicar (cópia)') {
+            copy = note;
+            break;
+          }
+        }
+        if (copy == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
+    });
+    expect(copy, isNotNull);
+    expect(copy!.content, contains('conteúdo original'));
+    expect(
+      (await database.getNote(noteId))?.title,
+      'Editado antes de duplicar',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nota duplicada.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
 }

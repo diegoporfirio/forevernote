@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.39] - 2026-12-22
+
+### Added
+
+- Duplicate notes: use “Duplicar” in a note’s menu, “Duplicar nota” in the
+  editor menu, or “Duplicar selecionadas” in the bulk actions menu. The copy
+  keeps the title with a localized “(cópia)/(copy)” suffix, body content,
+  notebook, pinned state, tags, attachments with fresh IDs and remapped inline
+  attachment/PDF embeds, extracted attachment text, and inline-image OCR rows.
+  Reminders and version history are not copied, and trashed notes are hidden
+  from the duplicate actions.
+- Version bumped to `0.22.39+65`.
+
 ## [0.22.38] - 2026-12-22
 
 ### Fixed

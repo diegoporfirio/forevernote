@@ -468,7 +468,7 @@ void main() {
       schemaVersion: SnapshotDocument.currentSchemaVersion,
       createdAt: DateTime.utc(2026, 12, 19),
       deviceId: 'device-progress',
-      appVersion: '0.22.38',
+      appVersion: '0.22.39',
       notebooks: const [],
       notes: [
         {
