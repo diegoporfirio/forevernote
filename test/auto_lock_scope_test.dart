@@ -276,4 +276,91 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });
+
+  testWidgets('does not lock on inactivity while an operation is running', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    await database.setSetting('autoLockMinutes', '1');
+    await database.setSetting('autoLockOnBackground', 'false');
+    final fakeVault = _FakeVaultController();
+    final fakeOperation = _FakeOperationController(false);
+    addTearDown(() => tester.runAsync(database.close));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(() => fakeVault),
+          operationInProgressProvider.overrideWith(() => fakeOperation),
+        ],
+        child: const MaterialApp(
+          home: AutoLockScope(child: Text('conteúdo do cofre')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.pump(const Duration(seconds: 30));
+    fakeOperation.set(true);
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 2));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fakeVault.lockCalled, isFalse);
+
+    // Finishing in the foreground restarts the idle countdown.
+    fakeOperation.set(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fakeVault.lockCalled, isFalse);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fakeVault.lockCalled, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('background hard cap never closes the database mid-operation', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    await database.setSetting('autoLockMinutes', '10');
+    await database.setSetting('autoLockOnBackground', 'true');
+    final fakeVault = _FakeVaultController();
+    final fakeOperation = _FakeOperationController(true);
+    addTearDown(() async {
+      await _setLifecycle(tester, AppLifecycleState.resumed);
+      await tester.runAsync(database.close);
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          vaultControllerProvider.overrideWith(() => fakeVault),
+          operationInProgressProvider.overrideWith(() => fakeOperation),
+        ],
+        child: const MaterialApp(
+          home: AutoLockScope(child: Text('conteúdo do cofre')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await _setLifecycle(tester, AppLifecycleState.hidden);
+    await tester.pump(const Duration(minutes: 6));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fakeVault.lockCalled, isFalse);
+
+    fakeOperation.set(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fakeVault.lockCalled, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
 }

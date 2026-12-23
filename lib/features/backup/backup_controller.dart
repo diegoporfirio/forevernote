@@ -8,6 +8,7 @@ import '../../core/app_providers.dart';
 import '../../core/formatting.dart';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
+import '../../data/database_lifecycle.dart';
 import '../../data/restore_staging.dart';
 import '../../data/vault_database_installer.dart';
 import '../../l10n/app_strings.dart';
@@ -1613,6 +1614,10 @@ class BackupController extends Notifier<BackupState> {
     }
 
     if (adopted) {
+      // First-run restore on native runs with the bootstrap database already
+      // suspended; reopen it before writing. (Web uses the separate installer
+      // path above and never touches this database.)
+      await _ensureRestoreDatabaseOpen(installer);
       // On native the single database is shared by all vaults. Replace its
       // contents first (atomic transaction) and only then swap vault
       // metadata/session; recovery points from the previous vault must never
@@ -1658,6 +1663,7 @@ class BackupController extends Notifier<BackupState> {
       }
       token.throwIfCancelled();
     } else {
+      await _ensureRestoreDatabaseOpen(installer);
       token.throwIfCancelled();
       await RecoveryPointService(_db).capture('Antes de restaurar backup');
       token.throwIfCancelled();
@@ -1689,6 +1695,29 @@ class BackupController extends Notifier<BackupState> {
     return adopted &&
         (installer.requiresSeparateDatabase ||
             (_db.isClosed && installer.canInstallSeparateDatabase));
+  }
+
+  /// Reopens the native database when a first-run/adopted restore starts
+  /// while the bootstrap database is suspended. Reopening falls back to the
+  /// OS-stored database key (independent from the vault password) and swaps
+  /// the provider to the fresh connection.
+  Future<void> _ensureRestoreDatabaseOpen(
+    VaultDatabaseInstaller installer,
+  ) async {
+    if (!ref.read(databaseProvider).isClosed) {
+      return;
+    }
+    if (installer.canInstallSeparateDatabase) {
+      return;
+    }
+    await DatabaseLifecycle.instance.resume();
+    if (ref.read(databaseProvider).isClosed) {
+      throw VaultUnlockException(
+        AppStrings.tr(
+          'Não foi possível abrir o banco local para restaurar o backup. Tente novamente.',
+        ),
+      );
+    }
   }
 
   Future<Uint8List?> _resolveRestoreMasterKey({
@@ -1826,6 +1855,7 @@ class BackupController extends Notifier<BackupState> {
         );
         final ({int notes, int attachments}) counts;
         if (adopted) {
+          await _ensureRestoreDatabaseOpen(installer);
           // Native adopted restore: snapshot the current contents first so
           // a failed vault adoption can roll back (same contract as the
           // in-memory path).
@@ -1868,6 +1898,7 @@ class BackupController extends Notifier<BackupState> {
             rethrow;
           }
         } else {
+          await _ensureRestoreDatabaseOpen(installer);
           token.throwIfCancelled();
           await RecoveryPointService(_db).capture('Antes de restaurar backup');
           token.throwIfCancelled();

@@ -188,7 +188,7 @@ Future<Uint8List> _makeSealedBackup() async {
       schemaVersion: SnapshotDocument.currentSchemaVersion,
       createdAt: DateTime.utc(2026, 12, 19),
       deviceId: 'device-restore',
-      appVersion: '0.22.39',
+      appVersion: '0.22.40',
       notebooks: const [],
       notes: const [],
       tags: const [],
@@ -362,7 +362,7 @@ void main() {
         find.widgetWithText(TextField, 'Chave de recuperação'),
         'CHAVE-RECUPERACAO',
       );
-      controller.restoreError = Exception('chave inválida');
+      controller.restoreError = StateError('chave inválida');
       await tester.tap(find.text('Restaurar este backup'));
       await tester.pumpAndSettle();
       expect(controller.restoreCalls, hasLength(1));

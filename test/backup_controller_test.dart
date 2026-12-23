@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/delta_utils.dart';
 import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/data/database_lifecycle.dart';
 import 'package:forevernote/data/vault_database_installer.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/security/vault_crypto.dart';
@@ -494,6 +495,21 @@ class _FakeVaultDatabaseInstaller implements VaultDatabaseInstaller {
     reloadCalls++;
   }
 }
+
+class _SwitchableDatabase extends Notifier<AppDatabase> {
+  late AppDatabase current;
+
+  @override
+  AppDatabase build() => current;
+
+  void swap(AppDatabase next) {
+    current = next;
+    state = next;
+  }
+}
+
+final _switchableDatabaseProvider =
+    NotifierProvider<_SwitchableDatabase, AppDatabase>(_SwitchableDatabase.new);
 
 Future<void> _waitUntilReady(ProviderContainer container) async {
   for (var attempt = 0; attempt < 200; attempt++) {
@@ -4042,6 +4058,96 @@ void main() {
         progress.where((value) => value > 0.86 && value < 0.94).toSet().length,
         greaterThanOrEqualTo(3),
       );
+    },
+  );
+
+  test(
+    'native onboarding restore reopens a suspended bootstrap database',
+    () async {
+      final lifecycle = DatabaseLifecycle.instance;
+      lifecycle.resetForTest();
+      addTearDown(lifecycle.resetForTest);
+      final initial = AppDatabase(NativeDatabase.memory());
+      AppDatabase? fresh;
+      addTearDown(() async {
+        if (!initial.isClosed) {
+          await initial.close();
+        }
+        if (fresh != null && !fresh!.isClosed) {
+          await fresh!.close();
+        }
+      });
+      final remote = AppDatabase(NativeDatabase.memory());
+      addTearDown(remote.close);
+      final drive = _FakeDrive();
+      final storage = _FakeVaultStorage();
+      final installer = _FakeVaultDatabaseInstaller(
+        requiresSeparateDatabase: false,
+        canInstallSeparateDatabase: false,
+      );
+      final notifier = _SwitchableDatabase()..current = initial;
+      var reopenCalls = 0;
+      lifecycle.register(
+        close: () async {
+          if (!initial.isClosed) {
+            await initial.close();
+          }
+        },
+        reopen: () async {
+          reopenCalls++;
+          fresh = AppDatabase(NativeDatabase.memory());
+          notifier.swap(fresh!);
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [
+          _switchableDatabaseProvider.overrideWith(() => notifier),
+          databaseProvider.overrideWith(
+            (ref) => ref.watch(_switchableDatabaseProvider),
+          ),
+          googleDriveServiceProvider.overrideWithValue(drive),
+          vaultStorageProvider.overrideWithValue(storage),
+          vaultDatabaseInstallerProvider.overrideWithValue(installer),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final crypto = VaultCrypto(
+        memoryKib: 16 * 1024,
+        iterations: 2,
+        parallelism: 1,
+      );
+      final vaultB = await crypto.createVault(password: 'senha-onboarding');
+      await remote.createNote(
+        title: 'Restaurada no Android',
+        content: '[{"insert":"conteúdo restaurado\\n"}]',
+      );
+      final bytes = await SnapshotFile.seal(
+        document: await SnapshotDocument.capture(remote),
+        metadata: vaultB.metadata,
+        masterKey: vaultB.masterKey,
+      );
+
+      // Simulate the startup state when the vault is absent: VaultController
+      // suspends (closes) the bootstrap database until a vault exists.
+      await lifecycle.suspend();
+      expect(initial.isClosed, isTrue);
+      expect(reopenCalls, 0);
+
+      final outcome = await container
+          .read(backupControllerProvider.notifier)
+          .restoreBytes(bytes: bytes, password: 'senha-onboarding')
+          .timeout(const Duration(seconds: 20));
+
+      expect(outcome.adoptedVault, isTrue);
+      expect(reopenCalls, 1);
+      expect(fresh, isNotNull);
+      expect(fresh!.isClosed, isFalse);
+      expect(
+        (await fresh!.allNotes()).map((note) => note.title),
+        contains('Restaurada no Android'),
+      );
+      expect(storage.metadata?.vaultId, vaultB.metadata.vaultId);
     },
   );
 }

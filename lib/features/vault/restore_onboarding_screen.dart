@@ -178,7 +178,7 @@ class _RestoreOnboardingScreenState
         );
         Navigator.of(context).pop();
       }
-    } on Exception catch (error) {
+    } catch (error) {
       if (mounted) {
         setState(
           () => _error = AppStrings.tr(

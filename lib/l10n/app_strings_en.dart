@@ -238,6 +238,8 @@ const Map<String, String> englishStrings = <String, String>{
       'Could not confirm your identity.',
   'O desbloqueio rápido demorou demais para responder. Tente novamente ou use a senha.':
       'Quick unlock took too long to respond. Try again or use your password.',
+  'Não foi possível abrir o banco local para restaurar o backup. Tente novamente.':
+      'Could not open the local database to restore the backup. Try again.',
   'Desbloqueio rápido': 'Quick unlock',
   'Trancar': 'Lock',
 

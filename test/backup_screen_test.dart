@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// ignore: depend_on_referenced_packages
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/core/app_theme.dart';
 import 'package:forevernote/data/app_database.dart';
@@ -28,6 +31,39 @@ class _UnlockedVault extends VaultController {
   );
 }
 
+class _MutableVault extends VaultController {
+  _MutableVault(this.metadata, this.masterKey);
+
+  final VaultMetadata metadata;
+  final Uint8List masterKey;
+
+  @override
+  VaultState build() => VaultState(
+    status: VaultStatus.unlocked,
+    metadata: metadata,
+    masterKey: masterKey,
+  );
+
+  void lockNow() {
+    state = VaultState(status: VaultStatus.locked, metadata: metadata);
+  }
+}
+
+class _DelayedFileSelector extends FileSelectorPlatform {
+  final Completer<XFile?> completer = Completer<XFile?>();
+  int openCalls = 0;
+
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) {
+    openCalls++;
+    return completer.future;
+  }
+}
+
 class _FakeBackupController extends BackupController {
   _FakeBackupController(this.initial);
 
@@ -41,6 +77,7 @@ class _FakeBackupController extends BackupController {
   final List<String> deleted = [];
   final List<String> streamBuilds = [];
   int testRestoreCalls = 0;
+  int restoreCalls = 0;
 
   @override
   BackupState build() => initial;
@@ -105,6 +142,18 @@ class _FakeBackupController extends BackupController {
     deleted.add(fileId);
     return true;
   }
+
+  @override
+  Future<RestoreOutcome> restoreBytes({
+    required Uint8List bytes,
+    VaultSession? session,
+    String? password,
+    String? recoveryKey,
+    bool allowPartial = false,
+  }) async {
+    restoreCalls++;
+    throw StateError('restore should not run while locked');
+  }
 }
 
 class _FakeFileBackupService extends FileBackupService {
@@ -168,6 +217,7 @@ Future<ProviderContainer> _pumpBackupScreen(
   required AppDatabase database,
   required BackupController backup,
   FileBackupService? fileBackupService,
+  VaultController? vault,
 }) async {
   tester.view.physicalSize = const Size(900, 2000);
   tester.view.devicePixelRatio = 1;
@@ -179,7 +229,7 @@ Future<ProviderContainer> _pumpBackupScreen(
     overrides: [
       databaseProvider.overrideWithValue(database),
       vaultControllerProvider.overrideWith(
-        () => _UnlockedVault(sessionMetadata, masterKey),
+        () => vault ?? _UnlockedVault(sessionMetadata, masterKey),
       ),
       backupControllerProvider.overrideWith(() => backup),
       if (fileBackupService != null)
@@ -422,4 +472,44 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 20));
   });
+
+  testWidgets(
+    'aborts file restore if the vault locks while the picker is open',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final backup = _FakeBackupController(
+        const BackupState(configured: false),
+      );
+      final vault = _MutableVault(_metadata(), Uint8List(32));
+      final selector = _DelayedFileSelector();
+      FileSelectorPlatform.instance = selector;
+      await _pumpBackupScreen(
+        tester,
+        database: database,
+        backup: backup,
+        vault: vault,
+      );
+
+      await tester.ensureVisible(find.text('Restaurar de arquivo'));
+      await tester.tap(find.text('Restaurar de arquivo'));
+      await tester.pump();
+      expect(selector.openCalls, 1);
+
+      // Auto-lock suspends the database while the system picker is on top.
+      vault.lockNow();
+      await tester.pump();
+      selector.completer.complete(
+        XFile.fromData(Uint8List.fromList([1, 2, 3]), path: 'backup.fnec'),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(backup.restoreCalls, 0);
+      expect(find.textContaining('Não foi possível restaurar'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+    },
+  );
 }

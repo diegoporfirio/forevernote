@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.40] - 2026-12-22
+
+### Fixed
+
+- Restoring a backup no longer fails with a Drift “connection was closed”
+  error when the vault locks or suspends the database during the operation.
+  Auto-lock now defers closing the database while restore/sync/backup/delete is
+  running, and backup restore aborts cleanly if the vault locks while a file
+  picker or dialog is open.
+- Native onboarding restore reopens a suspended bootstrap database before
+  writing the restored vault and surfaces restore errors cleanly.
+- Version bumped to `0.22.40+66`.
+
 ## [0.22.39] - 2026-12-22
 
 ### Added

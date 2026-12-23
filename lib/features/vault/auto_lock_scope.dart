@@ -32,6 +32,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
   int _minutes = AutoLockSettingsController.defaultMinutes;
   bool _lockOnBackground = true;
   bool _unlocked = false;
+  bool _operationRunning = false;
   DateTime? _lastActivityAt;
 
   DateTime get _now => widget.now?.call() ?? DateTime.now();
@@ -42,6 +43,7 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChanged);
     _unlocked = ref.read(vaultControllerProvider).isUnlocked;
+    _operationRunning = ref.read(operationInProgressProvider);
     final settings = ref.read(autoLockSettingsProvider).value;
     if (settings != null) {
       _minutes = settings.minutes;
@@ -81,7 +83,8 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
 
   void _scheduleTimer() {
     _timer?.cancel();
-    if (!_unlocked || _minutes <= 0) {
+    _timer = null;
+    if (!_unlocked || _minutes <= 0 || _operationRunning) {
       return;
     }
     final now = _now;
@@ -98,8 +101,23 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
 
   void _lockNow() {
     _timer?.cancel();
+    _timer = null;
     _backgroundTimer?.cancel();
+    _backgroundTimer = null;
     if (!_unlocked) {
+      return;
+    }
+    if (ref.read(operationInProgressProvider)) {
+      // Never close the database while sync/backup/restore/delete is
+      // writing: a suspend in the middle of a transaction leaves the
+      // operation failing with "connection was closed". If the app is in the
+      // background, re-check shortly; the operation-finished listener locks
+      // as soon as the operation actually ends.
+      final lifecycle = _lastLifecycleState;
+      if (lifecycle == AppLifecycleState.hidden ||
+          lifecycle == AppLifecycleState.paused) {
+        _backgroundTimer = Timer(const Duration(minutes: 1), _lockNow);
+      }
       return;
     }
     _unlocked = false;
@@ -153,17 +171,33 @@ class _AutoLockScopeState extends ConsumerState<AutoLockScope> {
       },
     );
     ref.listen<bool>(operationInProgressProvider, (previous, next) {
+      _operationRunning = next;
+      if (next) {
+        // Pause the inactivity timer for the duration of the operation so a
+        // long restore/sync is never interrupted by closing the database.
+        _timer?.cancel();
+        _timer = null;
+        return;
+      }
+      if (!_unlocked) {
+        return;
+      }
       // The background grace exists only so a long operation is not
-      // interrupted. The moment it finishes while the app is still in
-      // the background, lock right away instead of leaving the vault
+      // interrupted. The moment it finishes while the app is still in the
+      // background, lock right away instead of leaving the vault
       // unlocked until the hard-cap timer fires.
-      if (previous == true && !next && _unlocked && _lockOnBackground) {
+      if (previous == true && _lockOnBackground) {
         final lifecycle = _lastLifecycleState;
         if (lifecycle == AppLifecycleState.hidden ||
             lifecycle == AppLifecycleState.paused) {
           _lockNow();
+          return;
         }
       }
+      // Foreground operation ended: restart the idle countdown instead of
+      // locking immediately after a long restore/backup.
+      _lastActivityAt = _now;
+      _scheduleTimer();
     });
     ref.listen<AsyncValue<AutoLockSettings>>(autoLockSettingsProvider, (
       previous,

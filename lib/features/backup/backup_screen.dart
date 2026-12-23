@@ -269,6 +269,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (file == null || !mounted) {
       return;
     }
+    // The system picker can background the app long enough for auto-lock to
+    // close the database. Abort instead of restoring through a closed handle.
+    if (!ref.read(vaultControllerProvider).isUnlocked) {
+      return;
+    }
     try {
       final length = await file.length();
       if (length > SnapshotFile.defaultMaxDecodedBytes) {
@@ -310,6 +315,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       destructive: true,
     );
     if (!confirmed || !mounted) {
+      return;
+    }
+    if (!ref.read(vaultControllerProvider).isUnlocked) {
       return;
     }
     final currentSession = ref.read(vaultControllerProvider).session;
@@ -383,6 +391,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (credentials == null) {
         throw const _RestoreCancelled();
       }
+      if (!ref.read(vaultControllerProvider).isUnlocked) {
+        throw const _RestoreCancelled();
+      }
       return _restoreRemoteStreaming(
         file,
         session: session,
@@ -410,6 +421,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (!confirmed) {
         throw const _RestoreCancelled();
       }
+      if (!ref.read(vaultControllerProvider).isUnlocked) {
+        throw const _RestoreCancelled();
+      }
       return _restoreRemoteStreaming(
         file,
         session: session,
@@ -435,6 +449,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
+    if (!mounted || !ref.read(vaultControllerProvider).isUnlocked) {
+      return;
+    }
     var partialConfirmed = false;
     if (parsed.partial) {
       // A selective export contains only part of a vault; restoring it as a
@@ -468,6 +485,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       }
     }
 
+    if (!mounted || !ref.read(vaultControllerProvider).isUnlocked) {
+      return;
+    }
     final currentSession = ref.read(vaultControllerProvider).session;
     setState(() => _restoring = true);
     try {
@@ -483,6 +503,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           builder: (context) => const _RestoreCredentialsDialog(),
         );
         if (credentials == null) {
+          return;
+        }
+        if (!mounted || !ref.read(vaultControllerProvider).isUnlocked) {
           return;
         }
         outcome = await _tryRestore(
