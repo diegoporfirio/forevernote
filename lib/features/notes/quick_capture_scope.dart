@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../l10n/app_strings.dart';
 import '../../services/quick_capture_service.dart';
 import '../../services/service_providers.dart';
+import '../home/home_providers.dart';
 import 'capture_url_cleaner.dart';
 import 'notes_providers.dart';
 
@@ -83,6 +84,7 @@ class _QuickCaptureScopeState extends ConsumerState<QuickCaptureScope> {
       }
       final wide = MediaQuery.sizeOf(context).width >= 760;
       final router = GoRouter.of(context);
+      ref.read(homeVisibleProvider.notifier).hideHome();
       ref.read(selectedNoteIdProvider.notifier).select(id);
       if (!wide) {
         router.go('/note/$id');

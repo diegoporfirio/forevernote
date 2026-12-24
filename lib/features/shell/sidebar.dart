@@ -51,6 +51,7 @@ class Sidebar extends ConsumerWidget {
       return;
     }
     ref.read(notesFilterProvider.notifier).selectNotebook(id);
+    ref.read(homeVisibleProvider.notifier).hideHome();
     if (!context.mounted) {
       return;
     }
@@ -150,6 +151,7 @@ class Sidebar extends ConsumerWidget {
       return;
     }
     ref.read(notesFilterProvider.notifier).selectTag(tag.id);
+    ref.read(homeVisibleProvider.notifier).hideHome();
     if (!context.mounted) {
       return;
     }
@@ -206,6 +208,7 @@ class Sidebar extends ConsumerWidget {
     final notebooks = notebooksAsync.value ?? const [];
     final tags = ref.watch(tagsProvider).value ?? const [];
     final backup = ref.watch(backupControllerProvider);
+    final homeVisible = ref.watch(homeVisibleProvider);
 
     return Container(
       color: palette.sidebar,
@@ -217,7 +220,17 @@ class Sidebar extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 22, 16, 14),
               child: Row(
                 children: [
-                  const AppLogo(markSize: 34, fontSize: 20),
+                  Tooltip(
+                    message: context.tr('Início'),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        ref.read(homeVisibleProvider.notifier).showHome();
+                        _afterNavigate(context);
+                      },
+                      child: const AppLogo(markSize: 34, fontSize: 20),
+                    ),
+                  ),
                   const Spacer(),
                   IconButton(
                     tooltip: context.tr('Ir para a nota'),
@@ -250,32 +263,45 @@ class Sidebar extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 children: [
                   _NavItem(
+                    icon: Icons.home_outlined,
+                    label: context.tr('Início'),
+                    selected: homeVisible,
+                    onTap: () {
+                      ref.read(homeVisibleProvider.notifier).showHome();
+                      _afterNavigate(context);
+                    },
+                  ),
+                  _NavItem(
                     icon: Icons.notes_outlined,
                     label: context.tr('Todas as notas'),
                     selected:
+                        !homeVisible &&
                         filter.view == NotesView.all &&
                         filter.notebookId == null &&
                         filter.tagId == null,
                     onTap: () {
                       ref.read(notesFilterProvider.notifier).showAll();
+                      ref.read(homeVisibleProvider.notifier).hideHome();
                       _afterNavigate(context);
                     },
                   ),
                   _NavItem(
                     icon: Icons.push_pin_outlined,
                     label: context.tr('Fixadas'),
-                    selected: filter.view == NotesView.pinned,
+                    selected: !homeVisible && filter.view == NotesView.pinned,
                     onTap: () {
                       ref.read(notesFilterProvider.notifier).showPinned();
+                      ref.read(homeVisibleProvider.notifier).hideHome();
                       _afterNavigate(context);
                     },
                   ),
                   _NavItem(
                     icon: Icons.delete_outline,
                     label: context.tr('Lixeira'),
-                    selected: filter.view == NotesView.trash,
+                    selected: !homeVisible && filter.view == NotesView.trash,
                     onTap: () {
                       ref.read(notesFilterProvider.notifier).showTrash();
+                      ref.read(homeVisibleProvider.notifier).hideHome();
                       _afterNavigate(context);
                     },
                   ),
@@ -314,11 +340,13 @@ class Sidebar extends ConsumerWidget {
                   for (final notebook in notebooks)
                     _NotebookItem(
                       notebook: notebook,
-                      selected: filter.notebookId == notebook.id,
+                      selected:
+                          !homeVisible && filter.notebookId == notebook.id,
                       onTap: () {
                         ref
                             .read(notesFilterProvider.notifier)
                             .selectNotebook(notebook.id);
+                        ref.read(homeVisibleProvider.notifier).hideHome();
                         _afterNavigate(context);
                       },
                       onRename: () => _renameNotebook(context, ref, notebook),
@@ -382,11 +410,14 @@ class Sidebar extends ConsumerWidget {
                           for (final tag in tags)
                             _TagChip(
                               tag: tag,
-                              selected: filter.tagId == tag.id,
+                              selected: !homeVisible && filter.tagId == tag.id,
                               onTap: () {
                                 ref
                                     .read(notesFilterProvider.notifier)
                                     .selectTag(tag.id);
+                                ref
+                                    .read(homeVisibleProvider.notifier)
+                                    .hideHome();
                                 _afterNavigate(context);
                               },
                               onDelete: () => _deleteTag(context, ref, tag),

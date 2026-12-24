@@ -114,6 +114,7 @@ class _ReminderScopeState extends ConsumerState<ReminderScope> {
     if (!mounted || !ref.read(vaultControllerProvider).isUnlocked) {
       return;
     }
+    ref.read(homeVisibleProvider.notifier).hideHome();
     ref.read(selectedNoteIdProvider.notifier).select(noteId);
     final wide = MediaQuery.sizeOf(context).width >= 760;
     context.go(wide ? '/' : '/note/$noteId');

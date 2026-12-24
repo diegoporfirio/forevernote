@@ -8,6 +8,7 @@ import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import '../../services/service_providers.dart';
 import '../../widgets/dialogs.dart';
+import '../home/home_providers.dart';
 import '../notes/notes_providers.dart';
 import '../notes/reminder_dialog.dart';
 
@@ -374,6 +375,7 @@ class _ReminderCenterTile extends ConsumerWidget {
       if (reminder.message.trim().isNotEmpty) reminder.message.trim(),
     ];
     void openNote() {
+      ref.read(homeVisibleProvider.notifier).hideHome();
       ref.read(selectedNoteIdProvider.notifier).select(reminder.noteId);
       final wide = MediaQuery.sizeOf(context).width >= 760;
       context.go(wide ? '/' : '/note/${reminder.noteId}');

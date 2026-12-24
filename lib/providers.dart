@@ -9,6 +9,8 @@ export 'core/app_providers.dart';
 export 'features/backup/backup_controller.dart';
 export 'features/backup/file_backup_settings.dart';
 export 'features/backup/sync_status.dart';
+export 'features/home/home_checklist.dart';
+export 'features/home/home_providers.dart';
 export 'features/notes/notes_bulk_actions.dart';
 export 'features/notes/notes_providers.dart';
 export 'features/settings/settings_providers.dart';

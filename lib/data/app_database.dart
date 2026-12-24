@@ -1136,6 +1136,52 @@ class AppDatabase extends _$AppDatabase {
     return query.get().then((rows) => rows.map(_projectedNote).toList());
   }
 
+  /// Live count of non-trashed notes for the home dashboard.
+  Stream<int> watchActiveNoteCount() {
+    return customSelect(
+      'SELECT COUNT(*) AS total FROM notes WHERE is_trashed = 0',
+      readsFrom: {notes},
+    ).watchSingle().map((row) => row.read<int>('total'));
+  }
+
+  /// Most recently updated active notes for the home dashboard (metadata only).
+  Stream<List<Note>> watchRecentNotes({int limit = 4}) {
+    final query = selectOnly(notes)
+      ..addColumns([
+        notes.id,
+        notes.notebookId,
+        notes.title,
+        notes.plainText,
+        notes.isPinned,
+        notes.isTrashed,
+        notes.createdAt,
+        notes.updatedAt,
+        notes.revision,
+      ])
+      ..where(notes.isTrashed.equals(false))
+      ..orderBy([
+        OrderingTerm(expression: notes.updatedAt, mode: OrderingMode.desc),
+        OrderingTerm(expression: notes.id, mode: OrderingMode.desc),
+      ])
+      ..limit(limit);
+    return query.watch().map((rows) => rows.map(_projectedNote).toList());
+  }
+
+  /// Active notes whose Delta content may contain open checklist items. The
+  /// SQL filter avoids loading every note body on the home dashboard.
+  Stream<List<Note>> watchNotesWithOpenChecklists() {
+    final query = select(notes)
+      ..where(
+        (row) => row.isTrashed.equals(false) & row.content.like('%unchecked%'),
+      )
+      ..orderBy([
+        (row) =>
+            OrderingTerm(expression: row.updatedAt, mode: OrderingMode.desc),
+        (row) => OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+      ]);
+    return query.watch();
+  }
+
   /// Full rows for notes updated after [since] (or all notes when [since] is
   /// null), including [extraNoteIds] regardless of timestamp.
   Future<List<Note>> notesChangedSince(

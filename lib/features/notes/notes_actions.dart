@@ -43,6 +43,7 @@ Future<int?> createNewNote(WidgetRef ref, BuildContext context) async {
     }
     return null;
   }
+  ref.read(homeVisibleProvider.notifier).hideHome();
   ref.read(selectedNoteIdProvider.notifier).select(id);
   if (context.mounted && MediaQuery.sizeOf(context).width < 760) {
     unawaited(context.push('/note/$id'));
@@ -92,6 +93,7 @@ Future<int?> createNoteFromTemplate(
     }
     return null;
   }
+  ref.read(homeVisibleProvider.notifier).hideHome();
   ref.read(selectedNoteIdProvider.notifier).select(id);
   if (context.mounted && MediaQuery.sizeOf(context).width < 760) {
     unawaited(context.push('/note/$id'));

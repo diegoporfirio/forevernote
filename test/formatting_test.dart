@@ -44,6 +44,43 @@ void main() {
     expect(enFull, contains('2:05 PM'));
   });
 
+  test('home dates format by locale and capitalize the weekday', () {
+    AppStrings.updateLocale(const Locale('pt', 'BR'));
+    expect(
+      formatHomeDate(DateTime(2026, 12, 24)),
+      'Quinta-feira, 24 de dezembro',
+    );
+    AppStrings.updateLocale(const Locale('en', 'US'));
+    expect(formatHomeDate(DateTime(2026, 12, 24)), 'Thursday, December 24');
+  });
+
+  test('reminder due labels use today/tomorrow and short dates', () {
+    final now = DateTime(2026, 12, 24, 10);
+    AppStrings.updateLocale(const Locale('pt', 'BR'));
+    expect(
+      formatReminderDue(DateTime(2026, 12, 24, 18, 5), now: now),
+      'Hoje, 18:05',
+    );
+    expect(
+      formatReminderDue(DateTime(2026, 12, 25, 9), now: now),
+      'Amanhã, 09:00',
+    );
+    expect(
+      formatReminderDue(DateTime(2026, 12, 30, 8, 30), now: now),
+      contains('30'),
+    );
+
+    AppStrings.updateLocale(const Locale('en', 'US'));
+    expect(
+      formatReminderDue(DateTime(2026, 12, 24, 18, 5), now: now),
+      'Today, 6:05 PM',
+    );
+    expect(
+      formatReminderDue(DateTime(2026, 12, 25, 9), now: now),
+      'Tomorrow, 9:00 AM',
+    );
+  });
+
   test('notePreview normalizes whitespace and truncates safely', () {
     expect(notePreview('  hello \n  world  '), 'hello world');
     final long = List.filled(200, 'a').join();

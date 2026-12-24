@@ -6,6 +6,7 @@ import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
+import '../home/home_providers.dart';
 import 'notes_providers.dart';
 
 Future<void> showQuickSwitcherDialog(BuildContext context, WidgetRef ref) {
@@ -42,6 +43,7 @@ class _QuickSwitcherDialogState extends ConsumerState<_QuickSwitcherDialog> {
   void _open(Note note) {
     final wide = MediaQuery.sizeOf(context).width >= 760;
     final router = wide ? null : GoRouter.of(context);
+    ref.read(homeVisibleProvider.notifier).hideHome();
     ref.read(selectedNoteIdProvider.notifier).select(note.id);
     Navigator.of(context).pop();
     if (router != null) {

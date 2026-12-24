@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/app_theme.dart';
 import '../../l10n/app_strings.dart';
 import '../../services/service_providers.dart';
+import '../home/home_providers.dart';
 import 'notes_providers.dart';
 
 Future<void> showQuickCaptureDialog(BuildContext context, WidgetRef ref) {
@@ -70,6 +71,7 @@ class _QuickCaptureDialogState extends ConsumerState<_QuickCaptureDialog> {
       }
       final wide = MediaQuery.sizeOf(context).width >= 760;
       final router = wide ? null : GoRouter.of(context);
+      ref.read(homeVisibleProvider.notifier).hideHome();
       ref.read(selectedNoteIdProvider.notifier).select(id);
       Navigator.of(context).pop();
       if (router != null) {

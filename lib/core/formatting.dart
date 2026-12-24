@@ -32,6 +32,43 @@ String formatNoteTimestamp(DateTime date, {DateTime? now}) {
   return _formatter(pattern, locale).format(local);
 }
 
+/// Formats the home greeting date, capitalized (for example
+/// "Quinta-feira, 24 de dezembro" / "Thursday, December 24").
+String formatHomeDate(DateTime date) {
+  final locale = _dateLocale();
+  final pattern = AppStrings.isPortuguese
+      ? "EEEE, d 'de' MMMM"
+      : 'EEEE, MMMM d';
+  final formatted = _formatter(pattern, locale).format(date.toLocal());
+  if (formatted.isEmpty) {
+    return formatted;
+  }
+  return formatted[0].toUpperCase() + formatted.substring(1);
+}
+
+/// Compact due label for home reminders ("Hoje, 18:00", "Amanhã, 09:00" or a
+/// short localized date and time).
+String formatReminderDue(DateTime date, {DateTime? now}) {
+  final reference = (now ?? DateTime.now()).toLocal();
+  final local = date.toLocal();
+  bool sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+  final locale = _dateLocale();
+  final time = _formatter(
+    AppStrings.isPortuguese ? 'HH:mm' : 'h:mm a',
+    locale,
+  ).format(local);
+  if (sameDay(local, reference)) {
+    return AppStrings.tr('Hoje, {time}', args: {'time': time});
+  }
+  final tomorrow = DateTime(reference.year, reference.month, reference.day + 1);
+  if (sameDay(local, tomorrow)) {
+    return AppStrings.tr('Amanhã, {time}', args: {'time': time});
+  }
+  final pattern = AppStrings.isPortuguese ? "d MMM, HH:mm" : "MMM d, h:mm a";
+  return _formatter(pattern, locale).format(local);
+}
+
 String formatFullDate(DateTime date) {
   final locale = _dateLocale();
   final pattern = AppStrings.isPortuguese

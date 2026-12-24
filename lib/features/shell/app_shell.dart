@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_theme.dart';
+import '../home/home_providers.dart';
+import '../home/home_screen.dart';
 import '../notes/notes_area.dart';
 import '../notes/quick_switcher_dialog.dart';
 import '../notes/quick_capture_dialog.dart';
@@ -23,6 +25,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final palette = context.palette;
     final width = MediaQuery.sizeOf(context).width;
     final showSidebar = width >= 1080;
+    final homeVisible = ref.watch(homeVisibleProvider);
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
@@ -66,10 +69,17 @@ class _AppShellState extends ConsumerState<AppShell> {
                 VerticalDivider(width: 1, thickness: 1, color: palette.divider),
               ],
               Expanded(
-                child: NotesArea(
-                  showSidebarButton: !showSidebar,
-                  onOpenSidebar: () => _scaffoldKey.currentState?.openDrawer(),
-                ),
+                child: homeVisible
+                    ? HomeScreen(
+                        showSidebarButton: !showSidebar,
+                        onOpenSidebar: () =>
+                            _scaffoldKey.currentState?.openDrawer(),
+                      )
+                    : NotesArea(
+                        showSidebarButton: !showSidebar,
+                        onOpenSidebar: () =>
+                            _scaffoldKey.currentState?.openDrawer(),
+                      ),
               ),
             ],
           ),
