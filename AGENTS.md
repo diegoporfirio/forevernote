@@ -73,9 +73,9 @@ fvm flutter test integration_test/app_test.dart -d macos   # UI/flow changes
 
 ## Web builds and Tailscale deployment
 
-- **Whenever the user asks for the web build** (including simply "web"),
-  compile the release web build with the OAuth dart-defines and deploy it to
-  the Tailscale-served site:
+- **Whenever the user asks for the web build** (including simply "web") **or
+  asks to generate versions/release artifacts**, always compile the release web
+  build with the OAuth dart-defines and deploy it to the Tailscale-served site:
   ```bash
   fvm flutter build web --release --dart-define-from-file=dart_defines.json
   rsync -a --delete build/web/ "$HOME/.local/share/forevernote-web/site/"
