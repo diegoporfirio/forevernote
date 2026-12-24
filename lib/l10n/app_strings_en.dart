@@ -1692,4 +1692,16 @@ const Map<String, String> englishStrings = <String, String>{
   '{gb} GB': '{gb} GB',
   'Conecte-se ao Google Drive para baixar este anexo.':
       'Connect to Google Drive to download this attachment.',
+  'Recriar banco local': 'Recreate local database',
+  'Recriar banco local?': 'Recreate local database?',
+  'O arquivo atual do banco local será movido para uma cópia de segurança na pasta de dados e um novo banco vazio será criado. Os backups no Google Drive não são afetados. Depois, você poderá desbloquear e sincronizar ou restaurar um backup (.fnec).': 'The current local database file will be moved to a safety copy in the data folder and a fresh empty database will be created. Backups on Google Drive are not affected. Afterward, you can unlock and sync or restore a backup (.fnec).',
+  'O armazenamento seguro do sistema recusou o acesso à chave (código {code}).':
+      'The system secure storage denied access to the key (code {code}).',
+  'O armazenamento seguro do sistema recusou o acesso à chave do banco local.':
+      'The system secure storage denied access to the local database key.',
+  'SQLCipher não está disponível neste build.':
+      'SQLCipher is not available in this build.',
+  'O armazenamento seguro do sistema não está disponível. Assine o aplicativo para criar a chave do banco local.': 'System secure storage is not available. Sign the app to create the local database key.',
+  'Chave do banco local com tamanho inválido.':
+      'Local database key has an invalid length.',
 };

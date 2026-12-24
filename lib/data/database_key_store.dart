@@ -3,8 +3,9 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MissingPluginException;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../security/macos_keychain_storage.dart';
 
 /// Minimal interface around the OS secure storage so tests can inject read and
 /// write failures without touching platform channels.
@@ -15,20 +16,20 @@ abstract class SecureKeyStorage {
 }
 
 class FlutterSecureKeyStorage implements SecureKeyStorage {
-  const FlutterSecureKeyStorage();
+  const FlutterSecureKeyStorage({this.storage = const PlatformSecureStorage()});
 
-  static const FlutterSecureStorage _storage = FlutterSecureStorage();
+  final PlatformSecureStorage storage;
   static const String _secureKey = 'forevernote.db.key.v1';
 
   @override
-  Future<String?> read() => _storage.read(key: _secureKey);
+  Future<String?> read() => storage.read(key: _secureKey);
 
   @override
   Future<void> write(String value) =>
-      _storage.write(key: _secureKey, value: value);
+      storage.write(key: _secureKey, value: value);
 
   @override
-  Future<void> delete() => _storage.delete(key: _secureKey);
+  Future<void> delete() => storage.delete(key: _secureKey);
 }
 
 /// Stores the local database encryption key.

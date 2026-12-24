@@ -712,11 +712,12 @@ class _TagChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return InkWell(
+      key: ValueKey('sidebar-tag-chip-${tag.id}'),
       borderRadius: BorderRadius.circular(99),
       onTap: onTap,
       onLongPress: onDelete,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.fromLTRB(10, 3.5, 4, 3.5),
         decoration: BoxDecoration(
           color: selected ? palette.highlight : palette.surface,
           borderRadius: BorderRadius.circular(99),
@@ -739,12 +740,12 @@ class _TagChip extends StatelessWidget {
                     : palette.ink,
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
             Tooltip(
               message: context.tr('Excluir tag'),
               child: SizedBox(
-                width: 44,
-                height: 44,
+                width: 20,
+                height: 20,
                 child: InkWell(
                   onTap: onDelete,
                   customBorder: const CircleBorder(),

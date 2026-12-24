@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
+import 'macos_keychain_storage.dart';
 import 'vault_models.dart';
 
 /// Failure reading the vault metadata from secure storage.
@@ -38,9 +39,14 @@ class VaultStorage {
     FlutterSecureStorage? storage,
     this.namespace = 'forevernote.vault',
     this.biometricStorageFactory,
-  }) : _storage = storage ?? const FlutterSecureStorage();
+  }) : _storage = PlatformSecureStorage(
+         primary: storage,
+         // Keep injected fake storages isolated in tests without hitting the
+         // real macOS Login Keychain.
+         useMacOsFallback: storage == null ? null : false,
+       );
 
-  final FlutterSecureStorage _storage;
+  final PlatformSecureStorage _storage;
   final FlutterSecureStorage Function(String namespace)?
   biometricStorageFactory;
   final String namespace;

@@ -37,7 +37,7 @@ class TesseractOcrService implements OcrService {
       return normalized.isEmpty ? null : normalized;
     } on Object catch (error, stackTrace) {
       NonFatalErrors.report(error, context: 'ocr', stackTrace: stackTrace);
-      return null;
+      rethrow;
     } finally {
       if (input != null) {
         await disposeOcrInput(input);

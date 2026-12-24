@@ -10,16 +10,37 @@ import 'attachment_text_extractor.dart';
 
 /// Maintains the full-text index for notes and attachment text.
 class SearchIndexService {
-  SearchIndexService({required this.database, required this.extractor});
+  SearchIndexService({
+    required this.database,
+    required this.extractor,
+    this.now,
+  });
+
+  /// Bumped whenever extraction capabilities improve (e.g. plain-text
+  /// attachments or OCR failure classification). Existing `done` rows are
+  /// preserved; only previously empty `failed`/`unsupported` rows are queued
+  /// once automatically so the user never has to trigger a manual reindex.
+  static const int extractorVersion = 2;
+  static const String extractorVersionSettingKey =
+      'searchIndexExtractorVersion';
+  static const int maxSessionRetriesPerItem = 2;
 
   final AppDatabase database;
   final AttachmentExtractor extractor;
+  final DateTime Function()? now;
 
   bool _initialized = false;
   Future<void>? _pendingRun;
   Future<void>? _inlineRun;
+  Future<void>? _syncRun;
   bool _pendingRequested = false;
   bool _inlineRequested = false;
+  bool _syncRequested = false;
+  bool _syncRetryRequested = false;
+  DateTime? _lastFailureRetryAt;
+  final Map<String, int> _sessionRetries = <String, int>{};
+
+  DateTime get _now => now?.call() ?? DateTime.now();
 
   bool get _isUnavailable =>
       database.isClosed || DatabaseLifecycle.instance.isSuspended;
@@ -32,6 +53,7 @@ class SearchIndexService {
     // that the pending-only drain never revisits. Give them one retry per
     // app launch by resetting failed rows to pending here.
     await _resetTerminalFailures();
+    await _upgradeExtractorIndexIfNeeded();
     await _ensureAttachmentRows();
     await _ensureInlineImageRows();
     await _setupFts();
@@ -39,6 +61,150 @@ class SearchIndexService {
     // (e.g. the inline-image backfill), a later initialize() can retry
     // instead of the session being permanently skipped.
     _initialized = true;
+  }
+
+  /// Incrementally reconciles missing rows, FTS gaps, newly cached blobs, and
+  /// (optionally) transient failures without clearing already-indexed text.
+  Future<void> syncIndex({
+    bool retryFailed = false,
+    Duration retryCooldown = const Duration(minutes: 5),
+  }) {
+    final active = _syncRun;
+    if (active != null) {
+      _syncRequested = true;
+      if (retryFailed) {
+        _syncRetryRequested = true;
+      }
+      return active;
+    }
+    late final Future<void> tracked;
+    final run = _runSyncLoop(
+      initialRetryFailed: retryFailed,
+      retryCooldown: retryCooldown,
+    );
+    tracked = run.whenComplete(() {
+      if (identical(_syncRun, tracked)) {
+        _syncRun = null;
+      }
+    });
+    _syncRun = tracked;
+    return tracked;
+  }
+
+  Future<void> _runSyncLoop({
+    required bool initialRetryFailed,
+    required Duration retryCooldown,
+  }) async {
+    var retryFailed = initialRetryFailed;
+    do {
+      _syncRequested = false;
+      _syncRetryRequested = false;
+      if (_isUnavailable) {
+        return;
+      }
+      if (!_initialized) {
+        await initialize();
+      } else {
+        await _ensureAttachmentRows();
+        await _ensureInlineImageRows();
+        await _repairMissingFtsEntries();
+      }
+      if (_isUnavailable) {
+        return;
+      }
+      if (retryFailed) {
+        await _retryEligibleFailures(cooldown: retryCooldown);
+      }
+      await processPending();
+      retryFailed = _syncRetryRequested;
+    } while (_syncRequested && !_isUnavailable);
+  }
+
+  Future<void> _upgradeExtractorIndexIfNeeded() async {
+    try {
+      final stored = int.tryParse(
+        (await database.getSetting(extractorVersionSettingKey)) ?? '',
+      );
+      if (stored != null && stored >= extractorVersion) {
+        return;
+      }
+      await database.customStatement(
+        "UPDATE attachment_texts SET status = 'pending' "
+        "WHERE status IN ('failed', 'unsupported') AND content = ''",
+      );
+      await database.customStatement(
+        "UPDATE note_image_texts SET status = 'pending' "
+        "WHERE status IN ('failed', 'unsupported') AND content = ''",
+      );
+      await database.setSetting(
+        extractorVersionSettingKey,
+        '$extractorVersion',
+      );
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'search-index:upgrade',
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _retryEligibleFailures({required Duration cooldown}) async {
+    final currentTime = _now;
+    final lastRetry = _lastFailureRetryAt;
+    if (lastRetry != null && currentTime.difference(lastRetry) < cooldown) {
+      return;
+    }
+    _lastFailureRetryAt = currentTime;
+    try {
+      final failedAttachments = await (database.select(
+        database.attachmentTexts,
+      )..where((row) => row.status.equals('failed'))).get();
+      for (final row in failedAttachments) {
+        final key = 'att:${row.attachmentId}';
+        final attempts = _sessionRetries[key] ?? 0;
+        if (attempts >= maxSessionRetriesPerItem) {
+          continue;
+        }
+        final attachment = await database.getAttachment(
+          row.attachmentId,
+          allowRemoteFetch: false,
+        );
+        if (attachment == null ||
+            !attachment.cached ||
+            (attachment.size > 0 && attachment.bytes.isEmpty)) {
+          continue;
+        }
+        _sessionRetries[key] = attempts + 1;
+        await (database.update(database.attachmentTexts)
+              ..where((item) => item.attachmentId.equals(row.attachmentId)))
+            .write(const AttachmentTextsCompanion(status: Value('pending')));
+      }
+
+      final failedImages = await (database.select(
+        database.noteImageTexts,
+      )..where((row) => row.status.equals('failed'))).get();
+      for (final row in failedImages) {
+        final key = 'img:${row.noteId}:${row.imageHash}';
+        final attempts = _sessionRetries[key] ?? 0;
+        if (attempts >= maxSessionRetriesPerItem) {
+          continue;
+        }
+        _sessionRetries[key] = attempts + 1;
+        await (database.update(database.noteImageTexts)..where(
+              (item) =>
+                  item.noteId.equals(row.noteId) &
+                  item.imageHash.equals(row.imageHash),
+            ))
+            .write(const NoteImageTextsCompanion(status: Value('pending')));
+      }
+    } catch (error, stackTrace) {
+      NonFatalErrors.report(
+        error,
+        context: 'search-index:retry',
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> _resetTerminalFailures() async {
@@ -157,6 +323,23 @@ class SearchIndexService {
         "WHERE attachment_id = old.attachment_id; END",
       );
       await database.customStatement(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS image_search USING fts5("
+        "note_id UNINDEXED, body, "
+        "tokenize='unicode61 remove_diacritics 2')",
+      );
+      await _repairMissingFtsEntries();
+      database.ftsAvailable = true;
+    } catch (_) {
+      database.ftsAvailable = false;
+    }
+  }
+
+  Future<void> _repairMissingFtsEntries() async {
+    if (!database.ftsAvailable && _initialized) {
+      return;
+    }
+    try {
+      await database.customStatement(
         "INSERT INTO note_search(note_id,title,body) "
         "SELECT id,title,plain_text FROM notes "
         "WHERE id NOT IN (SELECT note_id FROM note_search)",
@@ -168,20 +351,22 @@ class SearchIndexService {
         "(SELECT attachment_id FROM attachment_search)",
       );
       await database.customStatement(
-        "CREATE VIRTUAL TABLE IF NOT EXISTS image_search USING fts5("
-        "note_id UNINDEXED, body, "
-        "tokenize='unicode61 remove_diacritics 2')",
-      );
-      await database.customStatement(
         "INSERT INTO image_search(note_id,body) "
         "SELECT note_id, group_concat(content, char(10)) "
         "FROM note_image_texts WHERE status = 'done' AND content <> '' "
         "GROUP BY note_id HAVING note_id NOT IN "
         "(SELECT note_id FROM image_search)",
       );
-      database.ftsAvailable = true;
-    } catch (_) {
-      database.ftsAvailable = false;
+    } catch (error, stackTrace) {
+      if (_initialized) {
+        NonFatalErrors.report(
+          error,
+          context: 'search-index:fts-repair',
+          stackTrace: stackTrace,
+        );
+      } else {
+        rethrow;
+      }
     }
   }
 
@@ -340,8 +525,19 @@ class SearchIndexService {
 
   Future<void> _ensureInlineImageRows() async {
     final notes = await database.notesContainingInlineImages();
+    final activeNoteIds = <int>{};
     for (final (noteId, content) in notes) {
+      activeNoteIds.add(noteId);
       await _syncInlineImageContent(noteId, content);
+    }
+    // Clean up stale OCR rows for notes whose inline images were all removed.
+    final indexedRows = await database.allNoteImageTexts();
+    final staleNoteIds = <int>{
+      for (final row in indexedRows)
+        if (!activeNoteIds.contains(row.noteId)) row.noteId,
+    };
+    for (final noteId in staleNoteIds) {
+      await database.deleteObsoleteNoteImageTexts(noteId, const <String>{});
     }
   }
 

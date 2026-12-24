@@ -804,6 +804,12 @@ class SnapshotMergeService {
         final remoteUpdatedAt = row['updatedAt'] is String
             ? _date(row['updatedAt'])
             : null;
+        // Never let an empty failure/unsupported result from a less capable
+        // device (such as the web build without PDFium) prevent this device
+        // from extracting text locally.
+        if (remoteStatus != 'done' && remoteContent.isEmpty) {
+          continue;
+        }
         final shouldApply =
             localRow == null ||
             (remoteStatus == 'done' && localRow.status != 'done') ||
@@ -849,6 +855,9 @@ class SnapshotMergeService {
         final remoteUpdatedAt = row['updatedAt'] is String
             ? _date(row['updatedAt'])
             : null;
+        if (remoteStatus != 'done' && remoteContent.isEmpty) {
+          continue;
+        }
         final shouldApply =
             localRow == null ||
             (remoteStatus == 'done' && localRow.status != 'done') ||

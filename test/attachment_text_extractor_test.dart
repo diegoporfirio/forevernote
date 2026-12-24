@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -116,4 +117,83 @@ void main() {
       reason: 'truncation must not leave a lone surrogate',
     );
   });
+
+  test(
+    'extracts plain-text attachments and marks OCR throws as failed',
+    () async {
+      final extractor = AttachmentTextExtractor(
+        pdf: _FakePdf(
+          const PdfExtractionResult(text: '', pageCount: 0, usedOcr: false),
+        ),
+        ocr: _ThrowingOcr(),
+      );
+
+      final txt = Attachment(
+        id: 'txt-1',
+        noteId: 1,
+        name: 'relatorio.md',
+        mimeType: 'text/markdown',
+        size: 20,
+        sha256: 't',
+        bytes: Uint8List.fromList(
+          utf8.encode('# Resumo\n\nConteúdo pesquisável'),
+        ),
+        cached: true,
+        createdAt: DateTime.now(),
+      );
+      final txtResult = await extractor.extract(txt);
+      expect(txtResult.status, 'done');
+      expect(txtResult.source, 'text');
+      expect(txtResult.text, contains('Conteúdo pesquisável'));
+
+      final imgResult = await extractor.extract(
+        _attachment('scan.png', 'image/png'),
+      );
+      expect(imgResult.status, 'failed');
+      expect(imgResult.source, 'ocr');
+    },
+  );
+
+  test(
+    'extracts plain-text attachments and marks OCR throws as failed',
+    () async {
+      final extractor = AttachmentTextExtractor(
+        pdf: _FakePdf(
+          const PdfExtractionResult(text: '', pageCount: 0, usedOcr: false),
+        ),
+        ocr: _ThrowingOcr(),
+      );
+
+      final txt = Attachment(
+        id: 'txt-1',
+        noteId: 1,
+        name: 'relatorio.md',
+        mimeType: 'text/markdown',
+        size: 20,
+        sha256: 't',
+        bytes: Uint8List.fromList(
+          utf8.encode('# Resumo\n\nConteúdo pesquisável'),
+        ),
+        cached: true,
+        createdAt: DateTime.now(),
+      );
+      final txtResult = await extractor.extract(txt);
+      expect(txtResult.status, 'done');
+      expect(txtResult.source, 'text');
+      expect(txtResult.text, contains('Conteúdo pesquisável'));
+
+      final imgResult = await extractor.extract(
+        _attachment('scan.png', 'image/png'),
+      );
+      expect(imgResult.status, 'failed');
+      expect(imgResult.source, 'ocr');
+    },
+  );
+}
+
+class _ThrowingOcr implements OcrService {
+  @override
+  Future<String?> recognize(Uint8List imageBytes) {
+    throw StateError('transient ocr error');
+  }
 }

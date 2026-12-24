@@ -678,4 +678,445 @@ void main() {
     expect(rows.single.status, 'pending');
     expect(rows.single.content, '');
   });
+
+  test('syncIndex indexes newly cached lazy blobs, new inline images, and cleans removed ones', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final extractor = _FakeExtractor('texto do blob baixado');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+
+    // 1. Lazy attachment starts uncached and pending.
+    final noteId = await database.createNote(
+      title: 'Nota lazy',
+      content: _delta('corpo'),
+    );
+    await database
+        .into(database.attachments)
+        .insert(
+          AttachmentsCompanion.insert(
+            id: 'lazy-pdf',
+            noteId: noteId,
+            name: 'lazy.pdf',
+            mimeType: 'application/pdf',
+            size: 4,
+            sha256: 'c' * 64,
+            bytes: Uint8List(0),
+            cached: const Value(false),
+          ),
+        );
+    await service.syncIndex();
+    expect(extractor.calls, 0);
+    expect((await database.getAttachmentText('lazy-pdf'))?.status, 'pending');
+
+    // Once downloaded into local cache, syncIndex picks it up automatically.
+    await database.cacheAttachmentBytes(
+      'lazy-pdf',
+      Uint8List.fromList([1, 2, 3, 4]),
+    );
+    await service.syncIndex();
+    expect(extractor.calls, 1);
+    expect((await database.getAttachmentText('lazy-pdf'))?.status, 'done');
+    expect(
+      (await database.watchNotes(query: 'baixado').first).map((n) => n.id),
+      contains(noteId),
+    );
+
+    // 2. Note created with an inline image outside the editor is discovered
+    // by syncIndex without manual reindexAll.
+    extractor.text = 'recibo mercado';
+    final imageNoteId = await database.createNote(
+      title: 'Recibo',
+      content: jsonEncode([
+        {
+          'insert': {'image': 'data:image/png;base64,AQID'},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    await service.syncIndex();
+    expect(
+      (await database.watchNotes(query: 'mercado').first).map((n) => n.id),
+      contains(imageNoteId),
+    );
+
+    // 3. Removing the inline image cleans up its stale OCR match.
+    await database.updateNoteFields(imageNoteId, content: _delta('sem foto'));
+    await service.syncIndex();
+    expect(await database.watchNotes(query: 'mercado').first, isEmpty);
+  });
+
+  test(
+    'syncIndex retries transient failures with cooldown and session cap',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final noteId = await database.createNote(
+        title: 'Retry inteligente',
+        content: _delta('nota'),
+      );
+      await database.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'flaky-pdf',
+          noteId: noteId,
+          name: 'flaky.pdf',
+          mimeType: 'application/pdf',
+          size: 3,
+          sha256: 'd' * 64,
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+      var clock = DateTime(2026, 12, 24, 9, 0);
+      final extractor = _FlakyExtractor(failuresBeforeSuccess: 2);
+      final service = SearchIndexService(
+        database: database,
+        extractor: extractor,
+        now: () => clock,
+      );
+      await service.initialize();
+      await service.processPending();
+      expect((await database.getAttachmentText('flaky-pdf'))?.status, 'failed');
+      expect(extractor.calls, 1);
+
+      // First retry succeeds in re-queueing (still fails once).
+      await service.syncIndex(
+        retryFailed: true,
+        retryCooldown: const Duration(minutes: 5),
+      );
+      expect(extractor.calls, 2);
+      expect((await database.getAttachmentText('flaky-pdf'))?.status, 'failed');
+
+      // Within cooldown: does not hammer the extractor.
+      clock = clock.add(const Duration(minutes: 1));
+      await service.syncIndex(
+        retryFailed: true,
+        retryCooldown: const Duration(minutes: 5),
+      );
+      expect(extractor.calls, 2);
+
+      // After cooldown: retries and succeeds.
+      clock = clock.add(const Duration(minutes: 6));
+      await service.syncIndex(
+        retryFailed: true,
+        retryCooldown: const Duration(minutes: 5),
+      );
+      expect(extractor.calls, 3);
+      expect((await database.getAttachmentText('flaky-pdf'))?.status, 'done');
+      expect(
+        (await database.getAttachmentText('flaky-pdf'))?.content,
+        'recuperado automaticamente',
+      );
+    },
+  );
+
+  test('extractor version upgrade requeues empty unsupported rows while keeping done rows', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Upgrade',
+      content: _delta('nota'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'done-att',
+        noteId: noteId,
+        name: 'feito.pdf',
+        mimeType: 'application/pdf',
+        size: 3,
+        sha256: 'e' * 64,
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'old-unsupported',
+        noteId: noteId,
+        name: 'notas.txt',
+        mimeType: 'text/plain',
+        size: 3,
+        sha256: 'f' * 64,
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await database.upsertAttachmentText(
+      attachmentId: 'done-att',
+      noteId: noteId,
+      text: 'já indexado',
+      status: 'done',
+      source: 'pdf',
+    );
+    await database.upsertAttachmentText(
+      attachmentId: 'old-unsupported',
+      noteId: noteId,
+      text: '',
+      status: 'unsupported',
+      source: 'none',
+    );
+    await database.setSetting(
+      SearchIndexService.extractorVersionSettingKey,
+      '1',
+    );
+
+    final extractor = _FakeExtractor('agora extraído');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+
+    // Only the previously empty unsupported row was reprocessed.
+    expect(extractor.calls, 1);
+    expect(
+      (await database.getAttachmentText('done-att'))?.content,
+      'já indexado',
+    );
+    expect(
+      (await database.getAttachmentText('old-unsupported'))?.content,
+      'agora extraído',
+    );
+    expect(
+      await database.getSetting(SearchIndexService.extractorVersionSettingKey),
+      '${SearchIndexService.extractorVersion}',
+    );
+  });
+
+  test('syncIndex indexes newly cached lazy blobs, new inline images, and cleans removed ones', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final extractor = _FakeExtractor('texto do blob baixado');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+
+    // 1. Lazy attachment starts uncached and pending.
+    final noteId = await database.createNote(
+      title: 'Nota lazy',
+      content: _delta('corpo'),
+    );
+    await database
+        .into(database.attachments)
+        .insert(
+          AttachmentsCompanion.insert(
+            id: 'lazy-pdf',
+            noteId: noteId,
+            name: 'lazy.pdf',
+            mimeType: 'application/pdf',
+            size: 4,
+            sha256: 'c' * 64,
+            bytes: Uint8List(0),
+            cached: const Value(false),
+          ),
+        );
+    await service.syncIndex();
+    expect(extractor.calls, 0);
+    expect((await database.getAttachmentText('lazy-pdf'))?.status, 'pending');
+
+    // Once downloaded into local cache, syncIndex picks it up automatically.
+    await database.cacheAttachmentBytes(
+      'lazy-pdf',
+      Uint8List.fromList([1, 2, 3, 4]),
+    );
+    await service.syncIndex();
+    expect(extractor.calls, 1);
+    expect((await database.getAttachmentText('lazy-pdf'))?.status, 'done');
+    expect(
+      (await database.watchNotes(query: 'baixado').first).map((n) => n.id),
+      contains(noteId),
+    );
+
+    // 2. Note created with an inline image outside the editor is discovered
+    // by syncIndex without manual reindexAll.
+    extractor.text = 'recibo mercado';
+    final imageNoteId = await database.createNote(
+      title: 'Recibo',
+      content: jsonEncode([
+        {
+          'insert': {'image': 'data:image/png;base64,AQID'},
+        },
+        {'insert': '\n'},
+      ]),
+    );
+    await service.syncIndex();
+    expect(
+      (await database.watchNotes(query: 'mercado').first).map((n) => n.id),
+      contains(imageNoteId),
+    );
+
+    // 3. Removing the inline image cleans up its stale OCR match.
+    await database.updateNoteFields(imageNoteId, content: _delta('sem foto'));
+    await service.syncIndex();
+    expect(await database.watchNotes(query: 'mercado').first, isEmpty);
+  });
+
+  test(
+    'syncIndex retries transient failures with cooldown and session cap',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final noteId = await database.createNote(
+        title: 'Retry inteligente',
+        content: _delta('nota'),
+      );
+      await database.insertAttachment(
+        AttachmentsCompanion.insert(
+          id: 'flaky-pdf',
+          noteId: noteId,
+          name: 'flaky.pdf',
+          mimeType: 'application/pdf',
+          size: 3,
+          sha256: 'd' * 64,
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+      var clock = DateTime(2026, 12, 24, 9, 0);
+      final extractor = _FlakyExtractor(failuresBeforeSuccess: 2);
+      final service = SearchIndexService(
+        database: database,
+        extractor: extractor,
+        now: () => clock,
+      );
+      await service.initialize();
+      await service.processPending();
+      expect((await database.getAttachmentText('flaky-pdf'))?.status, 'failed');
+      expect(extractor.calls, 1);
+
+      // First retry succeeds in re-queueing (still fails once).
+      await service.syncIndex(
+        retryFailed: true,
+        retryCooldown: const Duration(minutes: 5),
+      );
+      expect(extractor.calls, 2);
+      expect((await database.getAttachmentText('flaky-pdf'))?.status, 'failed');
+
+      // Within cooldown: does not hammer the extractor.
+      clock = clock.add(const Duration(minutes: 1));
+      await service.syncIndex(
+        retryFailed: true,
+        retryCooldown: const Duration(minutes: 5),
+      );
+      expect(extractor.calls, 2);
+
+      // After cooldown: retries and succeeds.
+      clock = clock.add(const Duration(minutes: 6));
+      await service.syncIndex(
+        retryFailed: true,
+        retryCooldown: const Duration(minutes: 5),
+      );
+      expect(extractor.calls, 3);
+      expect((await database.getAttachmentText('flaky-pdf'))?.status, 'done');
+      expect(
+        (await database.getAttachmentText('flaky-pdf'))?.content,
+        'recuperado automaticamente',
+      );
+    },
+  );
+
+  test('extractor version upgrade requeues empty unsupported rows while keeping done rows', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final noteId = await database.createNote(
+      title: 'Upgrade',
+      content: _delta('nota'),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'done-att',
+        noteId: noteId,
+        name: 'feito.pdf',
+        mimeType: 'application/pdf',
+        size: 3,
+        sha256: 'e' * 64,
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await database.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'old-unsupported',
+        noteId: noteId,
+        name: 'notas.txt',
+        mimeType: 'text/plain',
+        size: 3,
+        sha256: 'f' * 64,
+        bytes: Uint8List.fromList([1, 2, 3]),
+      ),
+    );
+    await database.upsertAttachmentText(
+      attachmentId: 'done-att',
+      noteId: noteId,
+      text: 'já indexado',
+      status: 'done',
+      source: 'pdf',
+    );
+    await database.upsertAttachmentText(
+      attachmentId: 'old-unsupported',
+      noteId: noteId,
+      text: '',
+      status: 'unsupported',
+      source: 'none',
+    );
+    await database.setSetting(
+      SearchIndexService.extractorVersionSettingKey,
+      '1',
+    );
+
+    final extractor = _FakeExtractor('agora extraído');
+    final service = SearchIndexService(
+      database: database,
+      extractor: extractor,
+    );
+    await service.initialize();
+    await service.processPending();
+
+    // Only the previously empty unsupported row was reprocessed.
+    expect(extractor.calls, 1);
+    expect(
+      (await database.getAttachmentText('done-att'))?.content,
+      'já indexado',
+    );
+    expect(
+      (await database.getAttachmentText('old-unsupported'))?.content,
+      'agora extraído',
+    );
+    expect(
+      await database.getSetting(SearchIndexService.extractorVersionSettingKey),
+      '${SearchIndexService.extractorVersion}',
+    );
+  });
+}
+
+class _FlakyExtractor implements AttachmentExtractor {
+  _FlakyExtractor({required this.failuresBeforeSuccess});
+
+  final int failuresBeforeSuccess;
+  int calls = 0;
+
+  @override
+  Future<AttachmentExtraction> extract(Attachment attachment) async {
+    calls++;
+    if (calls <= failuresBeforeSuccess) {
+      return const AttachmentExtraction(
+        text: '',
+        status: 'failed',
+        source: 'pdf',
+      );
+    }
+    return const AttachmentExtraction(
+      text: 'recuperado automaticamente',
+      status: 'done',
+      source: 'pdf',
+    );
+  }
+
+  @override
+  Future<AttachmentExtraction> extractImage(Uint8List imageBytes) async {
+    return const AttachmentExtraction(text: '', status: 'done', source: 'ocr');
+  }
 }

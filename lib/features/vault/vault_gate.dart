@@ -36,7 +36,10 @@ class VaultGate extends ConsumerWidget {
       VaultStatus.locked => const UnlockScreen(),
       VaultStatus.unlocked => switch (database) {
         AsyncLoading() => const _VaultSplash(),
-        AsyncError(:final error) => _DatabaseFailure(error: error),
+        AsyncError(:final error) => _DatabaseFailure(
+          error: error,
+          onRetry: () => ref.invalidate(databaseReadyProvider),
+        ),
         _ => QuickCaptureScope(child: ReminderScope(child: child)),
       },
     };
@@ -109,9 +112,10 @@ class _VaultStorageFailure extends StatelessWidget {
 }
 
 class _DatabaseFailure extends StatelessWidget {
-  const _DatabaseFailure({required this.error});
+  const _DatabaseFailure({required this.error, required this.onRetry});
 
   final Object error;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -144,14 +148,33 @@ class _DatabaseFailure extends StatelessWidget {
                   ),
                   textAlign: TextAlign.center,
                 ),
-                if (isWeb) ...[
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: () => _reset(context),
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: Text(context.tr('Apagar banco local e recarregar')),
-                  ),
-                ],
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: Text(context.tr('Tentar novamente')),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _reset(context),
+                      icon: Icon(
+                        isWeb
+                            ? Icons.delete_outline
+                            : Icons.restore_page_outlined,
+                        size: 18,
+                      ),
+                      label: Text(
+                        isWeb
+                            ? context.tr('Apagar banco local e recarregar')
+                            : context.tr('Recriar banco local'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -163,15 +186,29 @@ class _DatabaseFailure extends StatelessWidget {
   Future<void> _reset(BuildContext context) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: context.tr('Apagar o banco local?'),
-      message: context.tr(
-        'As notas armazenadas neste navegador serão apagadas. Os backups no Google Drive não são afetados. Depois de recarregar, você pode restaurar um backup.',
-      ),
-      confirmLabel: context.tr('Apagar'),
-      destructive: true,
+      title: isWeb
+          ? context.tr('Apagar o banco local?')
+          : context.tr('Recriar banco local?'),
+      message: isWeb
+          ? context.tr(
+              'As notas armazenadas neste navegador serão apagadas. Os backups no Google Drive não são afetados. Depois de recarregar, você pode restaurar um backup.',
+            )
+          : context.tr(
+              'O arquivo atual do banco local será movido para uma cópia de segurança na pasta de dados e um novo banco vazio será criado. Os backups no Google Drive não são afetados. Depois, você poderá desbloquear e sincronizar ou restaurar um backup (.fnec).',
+            ),
+      confirmLabel: isWeb
+          ? context.tr('Apagar')
+          : context.tr('Recriar banco local'),
+      destructive: isWeb,
     );
-    if (confirmed) {
+    if (!confirmed) {
+      return;
+    }
+    if (isWeb) {
       await resetLocalDatabaseAndReload();
+    } else {
+      await archiveAndResetLocalDatabase();
+      onRetry();
     }
   }
 }

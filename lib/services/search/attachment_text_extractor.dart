@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../core/text_truncation.dart';
@@ -26,7 +27,8 @@ abstract class AttachmentExtractor {
   Future<AttachmentExtraction> extractImage(Uint8List imageBytes);
 }
 
-/// Chooses PDF text extraction or image OCR based on the attachment type.
+/// Chooses PDF text extraction, image OCR, or plain-text decoding based on the
+/// attachment type.
 class AttachmentTextExtractor implements AttachmentExtractor {
   AttachmentTextExtractor({required this.pdf, required this.ocr});
 
@@ -34,6 +36,13 @@ class AttachmentTextExtractor implements AttachmentExtractor {
   final OcrService ocr;
 
   static const int maxStoredChars = 200000;
+
+  static final RegExp _imageExtensions = RegExp(
+    r'\.(png|jpe?g|webp|gif|bmp|heic|heif|tiff?)$',
+  );
+  static final RegExp _textExtensions = RegExp(
+    r'\.(txt|md|markdown|csv|tsv|json|xml|yaml|yml|log)$',
+  );
 
   @override
   Future<AttachmentExtraction> extract(Attachment attachment) async {
@@ -61,9 +70,15 @@ class AttachmentTextExtractor implements AttachmentExtractor {
       }
     }
 
-    if (mime.startsWith('image/') ||
-        RegExp(r'\.(png|jpe?g|webp|gif|bmp|heic|heif|tiff?)$').hasMatch(name)) {
+    if (mime.startsWith('image/') || _imageExtensions.hasMatch(name)) {
       return extractImage(attachment.bytes);
+    }
+
+    if (mime.startsWith('text/') ||
+        mime == 'application/json' ||
+        mime == 'application/xml' ||
+        _textExtensions.hasMatch(name)) {
+      return _extractText(attachment.bytes);
     }
 
     return const AttachmentExtraction(
@@ -71,6 +86,26 @@ class AttachmentTextExtractor implements AttachmentExtractor {
       status: 'unsupported',
       source: 'none',
     );
+  }
+
+  AttachmentExtraction _extractText(Uint8List bytes) {
+    if (bytes.isEmpty) {
+      return const AttachmentExtraction(
+        text: '',
+        status: 'unsupported',
+        source: 'text',
+      );
+    }
+    final decoded = utf8.decode(bytes, allowMalformed: true);
+    final text = _limit(decoded);
+    if (text.trim().isEmpty) {
+      return const AttachmentExtraction(
+        text: '',
+        status: 'unsupported',
+        source: 'text',
+      );
+    }
+    return AttachmentExtraction(text: text, status: 'done', source: 'text');
   }
 
   @override

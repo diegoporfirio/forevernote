@@ -41,6 +41,8 @@ class PdfTextExtractor {
       final pages = document.pages.take(maxPages).toList();
       var ocrPages = 0;
       var usedOcr = false;
+      Object? lastOcrError;
+      StackTrace? lastOcrStack;
 
       for (var index = 0; index < pages.length; index++) {
         final page = pages[index];
@@ -79,10 +81,15 @@ class PdfTextExtractor {
               );
               final png = Uint8List.fromList(img.encodePng(image));
               ocrPages++;
-              final recognized = await ocr.recognize(png);
-              if (recognized != null && recognized.trim().isNotEmpty) {
-                pageText = recognized.trim();
-                usedOcr = true;
+              try {
+                final recognized = await ocr.recognize(png);
+                if (recognized != null && recognized.trim().isNotEmpty) {
+                  pageText = recognized.trim();
+                  usedOcr = true;
+                }
+              } on Object catch (error, stackTrace) {
+                lastOcrError = error;
+                lastOcrStack = stackTrace;
               }
             } finally {
               rendered.dispose();
@@ -97,6 +104,10 @@ class PdfTextExtractor {
         pageStarts.add(PageStart(page: pageNumber, offset: buffer.length));
         buffer.write(normalized);
         buffer.write('\n\n');
+      }
+
+      if (buffer.isEmpty && lastOcrError != null) {
+        Error.throwWithStackTrace(lastOcrError, lastOcrStack!);
       }
 
       var text = buffer.toString();

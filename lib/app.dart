@@ -8,6 +8,7 @@ import 'core/app_theme.dart';
 import 'l10n/app_strings.dart';
 import 'features/backup/auto_sync_scope.dart';
 import 'features/backup/file_backup_scope.dart';
+import 'features/search/search_index_scope.dart';
 import 'features/vault/auto_lock_scope.dart';
 import 'features/vault/lock_overlay_dismisser.dart';
 import 'features/vault/privacy_shield.dart';
@@ -59,9 +60,11 @@ class ForeverNoteApp extends ConsumerWidget {
             child: FileBackupScope(
               child: AutoSyncScope(
                 child: AutoLockScope(
-                  child: MediaQuery(
-                    data: clamped,
-                    child: child ?? const SizedBox.shrink(),
+                  child: SearchIndexScope(
+                    child: MediaQuery(
+                      data: clamped,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ),

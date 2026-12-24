@@ -122,12 +122,14 @@ class EditorHeader extends StatelessWidget {
 
   Widget _tagChip(BuildContext context, Tag tag) {
     final palette = context.palette;
+    final closeSize = compact ? 18.0 : 20.0;
     return Container(
+      key: ValueKey('editor-tag-chip-${tag.id}'),
       padding: EdgeInsets.fromLTRB(
-        compact ? 7 : 9,
+        compact ? 8 : 9,
+        compact ? 3 : 3.5,
         compact ? 3 : 4,
-        4,
-        compact ? 3 : 4,
+        compact ? 3 : 3.5,
       ),
       decoration: BoxDecoration(
         color: palette.surfaceMuted,
@@ -140,15 +142,15 @@ class EditorHeader extends StatelessWidget {
           Text(
             '# ${tag.name}',
             style: context.texts.bodySmall?.copyWith(
-              fontSize: compact ? 10.5 : 11,
+              fontSize: compact ? 10.5 : 11.5,
             ),
           ),
           const SizedBox(width: 2),
           Tooltip(
             message: context.tr('Remover tag'),
             child: SizedBox(
-              width: 44,
-              height: 44,
+              width: closeSize,
+              height: closeSize,
               child: InkWell(
                 onTap: () => onRemoveTag(tag),
                 customBorder: const CircleBorder(),
@@ -165,22 +167,27 @@ class EditorHeader extends StatelessWidget {
 
   Widget _addTagButton(BuildContext context) {
     final palette = context.palette;
-    return InkWell(
-      borderRadius: BorderRadius.circular(99),
-      onTap: onTags,
-      child: Container(
-        width: 44,
-        height: 44,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: palette.surfaceMuted,
-          shape: BoxShape.circle,
-          border: Border.all(color: palette.divider),
-        ),
-        child: Icon(
-          Icons.add,
-          size: compact ? 12 : 13,
-          color: palette.inkMuted,
+    final size = compact ? 24.0 : 26.0;
+    return Tooltip(
+      message: context.tr('Adicionar tag'),
+      child: InkWell(
+        key: const ValueKey('editor-add-tag-button'),
+        borderRadius: BorderRadius.circular(99),
+        onTap: onTags,
+        child: Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.surfaceMuted,
+            shape: BoxShape.circle,
+            border: Border.all(color: palette.divider),
+          ),
+          child: Icon(
+            Icons.add,
+            size: compact ? 13 : 14,
+            color: palette.inkMuted,
+          ),
         ),
       ),
     );

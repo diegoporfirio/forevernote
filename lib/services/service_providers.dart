@@ -63,7 +63,7 @@ final searchIndexServiceProvider = Provider<SearchIndexService>((ref) {
 final searchReadyProvider = FutureProvider<void>((ref) async {
   final service = ref.watch(searchIndexServiceProvider);
   await service.initialize();
-  unawaited(service.processPending());
+  unawaited(service.syncIndex());
 });
 
 final attachmentServiceProvider = Provider<AttachmentService>((ref) {

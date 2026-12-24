@@ -19,3 +19,8 @@ Future<void> resetLocalDatabaseAndReload() async {
   await const DatabaseKeyStore().deleteStoredKey();
   web.window.location.reload();
 }
+
+Future<String?> archiveAndResetLocalDatabase() async {
+  await resetLocalDatabaseAndReload();
+  return null;
+}

@@ -819,8 +819,8 @@ class BackupController extends Notifier<BackupState> {
       token.throwIfCancelled();
       try {
         // Merged attachments/images queued pending extraction rows during
-        // the merge; index them now instead of at the next app start.
-        await ref.read(searchIndexServiceProvider).processPending();
+        // the merge; reconcile and index them now instead of at the next start.
+        await ref.read(searchIndexServiceProvider).syncIndex();
       } catch (error) {
         // Search indexing is retried on the next sync/start.
         NonFatalErrors.report(error, context: 'backup:process-pending');
@@ -1107,7 +1107,7 @@ class BackupController extends Notifier<BackupState> {
         }
         if (result.totalChanges > 0 || result.searchTextsUpdated > 0) {
           try {
-            await ref.read(searchIndexServiceProvider).processPending();
+            await ref.read(searchIndexServiceProvider).syncIndex();
           } catch (error) {
             NonFatalErrors.report(error, context: 'backup:process-pending');
           }

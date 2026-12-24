@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
@@ -1311,4 +1312,43 @@ void main() {
       expect(syncedText?.status, 'done');
     },
   );
+
+  test('remote empty failed/unsupported search text does not block local extraction', () async {
+    final webDevice = AppDatabase(NativeDatabase.memory());
+    final desktopDevice = AppDatabase(NativeDatabase.memory());
+    addTearDown(webDevice.close);
+    addTearDown(desktopDevice.close);
+
+    final noteId = await webDevice.createNote(
+      title: 'PDF da web',
+      content: _delta('anexo'),
+    );
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    await webDevice.insertAttachment(
+      AttachmentsCompanion.insert(
+        id: 'pdf-from-web',
+        noteId: noteId,
+        name: 'contrato.pdf',
+        mimeType: 'application/pdf',
+        size: bytes.length,
+        sha256: sha256.convert(bytes).toString(),
+        bytes: bytes,
+      ),
+    );
+    await webDevice.upsertAttachmentText(
+      attachmentId: 'pdf-from-web',
+      noteId: noteId,
+      text: '',
+      status: 'failed',
+      source: 'pdf',
+    );
+
+    final snapshot = await SnapshotDocument.capture(webDevice);
+    await SnapshotMergeService(desktopDevice).merge(snapshot);
+
+    // The desktop device must keep the row pending (not failed) so its own
+    // PDF/OCR engine extracts the text automatically.
+    final localRow = await desktopDevice.getAttachmentText('pdf-from-web');
+    expect(localRow?.status ?? 'pending', 'pending');
+  });
 }

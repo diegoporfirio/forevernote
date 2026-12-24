@@ -12,6 +12,7 @@ import 'package:forevernote/core/note_table.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/features/notes/editor_toolbar.dart';
 import 'package:forevernote/features/notes/note_editor.dart';
+import 'package:forevernote/features/shell/sidebar.dart';
 import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 
@@ -225,6 +226,53 @@ void main() {
       Attribute.unchecked.value,
     );
     expect(controller.document.toPlainText().startsWith('Item\n'), isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('tag chips in editor header and sidebar stay compact', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final tag = await tester.runAsync(() => database.ensureTag('trabalho'));
+    final noteId = await pumpEditor(tester, database: database);
+    await tester.runAsync(() => database.setNoteTags(noteId, [tag!.id]));
+    await tester.pumpAndSettle();
+
+    final editorChip = find.byKey(ValueKey('editor-tag-chip-${tag!.id}'));
+    final addTagButton = find.byKey(const ValueKey('editor-add-tag-button'));
+    final header = find.byKey(const ValueKey('note-editor-header'));
+    expect(editorChip, findsOneWidget);
+    expect(addTagButton, findsOneWidget);
+    expect(tester.getSize(editorChip).height, lessThanOrEqualTo(32));
+    expect(tester.getSize(addTagButton).height, lessThanOrEqualTo(32));
+    expect(tester.getSize(header).height, lessThanOrEqualTo(48));
+
+    tester.view.physicalSize = const Size(420, 1200);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(database)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          home: const Scaffold(body: SizedBox(width: 400, child: Sidebar())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sidebarChip = find.byKey(ValueKey('sidebar-tag-chip-${tag.id}'));
+    expect(sidebarChip, findsOneWidget);
+    expect(tester.getSize(sidebarChip).height, lessThanOrEqualTo(32));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

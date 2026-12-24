@@ -107,9 +107,63 @@ void main() {
     expect(find.byKey(PrivacyShield.coverKey), findsNothing);
     expect(find.text('tela de desbloqueio'), findsOneWidget);
   });
+
+  testWidgets(
+    'web mode ignores inactive (iframe/file picker blur) and still covers on hidden',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final security = _FakeScreenSecurity();
+      addTearDown(() async {
+        await _setLifecycle(tester, AppLifecycleState.resumed);
+        await tester.runAsync(database.close);
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(database),
+            screenSecurityProvider.overrideWithValue(security),
+            vaultControllerProvider.overrideWith(_UnlockedVaultController.new),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const PrivacyShield(
+              coverOnInactive: false,
+              child: Text('conteúdo da nota'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await _setLifecycle(tester, AppLifecycleState.inactive);
+      expect(find.byKey(PrivacyShield.coverKey), findsNothing);
+      expect(find.text('conteúdo da nota'), findsOneWidget);
+
+      await _setLifecycle(tester, AppLifecycleState.hidden);
+      expect(find.byKey(PrivacyShield.coverKey), findsOneWidget);
+
+      await _setLifecycle(tester, AppLifecycleState.paused);
+      expect(find.byKey(PrivacyShield.coverKey), findsOneWidget);
+
+      await _setLifecycle(tester, AppLifecycleState.hidden);
+      expect(find.byKey(PrivacyShield.coverKey), findsOneWidget);
+
+      await _setLifecycle(tester, AppLifecycleState.inactive);
+      expect(find.byKey(PrivacyShield.coverKey), findsNothing);
+
+      await _setLifecycle(tester, AppLifecycleState.resumed);
+      expect(find.byKey(PrivacyShield.coverKey), findsNothing);
+    },
+  );
 }
 
 class _LockedVaultController extends VaultController {
   @override
   VaultState build() => const VaultState(status: VaultStatus.locked);
+}
+
+class _UnlockedVaultController extends VaultController {
+  @override
+  VaultState build() => const VaultState(status: VaultStatus.unlocked);
 }
