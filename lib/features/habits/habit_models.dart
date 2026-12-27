@@ -76,6 +76,7 @@ HabitDashboardData buildHabitDashboard({
       weekdaysMask: habit.weekdays,
       doneDays: doneByHabit[habit.id] ?? const <String>{},
       today: today,
+      weeklyTarget: habit.weeklyTarget,
     );
     final entry = HabitDashboardEntry(habit: habit, metrics: metrics);
     active.add(entry);

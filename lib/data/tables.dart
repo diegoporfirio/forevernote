@@ -237,6 +237,9 @@ class Habits extends Table {
   TextColumn get ifThenPlan => text().withDefault(const Constant(''))();
   IntColumn get reminderMinutes => integer().nullable()();
   IntColumn get weekdays => integer().withDefault(const Constant(127))();
+
+  /// Weekly quota (1..7 times per week). Null keeps the fixed-weekday schedule.
+  IntColumn get weeklyTarget => integer().nullable()();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();

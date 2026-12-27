@@ -30,6 +30,7 @@ void main() {
         ifThenPlan: '',
         reminderMinutes: 480,
         weekdays: habitWeekdaysMask([1, 2, 3, 4, 5]),
+        weeklyTarget: 3,
         now: createdAt,
       );
       await source.updateHabit(
@@ -42,6 +43,7 @@ void main() {
         ifThenPlan: '',
         reminderMinutes: 480,
         weekdays: habitWeekdaysMask([1, 2, 3, 4, 5]),
+        weeklyTarget: 3,
         now: DateTime(2026, 12, 21, 8),
       );
       await source.setHabitEntry(
@@ -86,6 +88,7 @@ void main() {
       expect(restoredHabit.motivation, 'mais energia');
       expect(restoredHabit.reminderMinutes, 480);
       expect(restoredHabit.weekdays, habitWeekdaysMask([1, 2, 3, 4, 5]));
+      expect(restoredHabit.weeklyTarget, 3);
       expect(restoredHabit.createdAt, createdAt);
       expect(restoredHabit.updatedAt, DateTime(2026, 12, 21, 8));
       expect((await restored.getHabit(archivedId))!.archivedAt, isNotNull);
@@ -110,6 +113,7 @@ void main() {
       );
       expect(counts.notes, greaterThanOrEqualTo(0));
       expect((await streamed.getHabit(habitId))!.title, 'Beber água');
+      expect((await streamed.getHabit(habitId))!.weeklyTarget, 3);
       expect(
         (await streamed.getHabitEntry(habitId, '2026-12-21'))!.done,
         isTrue,
@@ -117,6 +121,36 @@ void main() {
       expect((await streamed.getHabit(archivedId))!.archivedAt, isNotNull);
     },
   );
+
+  test('snapshots without weeklyTarget keep fixed-day habits', () async {
+    final source = AppDatabase(NativeDatabase.memory());
+    final restored = AppDatabase(NativeDatabase.memory());
+    final merged = AppDatabase(NativeDatabase.memory());
+    addTearDown(source.close);
+    addTearDown(restored.close);
+    addTearDown(merged.close);
+    final id = await source.createHabit(
+      title: 'Antigo',
+      weekdays: habitWeekdaysMask([1, 3, 5]),
+      weeklyTarget: 4,
+    );
+    final document = await SnapshotDocument.capture(source);
+    final json =
+        jsonDecode(jsonEncode(document.toJson())) as Map<String, dynamic>;
+    final habits = json['habits'] as List<dynamic>;
+    (habits.single as Map<String, dynamic>).remove('weeklyTarget');
+    final legacy = SnapshotDocument.fromJson(json);
+    await legacy.restoreInto(restored);
+    final restoredHabit = (await restored.getHabit(id))!;
+    expect(restoredHabit.weeklyTarget, isNull);
+    expect(restoredHabit.weekdays, habitWeekdaysMask([1, 3, 5]));
+
+    final result = await SnapshotMergeService(merged).merge(legacy);
+    expect(result.habitsAdded, 1);
+    final mergedHabit = (await merged.getHabit(id))!;
+    expect(mergedHabit.weeklyTarget, isNull);
+    expect(mergedHabit.weekdays, habitWeekdaysMask([1, 3, 5]));
+  });
 
   test('older snapshots without habits sections still restore', () async {
     final target = AppDatabase(NativeDatabase.memory());
@@ -219,6 +253,7 @@ void main() {
       ifThenPlan: '',
       reminderMinutes: 420,
       weekdays: habitWeekdaysMask([1, 2, 3, 4, 5]),
+      weeklyTarget: 4,
       now: t2,
     );
     await a.setHabitEntry(
@@ -235,6 +270,7 @@ void main() {
     expect(local.title, 'Atualizado');
     expect(local.minimumAction, '1 página');
     expect(local.reminderMinutes, 420);
+    expect(local.weeklyTarget, 4);
     expect((await b.getHabitEntry(id, '2026-12-20'))!.done, isFalse);
 
     // Device B edits later. An older remote snapshot must not overwrite it.
@@ -264,6 +300,7 @@ void main() {
     local = (await b.getHabit(id))!;
     expect(local.title, 'Local mais novo');
     expect(local.reminderMinutes, isNull);
+    expect(local.weeklyTarget, isNull);
     expect((await b.getHabitEntry(id, '2026-12-20'))!.done, isTrue);
 
     // Archived state is just another last-write-wins field.

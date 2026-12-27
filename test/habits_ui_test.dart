@@ -164,6 +164,7 @@ void main() {
     await tester.tap(find.text('Como funciona o método'));
     await tester.pumpAndSettle();
     expect(find.text('Âncora'), findsOneWidget);
+    expect(find.text('Meta semanal'), findsWidgets);
     expect(find.text('Não falhe duas vezes'), findsOneWidget);
     await tester.tap(find.text('Entendi'));
     await tester.pumpAndSettle();
@@ -312,6 +313,110 @@ void main() {
     expect(habit.weekdays, habitWeekdaysMask([2, 3, 4, 5, 6, 7]));
     expect(scheduler.permissionRequests, 1);
     expect(scheduler.scheduled, [habit.id]);
+    await _finish(tester);
+  });
+
+  testWidgets('editor creates a weekly quota habit and home card tracks it', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeHabitScheduler();
+    await database.setSetting('habitsEnabled', 'true');
+    await _pump(
+      tester,
+      database: database,
+      scheduler: scheduler,
+      size: const Size(1000, 1800),
+      home: () => const Scaffold(body: HomeScreen()),
+    );
+    await tester.tap(find.byKey(const ValueKey('home-habits-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('habit-title-field')),
+      'Ler',
+    );
+    await tester.tap(find.text('Meta semanal'));
+    await tester.pumpAndSettle();
+    expect(find.text('3x por semana'), findsOneWidget);
+    expect(find.byKey(const ValueKey('habit-weekday-1')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('habit-weekly-target-plus')));
+    await tester.pumpAndSettle();
+    expect(find.text('4x por semana'), findsOneWidget);
+
+    // Weekly reminder days are validated when the reminder is enabled.
+    await tester.tap(find.byKey(const ValueKey('habit-more-options')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('habit-reminder-switch')));
+    await tester.pumpAndSettle();
+    expect(find.text('Dias do lembrete'), findsOneWidget);
+    for (var weekday = 1; weekday <= 7; weekday++) {
+      await tester.tap(find.byKey(ValueKey('habit-weekday-$weekday')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('habit-save-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Escolha pelo menos um dia.'), findsOneWidget);
+    expect(await database.allHabits(), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('habit-weekday-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('habit-save-button')));
+    await tester.pumpAndSettle();
+
+    final habit = (await database.allHabits()).single;
+    expect(habit.title, 'Ler');
+    expect(habit.weeklyTarget, 4);
+    expect(habit.weekdays, habitWeekdayBit(1));
+    expect(habit.reminderMinutes, 480);
+    expect(scheduler.scheduled, [habit.id]);
+    expect(find.text('0/4 esta semana'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('home-habit-check-${habit.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('1/4 esta semana'), findsOneWidget);
+    expect(
+      (await database.getHabitEntry(
+        habit.id,
+        habitDayKey(DateTime.now()),
+      ))?.done,
+      isTrue,
+    );
+    await _finish(tester);
+  });
+
+  testWidgets('weekly quota detail keeps rest days editable for backfill', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeHabitScheduler();
+    await database.setSetting('habitsEnabled', 'true');
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    final id = await database.createHabit(
+      title: 'Alongar',
+      weeklyTarget: 2,
+      now: DateTime(today.year, today.month, today.day - 2, 9),
+    );
+    await _pump(
+      tester,
+      database: database,
+      scheduler: scheduler,
+      home: () => const Scaffold(body: HomeScreen()),
+    );
+    await tester.tap(find.text('Alongar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Últimos 30 dias'), findsOneWidget);
+    expect(find.textContaining('2x por semana'), findsOneWidget);
+    expect(find.text('0/2 esta semana'), findsWidgets);
+
+    final yesterdayKey = habitDayKey(yesterday);
+    await tester.tap(find.byKey(ValueKey('habit-day-$yesterdayKey')));
+    await tester.pumpAndSettle();
+    expect((await database.getHabitEntry(id, yesterdayKey))?.done, isTrue);
+    final sameWeek = !yesterday.isBefore(habitWeekStart(today));
+    expect(find.text('${sameWeek ? 1 : 0}/2 esta semana'), findsWidgets);
     await _finish(tester);
   });
 

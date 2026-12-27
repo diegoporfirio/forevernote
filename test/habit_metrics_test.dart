@@ -18,6 +18,7 @@ Habit _habit({
   required String id,
   required DateTime createdAt,
   int weekdays = allWeekdaysMask,
+  int? weeklyTarget,
   DateTime? archivedAt,
   String title = 'Hábito',
 }) {
@@ -31,6 +32,7 @@ Habit _habit({
     ifThenPlan: '',
     reminderMinutes: null,
     weekdays: weekdays,
+    weeklyTarget: weeklyTarget,
     sortOrder: 1,
     createdAt: createdAt,
     updatedAt: createdAt,
@@ -290,5 +292,286 @@ void main() {
     expect(empty.active, isEmpty);
     expect(empty.overallConsistency30, isNull);
     expect(empty.scheduledToday, 0);
+  });
+
+  test('weekly quota normalizes and finds Monday week start', () {
+    expect(normalizeHabitWeeklyTarget(null), isNull);
+    expect(normalizeHabitWeeklyTarget(0), isNull);
+    expect(normalizeHabitWeeklyTarget(-2), isNull);
+    expect(normalizeHabitWeeklyTarget(1), 1);
+    expect(normalizeHabitWeeklyTarget(4), 4);
+    expect(normalizeHabitWeeklyTarget(9), 7);
+
+    // 2026-12-27 is a Sunday; its Monday is 2026-12-21.
+    expect(habitWeekStart(DateTime(2026, 12, 27)), DateTime(2026, 12, 21));
+    expect(habitWeekStart(DateTime(2026, 12, 21)), DateTime(2026, 12, 21));
+    expect(habitWeekStart(DateTime(2026, 12, 23)), DateTime(2026, 12, 21));
+  });
+
+  test('weekly quota meets the goal with any days of the week', () {
+    final start = DateTime(2026, 12, 21); // Monday
+    final wednesday = DateTime(2026, 12, 23);
+    final midWeek = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([DateTime(2026, 12, 21), DateTime(2026, 12, 23)]),
+      today: wednesday,
+      weeklyTarget: 3,
+    );
+    expect(midWeek.isWeekly, isTrue);
+    expect(midWeek.todayScheduled, isTrue);
+    expect(midWeek.todayDone, isTrue);
+    expect(midWeek.currentWeekDone, 2);
+    expect(midWeek.weeklyRemaining, 1);
+    expect(midWeek.weeklyDaysLeft, 5); // Wed..Sun
+    expect(midWeek.needsNeverMissTwiceNudge, isFalse);
+    expect(midWeek.currentStreak, 0);
+    expect(midWeek.bestStreak, 0);
+    expect(midWeek.consistency30, isNull);
+    expect(midWeek.last7Days.map((mark) => mark.status).toList(), [
+      HabitDayStatus.notStarted, // Thu 17
+      HabitDayStatus.notStarted, // Fri 18
+      HabitDayStatus.notStarted, // Sat 19
+      HabitDayStatus.notStarted, // Sun 20
+      HabitDayStatus.done, // Mon 21
+      HabitDayStatus.rest, // Tue 22
+      HabitDayStatus.done, // Wed 23
+    ]);
+
+    final sunday = DateTime(2026, 12, 27);
+    final pendingSunday = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([DateTime(2026, 12, 21), DateTime(2026, 12, 23)]),
+      today: sunday,
+      weeklyTarget: 3,
+    );
+    expect(pendingSunday.todayScheduled, isTrue);
+    expect(pendingSunday.todayDone, isFalse);
+    expect(pendingSunday.currentWeekDone, 2);
+    expect(pendingSunday.weeklyRemaining, 1);
+    expect(pendingSunday.weeklyDaysLeft, 1);
+    expect(pendingSunday.needsNeverMissTwiceNudge, isTrue);
+    expect(pendingSunday.consistency30, isNull);
+    expect(pendingSunday.last7Days.last.status, HabitDayStatus.pending);
+
+    final met = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([
+        DateTime(2026, 12, 21),
+        DateTime(2026, 12, 23),
+        DateTime(2026, 12, 25),
+      ]),
+      today: sunday,
+      weeklyTarget: 3,
+    );
+    expect(met.weeklyMet, isTrue);
+    expect(met.todayScheduled, isFalse); // goal met earlier: Sunday is rest
+    expect(met.todayDone, isFalse);
+    expect(met.currentStreak, 1);
+    expect(met.bestStreak, 1);
+    expect(met.consistency30, 1);
+    expect(met.weeklyRemaining, 0);
+    expect(met.needsNeverMissTwiceNudge, isFalse);
+    expect(met.last7Days.last.status, HabitDayStatus.rest);
+
+    // Meeting the goal on the same day keeps that day visible and checked.
+    final metToday = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([DateTime(2026, 12, 21), DateTime(2026, 12, 22)]),
+      today: DateTime(2026, 12, 22),
+      weeklyTarget: 2,
+    );
+    expect(metToday.todayDone, isTrue);
+    expect(metToday.todayScheduled, isTrue);
+    expect(metToday.currentStreak, 1);
+    expect(metToday.consistency30, 1);
+
+    final metBefore = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([DateTime(2026, 12, 21), DateTime(2026, 12, 22)]),
+      today: DateTime(2026, 12, 23),
+      weeklyTarget: 2,
+    );
+    expect(metBefore.todayScheduled, isFalse);
+    expect(metBefore.todayDone, isFalse);
+    expect(metBefore.currentStreak, 1);
+    expect(metBefore.consistency30, 1);
+  });
+
+  test('weekly quota streaks span met weeks and skip in-progress ones', () {
+    final start = DateTime(2026, 12, 14); // Monday
+    final saturday = DateTime(2026, 12, 26);
+    // Week Dec 14-20 met (2/2); current week (Dec 21-27) has 1/2 so far.
+    final metrics = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([
+        DateTime(2026, 12, 14),
+        DateTime(2026, 12, 15),
+        DateTime(2026, 12, 21),
+      ]),
+      today: saturday,
+      weeklyTarget: 2,
+    );
+    expect(metrics.todayScheduled, isTrue);
+    expect(metrics.todayDone, isFalse);
+    expect(metrics.currentWeekDone, 1);
+    expect(metrics.weeklyRemaining, 1);
+    expect(metrics.weeklyDaysLeft, 2); // Sat..Sun
+    expect(metrics.needsNeverMissTwiceNudge, isFalse);
+    expect(metrics.currentStreak, 1);
+    expect(metrics.bestStreak, 1);
+    expect(metrics.missedPreviousScheduled, isFalse);
+    expect(metrics.consistency30, 1);
+    expect(metrics.windowEligible, 1);
+    expect(metrics.windowDone, 1);
+
+    // Previous week missed: streak breaks and the miss is flagged.
+    final missed = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([DateTime(2026, 12, 14), DateTime(2026, 12, 21)]),
+      today: saturday,
+      weeklyTarget: 2,
+    );
+    expect(missed.currentStreak, 0);
+    expect(missed.bestStreak, 0);
+    expect(missed.missedPreviousScheduled, isTrue);
+    expect(missed.consistency30, 0);
+    expect(missed.windowEligible, 1);
+
+    // Meeting both weeks gives a two-week streak.
+    final twoWeeks = computeHabitMetrics(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([
+        DateTime(2026, 12, 14),
+        DateTime(2026, 12, 15),
+        DateTime(2026, 12, 21),
+        DateTime(2026, 12, 26),
+      ]),
+      today: saturday,
+      weeklyTarget: 2,
+    );
+    expect(twoWeeks.currentStreak, 2);
+    expect(twoWeeks.bestStreak, 2);
+    expect(twoWeeks.consistency30, 1);
+  });
+
+  test(
+    'weekly quota nudge appears only when every remaining day is needed',
+    () {
+      final start = DateTime(2026, 12, 21); // Monday
+      final saturday = DateTime(2026, 12, 26);
+      final crunch = computeHabitMetrics(
+        createdAt: start,
+        weekdaysMask: allWeekdaysMask,
+        doneDays: _keys([DateTime(2026, 12, 21)]),
+        today: saturday,
+        weeklyTarget: 3,
+      );
+      expect(crunch.weeklyRemaining, 2);
+      expect(crunch.weeklyDaysLeft, 2);
+      expect(crunch.needsNeverMissTwiceNudge, isTrue);
+
+      final comfortable = computeHabitMetrics(
+        createdAt: start,
+        weekdaysMask: allWeekdaysMask,
+        doneDays: _keys([DateTime(2026, 12, 21), DateTime(2026, 12, 22)]),
+        today: saturday,
+        weeklyTarget: 3,
+      );
+      expect(comfortable.weeklyRemaining, 1);
+      expect(comfortable.weeklyDaysLeft, 2);
+      expect(comfortable.needsNeverMissTwiceNudge, isFalse);
+    },
+  );
+
+  test('weekly quota creation week only counts once the goal is met', () {
+    // Created Wednesday, target 2: met in the partial first week.
+    final createdMidWeek = DateTime(2026, 12, 16); // Wednesday
+    final metFirstWeek = computeHabitMetrics(
+      createdAt: createdMidWeek,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([DateTime(2026, 12, 18), DateTime(2026, 12, 19)]),
+      today: DateTime(2026, 12, 21), // Monday of the next week
+      weeklyTarget: 2,
+    );
+    expect(metFirstWeek.currentStreak, 1);
+    expect(metFirstWeek.bestStreak, 1);
+    expect(metFirstWeek.consistency30, 1);
+
+    // A partial first week that was not met is not penalized.
+    final unmetFirstWeek = computeHabitMetrics(
+      createdAt: createdMidWeek,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: _keys([DateTime(2026, 12, 18)]),
+      today: DateTime(2026, 12, 21),
+      weeklyTarget: 2,
+    );
+    expect(unmetFirstWeek.currentStreak, 0);
+    expect(unmetFirstWeek.bestStreak, 0);
+    expect(unmetFirstWeek.consistency30, isNull);
+    expect(unmetFirstWeek.windowEligible, 0);
+  });
+
+  test('weekly quota day statuses stay neutral except done and today', () {
+    final start = DateTime(2026, 12, 21); // Monday
+    final today = DateTime(2026, 12, 23); // Wednesday
+    final doneDays = _keys([DateTime(2026, 12, 21), DateTime(2026, 12, 22)]);
+    HabitDayStatus status(DateTime day, {int? target = 3}) => habitDayStatusFor(
+      createdAt: start,
+      weekdaysMask: allWeekdaysMask,
+      doneDays: doneDays,
+      day: day,
+      today: today,
+      weeklyTarget: target,
+    );
+
+    expect(status(DateTime(2026, 12, 20)), HabitDayStatus.notStarted);
+    expect(status(DateTime(2026, 12, 21)), HabitDayStatus.done);
+    expect(status(DateTime(2026, 12, 22)), HabitDayStatus.done);
+    expect(status(today), HabitDayStatus.pending);
+    expect(status(DateTime(2026, 12, 24)), HabitDayStatus.rest);
+    // Quota 2 already met on Tuesday: today becomes a rest day.
+    expect(status(today, target: 2), HabitDayStatus.rest);
+  });
+
+  test('dashboard handles weekly quota habits on today list and '
+      'consistency', () {
+    final today = DateTime(2026, 12, 23); // Wednesday
+    final start = DateTime(2026, 12, 21);
+    final met = _habit(
+      id: 'met',
+      createdAt: start,
+      weeklyTarget: 2,
+      title: 'Meta batida',
+    );
+    final pending = _habit(
+      id: 'pending',
+      createdAt: start,
+      weeklyTarget: 3,
+      title: 'Meta pendente',
+    );
+    final dashboard = buildHabitDashboard(
+      habits: [met, pending],
+      entries: [
+        _entry('met', DateTime(2026, 12, 21), true),
+        _entry('met', DateTime(2026, 12, 22), true),
+        _entry('pending', DateTime(2026, 12, 21), true),
+      ],
+      today: today,
+    );
+    // The met habit left today's list; the pending one is due today.
+    expect(dashboard.today.map((entry) => entry.habit.id), ['pending']);
+    expect(dashboard.scheduledToday, 1);
+    expect(dashboard.doneToday, 0);
+    expect(dashboard.hasPendingToday, isTrue);
+    // Only the met habit contributes an eligible week to the overall rate.
+    expect(dashboard.overallConsistency30, 1);
   });
 }

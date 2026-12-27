@@ -56,7 +56,8 @@ lib/
   - `services/sync` — merge algorithm, sync manifest, rollback policy.
   - `services/reminders` — reminder scheduling behind an interface.
   - `features/habits` — habit definitions/entries (UUID-keyed for sync), pure
-    schedule/consistency rules in `core/habit_schedule.dart`, notebook bootstrap,
+    schedule/consistency rules in `core/habit_schedule.dart` (fixed weekdays or
+    a Monday–Sunday weekly quota with week-based streaks), notebook bootstrap,
     reflection notes and daily habit reminder scheduling (sharing the local
     notification scheduler with note reminders without cancelling each other).
   - `services/search` — FTS index, PDF text extraction, OCR, attachment text.

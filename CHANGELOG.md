@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-27
+
+### Added
+
+- Weekly quota goals for habits: each habit keeps fixed weekdays by default
+  or can aim for “X times per week” (1–7). Quota habits can be checked on any
+  day of the Monday–Sunday week; once the goal is met the remaining days
+  become rest days and the habit leaves today’s list (unless checked that
+  day). Streaks and best streaks count consecutive met weeks, 30-day
+  consistency weighs met/eligible weeks (partial creation and in-progress
+  weeks only count once met), and an end-of-week nudge warns when every
+  remaining day is needed.
+- Habit editor frequency selector (fixed days vs weekly goal), optional
+  reminder days for weekly habits, quota progress (`2/3 this week`) on the
+  home card and detail sheet, editable rest days for backfilling, and weekly
+  review numbers for quota habits.
+- `habits.weekly_target` column (DB schema 19 → 20) carried through snapshots,
+  streaming restore and last-write-wins sync merge; older backups without the
+  field restore as fixed-day habits.
+
+### Changed
+
+- Version bumped to `0.23.1+70`.
+
+### Fixed
+
+- Web `index.html` cache-busting query strings now match the app version.
+
 ## [0.23.0] - 2026-12-27
 
 ### Added

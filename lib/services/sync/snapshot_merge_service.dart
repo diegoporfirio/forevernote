@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/delta_utils.dart';
+import '../../core/habit_schedule.dart';
 import '../../core/safe_file_name.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
@@ -970,6 +971,7 @@ class SnapshotMergeService {
           ifThenPlan: Value(remoteHabit.ifThenPlan),
           reminderMinutes: Value(remoteHabit.reminderMinutes),
           weekdays: Value(remoteHabit.weekdays),
+          weeklyTarget: Value(remoteHabit.weeklyTarget),
           sortOrder: Value(remoteHabit.sortOrder),
           createdAt: Value(remoteHabit.createdAt),
           updatedAt: Value(remoteHabit.updatedAt),
@@ -2436,6 +2438,7 @@ class ParsedSnapshotData {
           ifThenPlan: row['ifThenPlan'] as String? ?? '',
           reminderMinutes: row['reminderMinutes'] as int?,
           weekdays: row['weekdays'] as int? ?? 127,
+          weeklyTarget: normalizeHabitWeeklyTarget(row['weeklyTarget'] as int?),
           sortOrder: row['sortOrder'] as int? ?? 0,
           createdAt: createdAt,
           updatedAt: row['updatedAt'] is String
@@ -2744,6 +2747,7 @@ class RemoteHabit {
     required this.ifThenPlan,
     required this.reminderMinutes,
     required this.weekdays,
+    required this.weeklyTarget,
     required this.sortOrder,
     required this.createdAt,
     required this.updatedAt,
@@ -2759,6 +2763,7 @@ class RemoteHabit {
   final String ifThenPlan;
   final int? reminderMinutes;
   final int weekdays;
+  final int? weeklyTarget;
   final int sortOrder;
   final DateTime createdAt;
   final DateTime updatedAt;

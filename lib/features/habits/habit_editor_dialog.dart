@@ -78,6 +78,8 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
   late final TextEditingController _motivationController;
   late final TextEditingController _ifThenController;
   late HabitKind _kind;
+  late bool _weekly;
+  late int _weeklyTarget;
   late Set<int> _weekdays;
   late bool _reminderEnabled;
   late TimeOfDay _reminderTime;
@@ -87,6 +89,8 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
   String? _error;
 
   bool get _isEditing => widget.habit != null;
+
+  bool get _needsWeekdaySelection => !_weekly || _reminderEnabled;
 
   @override
   void initState() {
@@ -111,6 +115,9 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
     _kind = HabitKind.parse(
       habit?.kind ?? suggestion?.kind.name ?? HabitKind.build.name,
     );
+    _weekly =
+        habit != null && normalizeHabitWeeklyTarget(habit.weeklyTarget) != null;
+    _weeklyTarget = normalizeHabitWeeklyTarget(habit?.weeklyTarget) ?? 3;
     _weekdays = habit != null
         ? habitWeekdaysFromMask(habit.weekdays).toSet()
         : {1, 2, 3, 4, 5, 6, 7};
@@ -156,10 +163,12 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
       return;
     }
     final validForm = _formKey.currentState?.validate() ?? false;
-    if (_weekdays.isEmpty) {
+    final needsWeekdays = _needsWeekdaySelection;
+    final missingWeekdays = needsWeekdays && _weekdays.isEmpty;
+    if (missingWeekdays) {
       setState(() => _weekdayError = true);
     }
-    if (!validForm || _weekdays.isEmpty) {
+    if (!validForm || missingWeekdays) {
       return;
     }
     setState(() {
@@ -175,7 +184,10 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
     final reminderMinutes = _reminderEnabled
         ? _reminderTime.hour * 60 + _reminderTime.minute
         : null;
-    final mask = habitWeekdaysMask(_weekdays);
+    final weeklyTarget = _weekly ? _weeklyTarget : null;
+    final mask = _weekly && !_reminderEnabled
+        ? allWeekdaysMask
+        : habitWeekdaysMask(_weekdays);
     try {
       if (widget.habit == null) {
         await service.createHabit(
@@ -187,6 +199,7 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
           ifThenPlan: ifThenPlan,
           reminderMinutes: reminderMinutes,
           weekdays: mask,
+          weeklyTarget: weeklyTarget,
         );
       } else {
         await service.updateHabit(
@@ -199,6 +212,7 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
           ifThenPlan: ifThenPlan,
           reminderMinutes: reminderMinutes,
           weekdays: mask,
+          weeklyTarget: weeklyTarget,
         );
       }
       if (mounted) {
@@ -215,6 +229,48 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
         });
       }
     }
+  }
+
+  Widget _weekdayChips(BuildContext context, List<String> labels) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (var index = 0; index < 7; index++)
+          FilterChip(
+            key: ValueKey('habit-weekday-${index + 1}'),
+            label: Text(labels[index]),
+            selected: _weekdays.contains(index + 1),
+            onSelected: _saving
+                ? null
+                : (selected) {
+                    setState(() {
+                      if (selected) {
+                        _weekdays.add(index + 1);
+                      } else {
+                        _weekdays.remove(index + 1);
+                      }
+                      // Keep chips compact.
+                      if (_weekdays.isNotEmpty) {
+                        _weekdayError = false;
+                      }
+                    });
+                  },
+          ),
+      ],
+    );
+  }
+
+  Widget _weekdayErrorText(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        context.tr('Escolha pelo menos um dia.'),
+        style: context.texts.bodySmall?.copyWith(
+          color: Theme.of(context).colorScheme.error,
+        ),
+      ),
+    );
   }
 
   @override
@@ -299,45 +355,91 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
                       fontSize: 11.5,
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Text(
-                    context.tr('Dias da semana'),
+                    context.tr('Frequência'),
                     style: context.texts.labelLarge?.copyWith(fontSize: 12.5),
                   ),
                   const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (var index = 0; index < 7; index++)
-                        FilterChip(
-                          key: ValueKey('habit-weekday-${index + 1}'),
-                          label: Text(weekdayLabels[index]),
-                          selected: _weekdays.contains(index + 1),
-                          onSelected: _saving
-                              ? null
-                              : (selected) {
-                                  setState(() {
-                                    if (selected) {
-                                      _weekdays.add(index + 1);
-                                    } else {
-                                      _weekdays.remove(index + 1);
-                                    }
-                                    // Keep chips compact.
-                                    if (_weekdays.isNotEmpty) {
-                                      _weekdayError = false;
-                                    }
-                                  });
-                                },
+                  SegmentedButton<bool>(
+                    key: const ValueKey('habit-frequency-selector'),
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        icon: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 16,
                         ),
+                        label: Text(context.tr('Dias fixos')),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        icon: const Icon(Icons.event_repeat_outlined, size: 16),
+                        label: Text(context.tr('Meta semanal')),
+                      ),
                     ],
+                    selected: {_weekly},
+                    onSelectionChanged: _saving
+                        ? null
+                        : (selection) => setState(() {
+                            _weekly = selection.first;
+                            _weekdayError = false;
+                          }),
                   ),
-                  if (_weekdayError) ...[
-                    const SizedBox(height: 6),
+                  const SizedBox(height: 12),
+                  if (!_weekly) ...[
                     Text(
-                      context.tr('Escolha pelo menos um dia.'),
+                      context.tr('Dias da semana'),
+                      style: context.texts.labelLarge?.copyWith(fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 6),
+                    _weekdayChips(context, weekdayLabels),
+                    if (_weekdayError) _weekdayErrorText(context),
+                  ] else ...[
+                    Text(
+                      context.tr('Meta semanal'),
+                      style: context.texts.labelLarge?.copyWith(fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        IconButton(
+                          key: const ValueKey('habit-weekly-target-minus'),
+                          onPressed: _saving || _weeklyTarget <= 1
+                              ? null
+                              : () => setState(() => _weeklyTarget--),
+                          icon: const Icon(
+                            Icons.remove_circle_outline,
+                            size: 20,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            context.tr(
+                              '{count}x por semana',
+                              args: {'count': _weeklyTarget},
+                            ),
+                            key: const ValueKey('habit-weekly-target-value'),
+                            textAlign: TextAlign.center,
+                            style: context.texts.titleSmall,
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('habit-weekly-target-plus'),
+                          onPressed: _saving || _weeklyTarget >= 7
+                              ? null
+                              : () => setState(() => _weeklyTarget++),
+                          icon: const Icon(Icons.add_circle_outline, size: 20),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      context.tr(
+                        'Marque em qualquer dia. A semana vai de segunda a domingo.',
+                      ),
                       style: context.texts.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
+                        color: palette.inkMuted,
+                        fontSize: 11.5,
                       ),
                     ),
                   ],
@@ -447,6 +549,18 @@ class _HabitEditorDialogState extends ConsumerState<_HabitEditorDialog> {
                           ),
                         ),
                       ),
+                    if (_reminderEnabled && _weekly) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        context.tr('Dias do lembrete'),
+                        style: context.texts.labelLarge?.copyWith(
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _weekdayChips(context, weekdayLabels),
+                      if (_weekdayError) _weekdayErrorText(context),
+                    ],
                   ],
                   if (_error != null) ...[
                     const SizedBox(height: 12),

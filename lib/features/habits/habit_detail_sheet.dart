@@ -122,6 +122,7 @@ class _HabitDetailSheetState extends ConsumerState<_HabitDetailSheet> {
       weekdaysMask: habit.weekdays,
       doneDays: doneDays,
       today: today,
+      weeklyTarget: habit.weeklyTarget,
     );
     final kind = HabitKind.parse(habit.kind);
     final startDay = habitDayOf(habit.createdAt.toLocal());
@@ -129,6 +130,15 @@ class _HabitDetailSheetState extends ConsumerState<_HabitDetailSheet> {
       for (var offset = 29; offset >= 0; offset--)
         addHabitDays(habitDayOf(today), -offset),
     ];
+    HabitDayStatus statusFor(DateTime day) => habitDayStatusFor(
+      createdAt: activeHabit.createdAt,
+      weekdaysMask: activeHabit.weekdays,
+      doneDays: doneDays,
+      day: day,
+      today: today,
+      weeklyTarget: activeHabit.weeklyTarget,
+    );
+    final isWeekly = activeHabit.weeklyTarget != null;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return SafeArea(
       child: Padding(
@@ -172,7 +182,8 @@ class _HabitDetailSheetState extends ConsumerState<_HabitDetailSheet> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            habitKindLabel(context, kind),
+                            '${habitKindLabel(context, kind)} · '
+                            '${habitScheduleSummary(context, habit)}',
                             style: context.texts.bodySmall?.copyWith(
                               color: palette.inkMuted,
                             ),
@@ -251,6 +262,13 @@ class _HabitDetailSheetState extends ConsumerState<_HabitDetailSheet> {
                     ),
                   ],
                 ),
+                if (metrics.isWeekly) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: HabitQuotaProgress(metrics: metrics),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 Text(
                   context.tr('Últimos 30 dias'),
@@ -275,24 +293,17 @@ class _HabitDetailSheetState extends ConsumerState<_HabitDetailSheet> {
                       _DayCell(
                         key: ValueKey('habit-day-${habitDayKey(day)}'),
                         day: day,
-                        status: habitDayStatusFor(
-                          createdAt: activeHabit.createdAt,
-                          weekdaysMask: activeHabit.weekdays,
-                          doneDays: doneDays,
-                          day: day,
-                          today: today,
-                        ),
+                        status: statusFor(day),
                         enabled: !day.isBefore(startDay),
+                        allowRestTap: isWeekly,
                         busy: _busyDays.contains(habitDayKey(day)),
                         onTap: () {
-                          final status = habitDayStatusFor(
-                            createdAt: activeHabit.createdAt,
-                            weekdaysMask: activeHabit.weekdays,
-                            doneDays: doneDays,
-                            day: day,
-                            today: today,
-                          );
-                          if (status != HabitDayStatus.done &&
+                          final status = statusFor(day);
+                          if (status == HabitDayStatus.notStarted) {
+                            return;
+                          }
+                          if (!isWeekly &&
+                              status != HabitDayStatus.done &&
                               status != HabitDayStatus.missed &&
                               status != HabitDayStatus.pending) {
                             return;
@@ -407,6 +418,7 @@ class _DayCell extends StatelessWidget {
     required this.day,
     required this.status,
     required this.enabled,
+    this.allowRestTap = false,
     required this.busy,
     required this.onTap,
   });
@@ -414,6 +426,7 @@ class _DayCell extends StatelessWidget {
   final DateTime day;
   final HabitDayStatus status;
   final bool enabled;
+  final bool allowRestTap;
   final bool busy;
   final VoidCallback onTap;
 
@@ -423,7 +436,8 @@ class _DayCell extends StatelessWidget {
         enabled &&
         (status == HabitDayStatus.done ||
             status == HabitDayStatus.missed ||
-            status == HabitDayStatus.pending);
+            status == HabitDayStatus.pending ||
+            (allowRestTap && status == HabitDayStatus.rest));
     final color = habitStatusColor(context, status);
     final filled =
         status == HabitDayStatus.done || status == HabitDayStatus.missed;

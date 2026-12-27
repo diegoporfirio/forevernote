@@ -117,6 +117,7 @@ class HabitService {
     String ifThenPlan = '',
     int? reminderMinutes,
     int weekdays = allWeekdaysMask,
+    int? weeklyTarget,
   }) async {
     final id = await _database.createHabit(
       title: title,
@@ -127,6 +128,7 @@ class HabitService {
       ifThenPlan: ifThenPlan,
       reminderMinutes: reminderMinutes,
       weekdays: weekdays == 0 ? allWeekdaysMask : weekdays,
+      weeklyTarget: normalizeHabitWeeklyTarget(weeklyTarget),
       now: now(),
     );
     final habit = await _database.getHabit(id);
@@ -146,6 +148,7 @@ class HabitService {
     required String ifThenPlan,
     required int? reminderMinutes,
     required int weekdays,
+    int? weeklyTarget,
   }) async {
     await _database.updateHabit(
       id: id,
@@ -157,6 +160,7 @@ class HabitService {
       ifThenPlan: ifThenPlan,
       reminderMinutes: reminderMinutes,
       weekdays: weekdays == 0 ? allWeekdaysMask : weekdays,
+      weeklyTarget: normalizeHabitWeeklyTarget(weeklyTarget),
       now: now(),
     );
     final habit = await _database.getHabit(id);
@@ -334,8 +338,23 @@ class HabitService {
           final percent = metrics.consistency30 == null
               ? '—'
               : '${(metrics.consistency30! * 100).round()}%';
+          final progress = metrics.weeklyTarget != null
+              ? AppStrings.tr(
+                  '{done}/{target} esta semana',
+                  args: {
+                    'done': metrics.currentWeekDone,
+                    'target': metrics.weeklyTarget,
+                  },
+                )
+              : AppStrings.tr(
+                  '{done}/{scheduled} dias na semana',
+                  args: {
+                    'done': metrics.last7Done,
+                    'scheduled': metrics.last7Scheduled,
+                  },
+                );
           addLine(
-            '• ${entry.habit.title}: ${AppStrings.tr('{done}/{scheduled} dias na semana', args: {'done': metrics.last7Done, 'scheduled': metrics.last7Scheduled})} · '
+            '• ${entry.habit.title}: $progress · '
             '${AppStrings.tr('consistência 30d {percent}', args: {'percent': percent})} · '
             '${AppStrings.tr('sequência {count}', args: {'count': metrics.currentStreak})}\n',
           );

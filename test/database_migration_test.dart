@@ -235,7 +235,7 @@ void main() {
     final version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.data.values.first, 19);
+    expect(version.data.values.first, 20);
 
     final duplicates = await upgraded
         .customSelect(
@@ -332,7 +332,7 @@ void main() {
     final versionRow = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(versionRow.data.values.first, 19);
+    expect(versionRow.data.values.first, 20);
     final blobs = await upgraded.allMediaBlobs();
     expect(blobs, hasLength(1));
     expect(blobs.single.sha256, canonicalHash);
@@ -365,7 +365,7 @@ void main() {
     final versionRow = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(versionRow.data.values.first, 19);
+    expect(versionRow.data.values.first, 20);
     expect((await upgraded.getNote(noteId))?.title, 'Nota v18');
     expect(await upgraded.allHabits(), isEmpty);
     expect(await upgraded.allHabitEntries(), isEmpty);
@@ -379,5 +379,39 @@ void main() {
     final habit = await upgraded.getHabit(habitId);
     expect(habit?.title, 'Beber água');
     expect((await upgraded.getHabitEntry(habitId, '2026-12-27'))?.done, isTrue);
+  });
+
+  test('upgrades v19 habits to the nullable weekly quota column', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'forevernote_migration_v19_',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'legacy_v19.sqlite'));
+
+    final seed = AppDatabase(NativeDatabase(file));
+    final habitId = await seed.createHabit(
+      title: 'Beber água',
+      weekdays: 0x15,
+      now: DateTime(2026, 12, 20, 8),
+    );
+    await seed.setHabitEntry(habitId: habitId, day: '2026-12-20', done: true);
+    await seed.customStatement('ALTER TABLE habits DROP COLUMN weekly_target');
+    await seed.customStatement('PRAGMA user_version = 19');
+    await seed.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final versionRow = await upgraded
+        .customSelect('PRAGMA user_version')
+        .getSingle();
+    expect(versionRow.data.values.first, 20);
+    final migrated = (await upgraded.getHabit(habitId))!;
+    expect(migrated.title, 'Beber água');
+    expect(migrated.weekdays, 0x15);
+    expect(migrated.weeklyTarget, isNull);
+    expect((await upgraded.getHabitEntry(habitId, '2026-12-20'))?.done, isTrue);
+
+    final weeklyId = await upgraded.createHabit(title: 'Ler', weeklyTarget: 3);
+    expect((await upgraded.getHabit(weeklyId))?.weeklyTarget, 3);
   });
 }

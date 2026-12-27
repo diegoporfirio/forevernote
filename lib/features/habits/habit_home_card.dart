@@ -364,14 +364,20 @@ class _HabitTodayRow extends StatelessWidget {
                     runSpacing: 3,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      HabitWeekDots(metrics: metrics),
+                      if (metrics.isWeekly)
+                        HabitQuotaProgress(metrics: metrics)
+                      else
+                        HabitWeekDots(metrics: metrics),
                       HabitStreakBadge(metrics: metrics, isQuit: entry.isQuit),
                       HabitConsistencyText(metrics: metrics),
                     ],
                   ),
                   if (metrics.needsNeverMissTwiceNudge) ...[
                     const SizedBox(height: 5),
-                    const HabitNeverMissTwiceHint(),
+                    if (metrics.isWeekly)
+                      HabitQuotaNudgeHint(metrics: metrics)
+                    else
+                      const HabitNeverMissTwiceHint(),
                   ],
                 ],
               ),

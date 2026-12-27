@@ -7632,6 +7632,17 @@ class $HabitsTable extends Habits with TableInfo<$HabitsTable, Habit> {
     requiredDuringInsert: false,
     defaultValue: const Constant(127),
   );
+  static const VerificationMeta _weeklyTargetMeta = const VerificationMeta(
+    'weeklyTarget',
+  );
+  @override
+  late final GeneratedColumn<int> weeklyTarget = GeneratedColumn<int>(
+    'weekly_target',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _sortOrderMeta = const VerificationMeta(
     'sortOrder',
   );
@@ -7690,6 +7701,7 @@ class $HabitsTable extends Habits with TableInfo<$HabitsTable, Habit> {
     ifThenPlan,
     reminderMinutes,
     weekdays,
+    weeklyTarget,
     sortOrder,
     createdAt,
     updatedAt,
@@ -7771,6 +7783,15 @@ class $HabitsTable extends Habits with TableInfo<$HabitsTable, Habit> {
         weekdays.isAcceptableOrUnknown(data['weekdays']!, _weekdaysMeta),
       );
     }
+    if (data.containsKey('weekly_target')) {
+      context.handle(
+        _weeklyTargetMeta,
+        weeklyTarget.isAcceptableOrUnknown(
+          data['weekly_target']!,
+          _weeklyTargetMeta,
+        ),
+      );
+    }
     if (data.containsKey('sort_order')) {
       context.handle(
         _sortOrderMeta,
@@ -7840,6 +7861,10 @@ class $HabitsTable extends Habits with TableInfo<$HabitsTable, Habit> {
         DriftSqlType.int,
         data['${effectivePrefix}weekdays'],
       )!,
+      weeklyTarget: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}weekly_target'],
+      ),
       sortOrder: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
@@ -7875,6 +7900,9 @@ class Habit extends DataClass implements Insertable<Habit> {
   final String ifThenPlan;
   final int? reminderMinutes;
   final int weekdays;
+
+  /// Weekly quota (1..7 times per week). Null keeps the fixed-weekday schedule.
+  final int? weeklyTarget;
   final int sortOrder;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -7889,6 +7917,7 @@ class Habit extends DataClass implements Insertable<Habit> {
     required this.ifThenPlan,
     this.reminderMinutes,
     required this.weekdays,
+    this.weeklyTarget,
     required this.sortOrder,
     required this.createdAt,
     required this.updatedAt,
@@ -7908,6 +7937,9 @@ class Habit extends DataClass implements Insertable<Habit> {
       map['reminder_minutes'] = Variable<int>(reminderMinutes);
     }
     map['weekdays'] = Variable<int>(weekdays);
+    if (!nullToAbsent || weeklyTarget != null) {
+      map['weekly_target'] = Variable<int>(weeklyTarget);
+    }
     map['sort_order'] = Variable<int>(sortOrder);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -7930,6 +7962,9 @@ class Habit extends DataClass implements Insertable<Habit> {
           ? const Value.absent()
           : Value(reminderMinutes),
       weekdays: Value(weekdays),
+      weeklyTarget: weeklyTarget == null && nullToAbsent
+          ? const Value.absent()
+          : Value(weeklyTarget),
       sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
@@ -7954,6 +7989,7 @@ class Habit extends DataClass implements Insertable<Habit> {
       ifThenPlan: serializer.fromJson<String>(json['ifThenPlan']),
       reminderMinutes: serializer.fromJson<int?>(json['reminderMinutes']),
       weekdays: serializer.fromJson<int>(json['weekdays']),
+      weeklyTarget: serializer.fromJson<int?>(json['weeklyTarget']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -7973,6 +8009,7 @@ class Habit extends DataClass implements Insertable<Habit> {
       'ifThenPlan': serializer.toJson<String>(ifThenPlan),
       'reminderMinutes': serializer.toJson<int?>(reminderMinutes),
       'weekdays': serializer.toJson<int>(weekdays),
+      'weeklyTarget': serializer.toJson<int?>(weeklyTarget),
       'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -7990,6 +8027,7 @@ class Habit extends DataClass implements Insertable<Habit> {
     String? ifThenPlan,
     Value<int?> reminderMinutes = const Value.absent(),
     int? weekdays,
+    Value<int?> weeklyTarget = const Value.absent(),
     int? sortOrder,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -8006,6 +8044,7 @@ class Habit extends DataClass implements Insertable<Habit> {
         ? reminderMinutes.value
         : this.reminderMinutes,
     weekdays: weekdays ?? this.weekdays,
+    weeklyTarget: weeklyTarget.present ? weeklyTarget.value : this.weeklyTarget,
     sortOrder: sortOrder ?? this.sortOrder,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -8030,6 +8069,9 @@ class Habit extends DataClass implements Insertable<Habit> {
           ? data.reminderMinutes.value
           : this.reminderMinutes,
       weekdays: data.weekdays.present ? data.weekdays.value : this.weekdays,
+      weeklyTarget: data.weeklyTarget.present
+          ? data.weeklyTarget.value
+          : this.weeklyTarget,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -8051,6 +8093,7 @@ class Habit extends DataClass implements Insertable<Habit> {
           ..write('ifThenPlan: $ifThenPlan, ')
           ..write('reminderMinutes: $reminderMinutes, ')
           ..write('weekdays: $weekdays, ')
+          ..write('weeklyTarget: $weeklyTarget, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -8070,6 +8113,7 @@ class Habit extends DataClass implements Insertable<Habit> {
     ifThenPlan,
     reminderMinutes,
     weekdays,
+    weeklyTarget,
     sortOrder,
     createdAt,
     updatedAt,
@@ -8088,6 +8132,7 @@ class Habit extends DataClass implements Insertable<Habit> {
           other.ifThenPlan == this.ifThenPlan &&
           other.reminderMinutes == this.reminderMinutes &&
           other.weekdays == this.weekdays &&
+          other.weeklyTarget == this.weeklyTarget &&
           other.sortOrder == this.sortOrder &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
@@ -8104,6 +8149,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
   final Value<String> ifThenPlan;
   final Value<int?> reminderMinutes;
   final Value<int> weekdays;
+  final Value<int?> weeklyTarget;
   final Value<int> sortOrder;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -8119,6 +8165,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
     this.ifThenPlan = const Value.absent(),
     this.reminderMinutes = const Value.absent(),
     this.weekdays = const Value.absent(),
+    this.weeklyTarget = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -8135,6 +8182,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
     this.ifThenPlan = const Value.absent(),
     this.reminderMinutes = const Value.absent(),
     this.weekdays = const Value.absent(),
+    this.weeklyTarget = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -8152,6 +8200,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
     Expression<String>? ifThenPlan,
     Expression<int>? reminderMinutes,
     Expression<int>? weekdays,
+    Expression<int>? weeklyTarget,
     Expression<int>? sortOrder,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -8168,6 +8217,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
       if (ifThenPlan != null) 'if_then_plan': ifThenPlan,
       if (reminderMinutes != null) 'reminder_minutes': reminderMinutes,
       if (weekdays != null) 'weekdays': weekdays,
+      if (weeklyTarget != null) 'weekly_target': weeklyTarget,
       if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -8186,6 +8236,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
     Value<String>? ifThenPlan,
     Value<int?>? reminderMinutes,
     Value<int>? weekdays,
+    Value<int?>? weeklyTarget,
     Value<int>? sortOrder,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -8202,6 +8253,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
       ifThenPlan: ifThenPlan ?? this.ifThenPlan,
       reminderMinutes: reminderMinutes ?? this.reminderMinutes,
       weekdays: weekdays ?? this.weekdays,
+      weeklyTarget: weeklyTarget ?? this.weeklyTarget,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -8240,6 +8292,9 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
     if (weekdays.present) {
       map['weekdays'] = Variable<int>(weekdays.value);
     }
+    if (weeklyTarget.present) {
+      map['weekly_target'] = Variable<int>(weeklyTarget.value);
+    }
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
@@ -8270,6 +8325,7 @@ class HabitsCompanion extends UpdateCompanion<Habit> {
           ..write('ifThenPlan: $ifThenPlan, ')
           ..write('reminderMinutes: $reminderMinutes, ')
           ..write('weekdays: $weekdays, ')
+          ..write('weeklyTarget: $weeklyTarget, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -14882,6 +14938,7 @@ typedef $$HabitsTableCreateCompanionBuilder = HabitsCompanion Function({
   Value<String> ifThenPlan,
   Value<int?> reminderMinutes,
   Value<int> weekdays,
+  Value<int?> weeklyTarget,
   Value<int> sortOrder,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
@@ -14898,6 +14955,7 @@ typedef $$HabitsTableUpdateCompanionBuilder = HabitsCompanion Function({
   Value<String> ifThenPlan,
   Value<int?> reminderMinutes,
   Value<int> weekdays,
+  Value<int?> weeklyTarget,
   Value<int> sortOrder,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
@@ -14979,6 +15037,11 @@ class $$HabitsTableFilterComposer
 
   ColumnFilters<int> get weekdays => $composableBuilder(
     column: $table.weekdays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get weeklyTarget => $composableBuilder(
+    column: $table.weeklyTarget,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -15082,6 +15145,11 @@ class $$HabitsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get weeklyTarget => $composableBuilder(
+    column: $table.weeklyTarget,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get sortOrder => $composableBuilder(
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
@@ -15146,6 +15214,11 @@ class $$HabitsTableAnnotationComposer
 
   GeneratedColumn<int> get weekdays =>
       $composableBuilder(column: $table.weekdays, builder: (column) => column);
+
+  GeneratedColumn<int> get weeklyTarget => $composableBuilder(
+    column: $table.weeklyTarget,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
@@ -15224,6 +15297,7 @@ class $$HabitsTableTableManager
                 Value<String> ifThenPlan = const Value.absent(),
                 Value<int?> reminderMinutes = const Value.absent(),
                 Value<int> weekdays = const Value.absent(),
+                Value<int?> weeklyTarget = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -15239,6 +15313,7 @@ class $$HabitsTableTableManager
                 ifThenPlan: ifThenPlan,
                 reminderMinutes: reminderMinutes,
                 weekdays: weekdays,
+                weeklyTarget: weeklyTarget,
                 sortOrder: sortOrder,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -15256,6 +15331,7 @@ class $$HabitsTableTableManager
                 Value<String> ifThenPlan = const Value.absent(),
                 Value<int?> reminderMinutes = const Value.absent(),
                 Value<int> weekdays = const Value.absent(),
+                Value<int?> weeklyTarget = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -15271,6 +15347,7 @@ class $$HabitsTableTableManager
                 ifThenPlan: ifThenPlan,
                 reminderMinutes: reminderMinutes,
                 weekdays: weekdays,
+                weeklyTarget: weeklyTarget,
                 sortOrder: sortOrder,
                 createdAt: createdAt,
                 updatedAt: updatedAt,

@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../core/delta_utils.dart';
+import '../../core/habit_schedule.dart';
 import '../../core/safe_file_name.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
@@ -470,6 +471,9 @@ restoreSnapshotFromPlaintextStream(
                       ifThenPlan: Value(row['ifThenPlan'] as String? ?? ''),
                       reminderMinutes: Value(row['reminderMinutes'] as int?),
                       weekdays: Value(row['weekdays'] as int? ?? 127),
+                      weeklyTarget: Value(
+                        normalizeHabitWeeklyTarget(row['weeklyTarget'] as int?),
+                      ),
                       sortOrder: Value(row['sortOrder'] as int? ?? 0),
                       createdAt: Value(_date(row['createdAt'])),
                       updatedAt: Value(_date(row['updatedAt'])),

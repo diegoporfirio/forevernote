@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.23.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, habits, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.23.1` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, habits, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -29,7 +29,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.
 - **Web clipper:** paste a URL and turn the readable page into a note.
 - **Reminders** with local notifications, including while the app is closed, synchronized across devices.
-- **Habits** (optional, enabled in Settings): creates a “Hábitos” notebook automatically, tracks build/quit habits on the home page with weekday schedules, anchors, minimum versions, if-then plans, daily reminders, 7-day dots, streaks and 30-day consistency, plus reflection and weekly review notes inside the notebook. Every habit check-in syncs across devices with encrypted backups.
+- **Habits** (optional, enabled in Settings): creates a “Hábitos” notebook automatically, tracks build/quit habits on the home page with fixed weekdays or a weekly goal (“X times per week”, with week-based streaks/consistency), anchors, minimum versions, if-then plans, optional reminders, 7-day dots, streaks and 30-day consistency, plus reflection and weekly review notes inside the notebook. Every habit check-in syncs across devices with encrypted backups.
 - **Delete all data** with an uppercase `DELETE` confirmation; removes local data and, when connected, the entire Drive folder.
 - **Rollback detection** through an authenticated sync manifest.
 - Configurable retention for full snapshots and sync deltas.

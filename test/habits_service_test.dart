@@ -270,6 +270,83 @@ void main() {
     },
   );
 
+  test('weekly quota habits persist, normalize and keep reminders', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeHabitScheduler();
+    final service = HabitService(database, reminderScheduler: scheduler);
+    await service.setEnabled(true);
+    scheduler.scheduled.clear();
+
+    final id = await service.createHabit(
+      title: 'Ler',
+      kind: HabitKind.build,
+      reminderMinutes: 480,
+      weeklyTarget: 3,
+    );
+    var habit = (await database.getHabit(id))!;
+    expect(habit.weeklyTarget, 3);
+    expect(habit.weekdays, allWeekdaysMask);
+    expect(scheduler.scheduled, [id]);
+
+    await service.updateHabit(
+      id: id,
+      title: 'Ler',
+      kind: HabitKind.build,
+      anchor: '',
+      minimumAction: '',
+      motivation: '',
+      ifThenPlan: '',
+      reminderMinutes: 480,
+      weekdays: habitWeekdaysMask([1, 3, 5]),
+      weeklyTarget: 9,
+    );
+    habit = (await database.getHabit(id))!;
+    expect(habit.weeklyTarget, 7);
+    expect(habit.weekdays, habitWeekdaysMask([1, 3, 5]));
+
+    // Zero disables the quota and restores the fixed-weekday schedule.
+    await service.updateHabit(
+      id: id,
+      title: 'Ler',
+      kind: HabitKind.build,
+      anchor: '',
+      minimumAction: '',
+      motivation: '',
+      ifThenPlan: '',
+      reminderMinutes: null,
+      weekdays: habitWeekdaysMask([1, 3, 5]),
+      weeklyTarget: 0,
+    );
+    habit = (await database.getHabit(id))!;
+    expect(habit.weeklyTarget, isNull);
+  });
+
+  test('weekly review shows weekly quota progress', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    var now = DateTime(2026, 12, 21, 8); // Monday
+    final service = HabitService(
+      database,
+      reminderScheduler: _FakeHabitScheduler(),
+      now: () => now,
+    );
+    await service.setEnabled(true);
+    final id = await service.createHabit(
+      title: 'Ler',
+      kind: HabitKind.build,
+      weeklyTarget: 3,
+    );
+    await service.setEntry(habitId: id, day: '2026-12-25', done: true);
+    await service.setEntry(habitId: id, day: '2026-12-26', done: true);
+    now = DateTime(2026, 12, 27, 20); // Sunday
+    final weeklyId = await service.createReflectionNote(weekly: true);
+    final weekly = (await database.getNote(weeklyId))!;
+    expect(weekly.plainText, contains('Ler: 2/3 esta semana'));
+    expect(weekly.plainText, contains('consistência 30d —'));
+    expect(weekly.plainText, contains('sequência 0'));
+  });
+
   test(
     'toggles habit entries per local day and preserves false values',
     () async {

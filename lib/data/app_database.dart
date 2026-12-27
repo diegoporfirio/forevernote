@@ -95,7 +95,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 19;
+  int get schemaVersion => 20;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -297,6 +297,15 @@ class AppDatabase extends _$AppDatabase {
       if (from < 19) {
         await migrator.createTable(habits);
         await migrator.createTable(habitEntries);
+      }
+      if (from < 20) {
+        // Newer databases created habits with the current schema above, so
+        // only older tables need the nullable quota column.
+        if (!await _columnExists('habits', 'weekly_target')) {
+          await customStatement(
+            'ALTER TABLE habits ADD COLUMN weekly_target INTEGER',
+          );
+        }
       }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations

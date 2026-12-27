@@ -28,13 +28,22 @@ String habitScheduleSummary(BuildContext context, Habit habit) {
   final daysLabel = weekdays.length == 7
       ? context.tr('Todos os dias')
       : weekdays.map((weekday) => labels[weekday - 1]).join(', ');
+  final target = normalizeHabitWeeklyTarget(habit.weeklyTarget);
+  final base = target != null
+      ? context.tr('{count}x por semana', args: {'count': target})
+      : daysLabel;
   final minutes = habit.reminderMinutes;
   if (minutes == null) {
-    return daysLabel;
+    return base;
   }
   String two(int value) => value.toString().padLeft(2, '0');
   final time = '${two(minutes ~/ 60)}:${two(minutes % 60)}';
-  return '$daysLabel · ${context.tr('lembrete às {time}', args: {'time': time})}';
+  final reminder = context.tr('lembrete às {time}', args: {'time': time});
+  if (target != null && weekdays.length != 7) {
+    return '$base · $reminder '
+        '(${weekdays.map((weekday) => labels[weekday - 1]).join(', ')})';
+  }
+  return '$base · $reminder';
 }
 
 String habitConsistencyLabel(double? value) {
@@ -133,6 +142,58 @@ class HabitWeekDots extends StatelessWidget {
   }
 }
 
+/// Weekly quota progress: one dot per required check-in plus `done/target`.
+class HabitQuotaProgress extends StatelessWidget {
+  const HabitQuotaProgress({super.key, required this.metrics});
+
+  final HabitMetrics metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = metrics.weeklyTarget;
+    if (target == null) {
+      return const SizedBox.shrink();
+    }
+    final done = metrics.currentWeekDone.clamp(0, target).toInt();
+    final scheme = Theme.of(context).colorScheme;
+    final palette = context.palette;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < target; index++)
+          Padding(
+            padding: const EdgeInsets.only(right: 3),
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: index < done ? scheme.primary : Colors.transparent,
+                border: Border.all(
+                  color: index < done
+                      ? scheme.primary
+                      : palette.inkMuted.withValues(alpha: 0.5),
+                  width: 1.2,
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(width: 3),
+        Text(
+          context.tr(
+            '{done}/{target} esta semana',
+            args: {'done': done, 'target': target},
+          ),
+          style: context.texts.bodySmall?.copyWith(
+            fontSize: 11,
+            color: palette.inkMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class HabitStreakBadge extends StatelessWidget {
   const HabitStreakBadge({
     super.key,
@@ -147,11 +208,19 @@ class HabitStreakBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final streak = metrics.currentStreak;
-    final label = streak == 0
-        ? context.tr('Sem sequência')
-        : isQuit
-        ? context.tr('{count} dia(s) sem', args: {'count': streak})
-        : context.tr('{count} dia(s) seguidos', args: {'count': streak});
+    final String label;
+    if (streak == 0) {
+      label = context.tr('Sem sequência');
+    } else if (metrics.isWeekly) {
+      label = context.tr(
+        '{count} semana(s) seguida(s)',
+        args: {'count': streak},
+      );
+    } else if (isQuit) {
+      label = context.tr('{count} dia(s) sem', args: {'count': streak});
+    } else {
+      label = context.tr('{count} dia(s) seguidos', args: {'count': streak});
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -211,6 +280,40 @@ class HabitNeverMissTwiceHint extends StatelessWidget {
           child: Text(
             context.tr(
               'Você falhou no último dia — faça a versão mínima hoje para não falhar duas vezes.',
+            ),
+            style: context.texts.bodySmall?.copyWith(
+              fontSize: 11,
+              color: palette.accent,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class HabitQuotaNudgeHint extends StatelessWidget {
+  const HabitQuotaNudgeHint({super.key, required this.metrics});
+
+  final HabitMetrics metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.lightbulb_outline, size: 14, color: palette.accent),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            context.tr(
+              'Faltam {count} para a meta desta semana — restam {days} dia(s).',
+              args: {
+                'count': metrics.weeklyRemaining,
+                'days': metrics.weeklyDaysLeft,
+              },
             ),
             style: context.texts.bodySmall?.copyWith(
               fontSize: 11,

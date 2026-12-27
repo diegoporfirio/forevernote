@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 
 import '../../core/app_config.dart';
 import '../../core/delta_utils.dart';
+import '../../core/habit_schedule.dart';
 import '../../core/safe_file_name.dart';
 import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
@@ -930,6 +931,7 @@ class SnapshotDocument {
                 'ifThenPlan': row.ifThenPlan,
                 'reminderMinutes': row.reminderMinutes,
                 'weekdays': row.weekdays,
+                'weeklyTarget': row.weeklyTarget,
                 'sortOrder': row.sortOrder,
                 'createdAt': row.createdAt.toUtc().toIso8601String(),
                 'updatedAt': row.updatedAt.toUtc().toIso8601String(),
@@ -1766,6 +1768,9 @@ class SnapshotDocument {
                 ifThenPlan: Value(row['ifThenPlan'] as String? ?? ''),
                 reminderMinutes: Value(row['reminderMinutes'] as int?),
                 weekdays: Value(row['weekdays'] as int? ?? 127),
+                weeklyTarget: Value(
+                  normalizeHabitWeeklyTarget(row['weeklyTarget'] as int?),
+                ),
                 sortOrder: Value(row['sortOrder'] as int? ?? 0),
                 createdAt: Value(_date(row['createdAt'])),
                 updatedAt: Value(_date(row['updatedAt'])),

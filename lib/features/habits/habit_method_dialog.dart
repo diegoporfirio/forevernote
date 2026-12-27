@@ -31,6 +31,13 @@ Future<void> showHabitMethodDialog(BuildContext context) {
           ),
         ),
         (
+          Icons.event_repeat_outlined,
+          context.tr('Meta semanal'),
+          context.tr(
+            'No modo meta semanal você marca em qualquer dia e a semana fecha quando bater X vezes. A sequência e a consistência passam a contar por semana (segunda a domingo).',
+          ),
+        ),
+        (
           Icons.insights_outlined,
           context.tr('Consistência'),
           context.tr(

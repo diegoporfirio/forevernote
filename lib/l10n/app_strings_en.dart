@@ -1767,10 +1767,15 @@ const Map<String, String> englishStrings = <String, String>{
   'depois do café da manhã': 'after breakfast',
   'Desmarcar hoje': 'Unmark today',
   'Dias da semana': 'Weekdays',
+  'Dias do lembrete': 'Reminder days',
+  'Dias fixos': 'Fixed days',
   'Dias programados': 'Scheduled days',
   'Dom': 'Sun',
   'Dormir mais cedo': 'Sleep earlier',
   'Dê um nome ao hábito.': 'Give the habit a name.',
+  'Faltam {count} para a meta desta semana — restam {days} dia(s).':
+      '{count} to go for this week\'s goal — {days} day(s) left.',
+  'Frequência': 'Frequency',
   'Editar hábito': 'Edit habit',
   'Ele sai da página inicial, mas o histórico continua guardado no caderno.':
       'It leaves the home page, but the history stays saved in the notebook.',
@@ -1803,8 +1808,11 @@ const Map<String, String> englishStrings = <String, String>{
   'Mais opções': 'More options',
   'Marcar como feito hoje': 'Mark as done today',
   'Marcar hoje sem repetir o hábito': 'Mark today as free of the habit',
+  'Marque em qualquer dia. A semana vai de segunda a domingo.':
+      'Check in on any day. The week runs from Monday to Sunday.',
   'Marque o dia como vencido quando passar o dia sem repetir o hábito. O plano “Se…, então…” ajuda a lidar com situações de risco.': 'Mark the day as won when you go the whole day without repeating the habit. The “If…, then…” plan helps with high-risk situations.',
   'Melhor': 'Best',
+  'Meta semanal': 'Weekly goal',
   'Mostra quantos dias programados você cumpriu nos últimos 30 dias. É a medida principal, mais estável do que a sequência de dias.': 'Shows how many scheduled days you completed in the last 30 days. It is the main measure, steadier than a day streak.',
   'Mínimo: {action}': 'Minimum: {action}',
   'Nenhum hábito ainda': 'No habits yet',
@@ -1823,6 +1831,7 @@ const Map<String, String> englishStrings = <String, String>{
   'Não foi possível reativar o hábito.': 'Could not reactivate the habit.',
   'Não foi possível salvar o hábito: {error}':
       'Could not save the habit: {error}',
+  'No modo meta semanal você marca em qualquer dia e a semana fecha quando bater X vezes. A sequência e a consistência passam a contar por semana (segunda a domingo).': 'In weekly goal mode you check in on any day and the week closes once you reach X times. Streaks and consistency are then counted by week (Monday to Sunday).',
   'Números da semana': 'This week\'s numbers',
   'Números dos hábitos e ajustes de ambiente para a próxima semana.':
       'Habit numbers and environment adjustments for next week.',
@@ -1869,7 +1878,10 @@ const Map<String, String> englishStrings = <String, String>{
   '{count} dia(s) seguidos': '{count} day(s) in a row',
   '{count} dia(s) sem': '{count} day(s) free',
   '{done} de {total}': '{done} of {total}',
+  '{count} semana(s) seguida(s)': '{count} week(s) in a row',
+  '{count}x por semana': '{count}x per week',
   '{done}/{scheduled} dias na semana': '{done}/{scheduled} days this week',
+  '{done}/{target} esta semana': '{done}/{target} this week',
   'Às {time}': 'At {time}',
   'Âncora': 'Anchor',
   'Âncora (depois de…)': 'Anchor (after…)',

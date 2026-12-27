@@ -67,6 +67,7 @@ extension AppDatabaseHabits on AppDatabase {
     String ifThenPlan = '',
     int? reminderMinutes,
     int weekdays = 127,
+    int? weeklyTarget,
     DateTime? now,
   }) async {
     final id = const Uuid().v4();
@@ -83,6 +84,7 @@ extension AppDatabaseHabits on AppDatabase {
         ifThenPlan: Value(ifThenPlan.trim()),
         reminderMinutes: Value(reminderMinutes),
         weekdays: Value(weekdays),
+        weeklyTarget: Value(weeklyTarget),
         sortOrder: Value(order),
         createdAt: Value(moment),
         updatedAt: Value(moment),
@@ -112,6 +114,7 @@ extension AppDatabaseHabits on AppDatabase {
     required String ifThenPlan,
     required int? reminderMinutes,
     required int weekdays,
+    int? weeklyTarget,
     DateTime? now,
   }) {
     return (update(habits)..where((row) => row.id.equals(id))).write(
@@ -124,6 +127,7 @@ extension AppDatabaseHabits on AppDatabase {
         ifThenPlan: Value(ifThenPlan.trim()),
         reminderMinutes: Value(reminderMinutes),
         weekdays: Value(weekdays),
+        weeklyTarget: Value(weeklyTarget),
         updatedAt: Value(now ?? DateTime.now()),
       ),
     );
