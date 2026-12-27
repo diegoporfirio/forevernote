@@ -72,7 +72,7 @@ dependencies:
   flutter_quill_to_pdf: ^2.3.9
   pdf: ^3.13.1
   share_plus: ^13.3.1
-  sqlite3: ^3.9.3
+  sqlite3: ^3.9.4
   web: ^1.1.2
   flutter_local_notifications: ^23.0.4
   timezone: ^0.11.2
