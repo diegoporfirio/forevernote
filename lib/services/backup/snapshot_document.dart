@@ -122,13 +122,15 @@ class SnapshotDocument {
     this.noteImageTexts = const [],
     this.syncIdAliases = const [],
     this.coversDeltaIds = const [],
+    this.habits = const [],
+    this.habitEntries = const [],
     this.partial = false,
     this.externalBlobs = false,
     this.documentKind = SnapshotDocumentKind.snapshot,
     this.legacyDocumentKind = false,
   });
 
-  static const int currentSchemaVersion = 8;
+  static const int currentSchemaVersion = 9;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -149,6 +151,8 @@ class SnapshotDocument {
   final List<Map<String, dynamic>> attachmentTexts;
   final List<Map<String, dynamic>> noteImageTexts;
   final List<Map<String, dynamic>> syncIdAliases;
+  final List<Map<String, dynamic>> habits;
+  final List<Map<String, dynamic>> habitEntries;
 
   /// Drive file IDs of deltas this device had applied before capturing this
   /// (full) snapshot. The sync manifest records the same proof so delta
@@ -205,6 +209,8 @@ class SnapshotDocument {
     'attachmentTexts': attachmentTexts,
     'noteImageTexts': noteImageTexts,
     'syncIdAliases': syncIdAliases,
+    'habits': habits,
+    'habitEntries': habitEntries,
     'coversDeltaIds': coversDeltaIds,
     if (partial) 'partial': true,
   };
@@ -299,6 +305,8 @@ class SnapshotDocument {
       attachmentTexts: list('attachmentTexts'),
       noteImageTexts: list('noteImageTexts'),
       syncIdAliases: list('syncIdAliases'),
+      habits: list('habits'),
+      habitEntries: list('habitEntries'),
       coversDeltaIds: [
         for (final row in (json['coversDeltaIds'] as List? ?? const []))
           if (row is String) row,
@@ -402,6 +410,8 @@ class SnapshotDocument {
       attachmentTexts: list('attachmentTexts'),
       noteImageTexts: list('noteImageTexts'),
       syncIdAliases: list('syncIdAliases'),
+      habits: list('habits'),
+      habitEntries: list('habitEntries'),
       coversDeltaIds: covers,
       partial: partial,
       externalBlobs: externalBlobs,
@@ -466,6 +476,8 @@ class SnapshotDocument {
           ? const <NoteVersion>[]
           : await database.allNoteVersions();
       final reminders = await database.allReminders();
+      final habits = await database.allHabits();
+      final habitEntries = await database.allHabitEntries();
       final syncIdAliases = await database.allSyncIdAliases();
       final coversDeltaIds = <String>[
         if (!delta) ...(await database.appliedDeltaIds()),
@@ -510,6 +522,8 @@ class SnapshotDocument {
       var selectedNotes = allNotes;
       var selectedNoteTags = noteTags;
       var selectedReminders = reminders;
+      var selectedHabits = habits;
+      var selectedHabitEntries = habitEntries;
       var selectedTombstones = liveTombstones;
 
       if (delta) {
@@ -530,6 +544,12 @@ class SnapshotDocument {
         selectedReminders = reminders.where((row) {
           return isAfterSince(row.updatedAt ?? row.createdAt);
         }).toList();
+        selectedHabits = habits
+            .where((row) => isAfterSince(row.updatedAt))
+            .toList();
+        selectedHabitEntries = habitEntries
+            .where((row) => isAfterSince(row.updatedAt))
+            .toList();
         // Template/tag-only edits must produce a delta too; without this a
         // template edit syncs nowhere and silently reverts on other devices.
         final changedTemplates = templates.where(
@@ -551,6 +571,8 @@ class SnapshotDocument {
             selectedTombstones.isNotEmpty ||
             changedNotebooks.isNotEmpty ||
             selectedReminders.isNotEmpty ||
+            selectedHabits.isNotEmpty ||
+            selectedHabitEntries.isNotEmpty ||
             changedTemplates.isNotEmpty ||
             changedTags.isNotEmpty ||
             changedTemplateTombstones ||
@@ -893,6 +915,36 @@ class SnapshotDocument {
                 'updatedAt': (row.updatedAt ?? row.createdAt)
                     .toUtc()
                     .toIso8601String(),
+              },
+            )
+            .toList(),
+        habits: selectedHabits
+            .map(
+              (row) => <String, dynamic>{
+                'id': row.id,
+                'title': row.title,
+                'kind': row.kind,
+                'anchor': row.anchor,
+                'minimumAction': row.minimumAction,
+                'motivation': row.motivation,
+                'ifThenPlan': row.ifThenPlan,
+                'reminderMinutes': row.reminderMinutes,
+                'weekdays': row.weekdays,
+                'sortOrder': row.sortOrder,
+                'createdAt': row.createdAt.toUtc().toIso8601String(),
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
+                if (row.archivedAt != null)
+                  'archivedAt': row.archivedAt!.toUtc().toIso8601String(),
+              },
+            )
+            .toList(),
+        habitEntries: selectedHabitEntries
+            .map(
+              (row) => <String, dynamic>{
+                'habitId': row.habitId,
+                'day': row.day,
+                'done': row.done,
+                'updatedAt': row.updatedAt.toUtc().toIso8601String(),
               },
             )
             .toList(),
@@ -1318,6 +1370,8 @@ class SnapshotDocument {
       await database.delete(database.syncIdAliases).go();
       await database.delete(database.appliedDeltas).go();
       await database.delete(database.syncedBlobs).go();
+      await database.delete(database.habitEntries).go();
+      await database.delete(database.habits).go();
       await database.delete(database.noteTemplates).go();
       await database.delete(database.noteVersions).go();
       await database.delete(database.mediaBlobs).go();
@@ -1689,6 +1743,57 @@ class SnapshotDocument {
                 recurrence: Value(row['recurrence'] as String? ?? 'none'),
                 createdAt: Value(createdAt),
                 updatedAt: Value(updatedAt),
+              ),
+            );
+      }
+
+      final restoredHabitIds = <String>{};
+      for (final row in habits) {
+        final id = row['id'] as String?;
+        if (id == null || id.isEmpty) {
+          continue;
+        }
+        await database
+            .into(database.habits)
+            .insertOnConflictUpdate(
+              HabitsCompanion.insert(
+                id: id,
+                title: row['title'] as String? ?? '',
+                kind: Value(row['kind'] as String? ?? 'build'),
+                anchor: Value(row['anchor'] as String? ?? ''),
+                minimumAction: Value(row['minimumAction'] as String? ?? ''),
+                motivation: Value(row['motivation'] as String? ?? ''),
+                ifThenPlan: Value(row['ifThenPlan'] as String? ?? ''),
+                reminderMinutes: Value(row['reminderMinutes'] as int?),
+                weekdays: Value(row['weekdays'] as int? ?? 127),
+                sortOrder: Value(row['sortOrder'] as int? ?? 0),
+                createdAt: Value(_date(row['createdAt'])),
+                updatedAt: Value(_date(row['updatedAt'])),
+                archivedAt: Value(
+                  row['archivedAt'] is String ? _date(row['archivedAt']) : null,
+                ),
+              ),
+            );
+        restoredHabitIds.add(id);
+      }
+
+      for (final row in habitEntries) {
+        final habitId = row['habitId'] as String?;
+        final day = row['day'] as String?;
+        if (habitId == null ||
+            day == null ||
+            day.isEmpty ||
+            !restoredHabitIds.contains(habitId)) {
+          continue;
+        }
+        await database
+            .into(database.habitEntries)
+            .insertOnConflictUpdate(
+              HabitEntriesCompanion.insert(
+                habitId: habitId,
+                day: day,
+                done: Value(row['done'] as bool? ?? false),
+                updatedAt: Value(_date(row['updatedAt'])),
               ),
             );
       }

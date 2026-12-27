@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/app_providers.dart';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
+import '../habits/habit_providers.dart';
 import '../../services/service_providers.dart';
 
 /// App preferences are local-only bookkeeping: persist them outside the
@@ -322,6 +323,18 @@ class PrivacySettingsController extends AsyncNotifier<PrivacySettings> {
           NonFatalErrors.report(
             error,
             context: 'settings:reminder-reschedule',
+            stackTrace: stackTrace,
+          );
+        }),
+      );
+      unawaited(
+        ref.read(habitServiceProvider).rescheduleReminders().catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          NonFatalErrors.report(
+            error,
+            context: 'settings:habit-reminder-reschedule',
             stackTrace: stackTrace,
           );
         }),

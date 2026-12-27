@@ -17,6 +17,7 @@ import 'web_clip_dialog.dart';
 import 'template_picker_dialog.dart';
 import 'tag_picker_dialog.dart';
 import '../backup/selective_export_dialog.dart';
+import '../habits/habit_notebook_header.dart';
 import 'notes_filter_dialog.dart';
 
 class NotesListPanel extends ConsumerStatefulWidget {
@@ -601,6 +602,7 @@ class _NotesListPanelState extends ConsumerState<NotesListPanel> {
                   ],
                 ),
               ),
+            if (!_selecting) const HabitsNotebookHeader(),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: TextField(

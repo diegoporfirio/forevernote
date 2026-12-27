@@ -12,6 +12,7 @@ import '../../l10n/app_strings.dart';
 import '../../providers.dart';
 import '../../widgets/dialogs.dart';
 import '../backup/sync_status_widgets.dart';
+import '../habits/habit_home_card.dart';
 import '../notes/notes_actions.dart';
 import '../notes/quick_switcher_dialog.dart';
 
@@ -155,6 +156,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ],
                       ),
                       const SizedBox(height: 24),
+                      const _HomeHabitsSlot(),
                       _QuickNoteCard(onOpenNote: _openNote),
                       const SizedBox(height: 18),
                       _buildStats(
@@ -338,6 +340,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     return Card(
       child: Column(children: [items[0], divider, items[1], divider, items[2]]),
+    );
+  }
+}
+
+class _HomeHabitsSlot extends ConsumerWidget {
+  const _HomeHabitsSlot();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(habitsEnabledProvider).value ?? false;
+    if (!enabled) {
+      return const SizedBox.shrink();
+    }
+    return const Padding(
+      padding: EdgeInsets.only(bottom: 18),
+      child: HabitHomeCard(),
     );
   }
 }

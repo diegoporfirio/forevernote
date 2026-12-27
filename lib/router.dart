@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'features/backup/backup_screen.dart';
 import 'features/reminders/reminder_center_screen.dart';
+import 'features/habits/habits_manager_screen.dart';
 import 'features/import/import_screen.dart';
 import 'features/notes/note_editor.dart';
 import 'features/settings/settings_screen.dart';
@@ -54,6 +55,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/import',
             builder: (context, state) => const ImportScreen(),
+          ),
+          GoRoute(
+            path: '/habits',
+            builder: (context, state) => const HabitsManagerScreen(),
           ),
         ],
       ),

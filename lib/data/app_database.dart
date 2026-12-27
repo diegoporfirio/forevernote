@@ -15,6 +15,7 @@ import 'tables.dart';
 part 'app_database.g.dart';
 part 'app_database_parts.dart';
 part 'app_database_blobs.dart';
+part 'app_database_habits.dart';
 
 class AttachmentMetadata {
   const AttachmentMetadata({
@@ -81,6 +82,8 @@ enum NoteSortOrder { updatedDesc, updatedAsc, createdDesc, titleAsc }
     NoteImageTexts,
     NoteConflicts,
     SyncedBlobs,
+    Habits,
+    HabitEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -92,7 +95,7 @@ class AppDatabase extends _$AppDatabase {
       '00000000-0000-4000-8000-000000000002';
 
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => 19;
 
   /// Set by [SearchIndexService] after FTS5 is verified on this database.
   bool ftsAvailable = false;
@@ -291,6 +294,10 @@ class AppDatabase extends _$AppDatabase {
           );
         }
       }
+      if (from < 19) {
+        await migrator.createTable(habits);
+        await migrator.createTable(habitEntries);
+      }
       // Sync identities are backfilled only after every table and column
       // exists: ensureAllSyncIds also reads tables added in later migrations
       // (such as reminders in v6), which would fail on a v1 -> current upgrade.
@@ -347,6 +354,10 @@ class AppDatabase extends _$AppDatabase {
           'ON note_image_texts (status)',
       'CREATE INDEX IF NOT EXISTS idx_sync_ids_entity_sync_id '
           'ON sync_ids (entity, sync_id)',
+      'CREATE INDEX IF NOT EXISTS idx_habits_archived_sort '
+          'ON habits (archived_at, sort_order)',
+      'CREATE INDEX IF NOT EXISTS idx_habit_entries_day '
+          'ON habit_entries (day)',
     ]) {
       await customStatement(statement);
     }
@@ -2412,6 +2423,8 @@ class AppDatabase extends _$AppDatabase {
       await delete(noteImageTexts).go();
       await delete(noteConflicts).go();
       await delete(syncedBlobs).go();
+      await delete(habitEntries).go();
+      await delete(habits).go();
       for (final table in const [
         'note_search',
         'attachment_search',
@@ -2455,7 +2468,9 @@ class AppDatabase extends _$AppDatabase {
         (SELECT COUNT(*) FROM reminders) +
         (SELECT COUNT(*) FROM attachment_texts) +
         (SELECT COUNT(*) FROM note_image_texts) +
-        (SELECT COUNT(*) FROM note_conflicts) AS total
+        (SELECT COUNT(*) FROM note_conflicts) +
+        (SELECT COUNT(*) FROM habits) +
+        (SELECT COUNT(*) FROM habit_entries) AS total
     ''').getSingle();
     return row.read<int>('total') > 0;
   }

@@ -75,6 +75,11 @@ class _RecoveryPointsDialogState extends ConsumerState<_RecoveryPointsDialog> {
           } catch (_) {
             // Reminders are restored; notification scheduling is best effort.
           }
+          try {
+            await ref.read(habitServiceProvider).rescheduleReminders();
+          } catch (_) {
+            // Habits are restored; notification scheduling is best effort.
+          }
         },
       );
       if (!mounted) {

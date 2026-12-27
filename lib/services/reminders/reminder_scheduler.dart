@@ -23,6 +23,33 @@ int? reminderNoteIdFromPayload(String? payload) {
   return id != null && id > 0 ? id : null;
 }
 
+/// Extracts a habit id from the notification payload `habit:<uuid>`.
+String? habitIdFromPayload(String? payload) {
+  if (payload == null) {
+    return null;
+  }
+  final trimmed = payload.trim();
+  if (!trimmed.startsWith('habit:')) {
+    return null;
+  }
+  final id = trimmed.substring('habit:'.length).trim();
+  return id.isEmpty ? null : id;
+}
+
+/// Stable notification id for a habit reminder slot.
+///
+/// Slot 0 is the daily repeating notification (all weekdays); slots 1..7 are
+/// per-weekday notifications (ISO Monday=1..Sunday=7). IDs use a high range so
+/// they never collide with note reminder IDs (auto-increment integers).
+int habitNotificationId(String habitId, int slot) {
+  var hash = 0x811C9DC5;
+  for (final codeUnit in '$habitId:$slot'.codeUnits) {
+    hash ^= codeUnit;
+    hash = (hash * 0x01000193) & 0x3FFFFFFF;
+  }
+  return 1000000000 + (hash & 0x3FFFFFFF);
+}
+
 /// Calculates the next occurrence of a recurring reminder.
 DateTime? nextReminderOccurrence(
   DateTime from,
@@ -179,6 +206,58 @@ abstract class ReminderScheduler {
   Future<void> cancel(int reminderId);
 
   Future<void> cancelAll();
+}
+
+/// Optional extension for schedulers that also manage habit reminders: lets
+/// note reminders be cancelled without removing habit notifications.
+abstract class NoteReminderCanceler {
+  Future<void> cancelAllNoteReminders();
+}
+
+/// Schedules the optional daily reminders attached to habits.
+abstract class HabitReminderScheduler {
+  bool get supportsBackgroundScheduling => true;
+
+  /// Habit ids from tapped habit reminder notifications.
+  Stream<String> get habitTapHabitIds => const Stream<String>.empty();
+
+  Future<void> initialize();
+
+  Future<void> requestPermissions();
+
+  /// Schedules [habit] on its selected weekdays at its reminder time. Unless
+  /// [showContent] is enabled, the habit title stays out of the notification.
+  Future<void> scheduleHabit(Habit habit, {bool showContent = false});
+
+  Future<void> cancelHabit(String habitId);
+
+  /// Cancels every scheduled habit reminder without touching note reminders.
+  Future<void> cancelAllHabitReminders();
+}
+
+class NoopHabitReminderScheduler implements HabitReminderScheduler {
+  const NoopHabitReminderScheduler();
+
+  @override
+  bool get supportsBackgroundScheduling => false;
+
+  @override
+  Stream<String> get habitTapHabitIds => const Stream<String>.empty();
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<void> requestPermissions() async {}
+
+  @override
+  Future<void> scheduleHabit(Habit habit, {bool showContent = false}) async {}
+
+  @override
+  Future<void> cancelHabit(String habitId) async {}
+
+  @override
+  Future<void> cancelAllHabitReminders() async {}
 }
 
 class NoopReminderScheduler implements ReminderScheduler {

@@ -10,6 +10,7 @@ import '../../core/delta_utils.dart';
 import '../../core/formatting.dart';
 import '../../core/non_fatal_errors.dart';
 import '../../data/app_database.dart';
+import '../habits/habit_providers.dart';
 import '../../data/database_lifecycle.dart';
 import '../../data/restore_staging.dart';
 import '../../data/vault_database_installer.dart';
@@ -815,6 +816,18 @@ class BackupController extends Notifier<BackupState> {
         NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
       }
     }
+    if (mergeResult.habitsAdded +
+            mergeResult.habitsUpdated +
+            mergeResult.habitEntriesAdded +
+            mergeResult.habitEntriesUpdated >
+        0) {
+      token.throwIfCancelled();
+      try {
+        await ref.read(habitServiceProvider).rescheduleReminders();
+      } catch (error) {
+        NonFatalErrors.report(error, context: 'backup:reschedule-habits');
+      }
+    }
     if (mergeResult.totalChanges > 0 || mergeResult.searchTextsUpdated > 0) {
       token.throwIfCancelled();
       try {
@@ -1103,6 +1116,17 @@ class BackupController extends Notifier<BackupState> {
               error,
               context: 'backup:reschedule-reminders',
             );
+          }
+        }
+        if (result.habitsAdded +
+                result.habitsUpdated +
+                result.habitEntriesAdded +
+                result.habitEntriesUpdated >
+            0) {
+          try {
+            await ref.read(habitServiceProvider).rescheduleReminders();
+          } catch (error) {
+            NonFatalErrors.report(error, context: 'backup:reschedule-habits');
           }
         }
         if (result.totalChanges > 0 || result.searchTextsUpdated > 0) {
@@ -2350,6 +2374,13 @@ class BackupController extends Notifier<BackupState> {
     } catch (error) {
       // Reminders are restored; notification scheduling is best effort.
       NonFatalErrors.report(error, context: 'backup:reschedule-reminders');
+    }
+    token.throwIfCancelled();
+    try {
+      await ref.read(habitServiceProvider).rescheduleReminders();
+    } catch (error) {
+      // Habits are restored; notification scheduling is best effort.
+      NonFatalErrors.report(error, context: 'backup:reschedule-habits');
     }
     token.throwIfCancelled();
     // The restored state is the new local truth: pre-restore cloud snapshots

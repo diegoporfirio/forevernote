@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-27
+
+### Added
+
+- Optional **Habits** feature (Settings → Habits). Disabled by default;
+  enabling creates or adopts the “Hábitos” notebook and disabling keeps the
+  notebook and history. Includes a management screen and an explanation of the
+  method.
+- Habit editor with build/quit types, optional weekdays, anchor (“after…”),
+  minimum version, motivation, if-then plan for quitting, optional daily
+  reminder time, and a two-layer form (“More options”). The empty home card
+  offers starter suggestions that prefill the editor.
+- Home **“Hábitos de hoje”** card at the top with daily check-ins, progress,
+  7-day dots, current/best streak, 30-day consistency, overall consistency and
+  a gentle “never miss twice” nudge.
+- Habit detail with the last 30 days editable for backfilling, metrics,
+  edit/archive; archived habits can be reactivated. The habits notebook shows
+  today’s checklist and creates **reflection notes** and **weekly reviews**
+  (with each habit’s week numbers) inside the notebook.
+- Daily habit reminders through local notifications with privacy-respecting
+  generic text by default (habit name only when “Mostrar texto dos lembretes”
+  is enabled), tapping opens the home page, and re-scheduling note reminders no
+  longer cancels habit reminders.
+- Habit definitions and check-ins are stored in new `habits`/`habit_entries`
+  tables (DB schema 18 → 19) and travel through full snapshots, deltas,
+  streaming restore and last-write-wins sync merge. Snapshot format bumped to
+  schema 9; older backups without habits still restore. “Delete all data”
+  removes habits too.
+
+### Changed
+
+- Updated direct dependencies `archive` (4.8.3), `image` (4.15.1) and
+  `file_saver` (0.9.1); added `flutter_timezone` (5.1.1).
+- Version bumped to `0.23.0+69`.
+
 ## [0.22.42] - 2026-12-24
 
 ### Added

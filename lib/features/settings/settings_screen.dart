@@ -18,6 +18,7 @@ import '../../security/vault_models.dart';
 import '../../widgets/dialogs.dart';
 import '../vault/recovery_key_dialog.dart';
 import '../backup/selective_export_dialog.dart';
+import '../habits/habit_method_dialog.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -67,6 +68,7 @@ class SettingsScreen extends ConsumerWidget {
         ref.watch(privacySettingsProvider).value ?? const PrivacySettings();
     final syncSettings =
         ref.watch(syncSettingsProvider).value ?? const SyncSettings();
+    final habitsEnabled = ref.watch(habitsEnabledProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -115,6 +117,31 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 24),
                 _SettingsSection(
+                  title: context.tr('Hábitos'),
+                  children: [
+                    _HabitEnableTile(enabled: habitsEnabled),
+                    if (habitsEnabled)
+                      _SettingsTile(
+                        icon: Icons.checklist_rtl,
+                        title: context.tr('Gerenciar hábitos'),
+                        subtitle: context.tr(
+                          'Criar, editar, arquivar e configurar lembretes.',
+                        ),
+                        onTap: () => context.push('/habits'),
+                      ),
+                    if (habitsEnabled)
+                      _SettingsTile(
+                        icon: Icons.science_outlined,
+                        title: context.tr('Como funciona o método'),
+                        subtitle: context.tr(
+                          'Âncora, versão mínima, consistência e revisão.',
+                        ),
+                        onTap: () => showHabitMethodDialog(context),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _SettingsSection(
                   title: context.tr('Cofre e segurança'),
                   children: [
                     if (supportsBiometricQuickUnlock)
@@ -156,7 +183,7 @@ class SettingsScreen extends ConsumerWidget {
                       icon: Icons.notifications_active_outlined,
                       title: context.tr('Mostrar texto dos lembretes'),
                       subtitle: context.tr(
-                        'Exibe o título da nota e o texto do lembrete nas notificações. Desativado, apenas um aviso genérico é mostrado.',
+                        'Exibe o título da nota, o texto do lembrete e o nome do hábito nas notificações. Desativado, apenas um aviso genérico é mostrado.',
                       ),
                       trailing: Switch(
                         value: privacy.showReminderContent,
@@ -1071,6 +1098,69 @@ class _RegenerateRecoveryDialogState
                 : Text(context.tr('Gerar chave')),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HabitEnableTile extends ConsumerStatefulWidget {
+  const _HabitEnableTile({required this.enabled});
+
+  final bool enabled;
+
+  @override
+  ConsumerState<_HabitEnableTile> createState() => _HabitEnableTileState();
+}
+
+class _HabitEnableTileState extends ConsumerState<_HabitEnableTile> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool value) async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref.read(habitServiceProvider).setEnabled(value);
+      if (mounted) {
+        showAppSnack(
+          context,
+          value
+              ? context.tr('Hábitos habilitados.')
+              : context.tr('Hábitos desabilitados.'),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          value
+              ? context.tr('Não foi possível habilitar os hábitos.')
+              : context.tr('Não foi possível desabilitar os hábitos.'),
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsTile(
+      icon: Icons.fact_check_outlined,
+      title: context.tr('Habilitar hábitos'),
+      subtitle: widget.enabled
+          ? context.tr('Hábitos de hoje ficam no topo da página inicial.')
+          : context.tr(
+              'Ative para criar o caderno Hábitos e acompanhar hábitos na página inicial.',
+            ),
+      trailing: Switch(
+        key: const ValueKey('habits-enabled-switch'),
+        value: widget.enabled,
+        onChanged: _busy ? null : _toggle,
       ),
     );
   }

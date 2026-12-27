@@ -235,7 +235,7 @@ void main() {
     final version = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.data.values.first, 18);
+    expect(version.data.values.first, 19);
 
     final duplicates = await upgraded
         .customSelect(
@@ -332,7 +332,7 @@ void main() {
     final versionRow = await upgraded
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(versionRow.data.values.first, 18);
+    expect(versionRow.data.values.first, 19);
     final blobs = await upgraded.allMediaBlobs();
     expect(blobs, hasLength(1));
     expect(blobs.single.sha256, canonicalHash);
@@ -341,5 +341,43 @@ void main() {
     expect(version.content, contains(mediaReference(canonicalHash)));
     expect(version.content, isNot(contains(oldHash)));
     expect(await upgraded.allNoteImageTexts(), isEmpty);
+  });
+
+  test('upgrades v18 databases with empty habits tables', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'forevernote_migration_v18_',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'legacy_v18.sqlite'));
+
+    final seed = AppDatabase(NativeDatabase(file));
+    final noteId = await seed.createNote(
+      title: 'Nota v18',
+      content: '[{"insert":"texto\\n"}]',
+    );
+    await seed.customStatement('DROP TABLE habit_entries');
+    await seed.customStatement('DROP TABLE habits');
+    await seed.customStatement('PRAGMA user_version = 18');
+    await seed.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final versionRow = await upgraded
+        .customSelect('PRAGMA user_version')
+        .getSingle();
+    expect(versionRow.data.values.first, 19);
+    expect((await upgraded.getNote(noteId))?.title, 'Nota v18');
+    expect(await upgraded.allHabits(), isEmpty);
+    expect(await upgraded.allHabitEntries(), isEmpty);
+
+    final habitId = await upgraded.createHabit(title: 'Beber água');
+    await upgraded.setHabitEntry(
+      habitId: habitId,
+      day: '2026-12-27',
+      done: true,
+    );
+    final habit = await upgraded.getHabit(habitId);
+    expect(habit?.title, 'Beber água');
+    expect((await upgraded.getHabitEntry(habitId, '2026-12-27'))?.done, isTrue);
   });
 }

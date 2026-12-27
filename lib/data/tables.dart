@@ -225,6 +225,40 @@ class NoteImageTexts extends Table {
   Set<Column<Object>> get primaryKey => {noteId, imageHash};
 }
 
+/// User-defined habits shown on the home dashboard and in the habits
+/// notebook. IDs are UUIDs so devices can merge rows without local ID mapping.
+class Habits extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get kind => text().withDefault(const Constant('build'))();
+  TextColumn get anchor => text().withDefault(const Constant(''))();
+  TextColumn get minimumAction => text().withDefault(const Constant(''))();
+  TextColumn get motivation => text().withDefault(const Constant(''))();
+  TextColumn get ifThenPlan => text().withDefault(const Constant(''))();
+  IntColumn get reminderMinutes => integer().nullable()();
+  IntColumn get weekdays => integer().withDefault(const Constant(127))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get archivedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Per-day habit completion. Days are local calendar days (`YYYY-MM-DD`) so
+/// consecutive checks stay aligned with the user's wall clock.
+class HabitEntries extends Table {
+  TextColumn get habitId =>
+      text().references(Habits, #id, onDelete: KeyAction.cascade)();
+  TextColumn get day => text()();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {habitId, day};
+}
+
 /// Two versions of the same note preserved when devices edit it concurrently.
 class NoteConflicts extends Table {
   IntColumn get id => integer().autoIncrement()();

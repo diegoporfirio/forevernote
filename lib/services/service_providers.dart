@@ -109,6 +109,14 @@ final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
   return LocalNotificationReminderScheduler();
 });
 
+final habitReminderSchedulerProvider = Provider<HabitReminderScheduler>((ref) {
+  final scheduler = ref.watch(reminderSchedulerProvider);
+  if (scheduler is HabitReminderScheduler) {
+    return scheduler as HabitReminderScheduler;
+  }
+  return const NoopHabitReminderScheduler();
+});
+
 final snippetCryptoProvider = Provider<SnippetCrypto>((ref) {
   return SnippetCrypto();
 });

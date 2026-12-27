@@ -23,8 +23,8 @@ lib/
 
 ### UI layer (`features/`)
 
-- One folder per feature: `backup`, `import`, `notes`, `reminders`, `settings`,
-  `shell`, `vault`.
+- One folder per feature: `backup`, `habits`, `import`, `notes`, `reminders`,
+  `settings`, `shell`, `vault`.
 - Widgets are `ConsumerWidget`/`ConsumerStatefulWidget` when they need
   Riverpod state; ephemeral editor embeds and dialogs may be plain
   `StatefulWidget` with purely local state.
@@ -55,6 +55,10 @@ lib/
     attachments/media/note versions on demand.
   - `services/sync` — merge algorithm, sync manifest, rollback policy.
   - `services/reminders` — reminder scheduling behind an interface.
+  - `features/habits` — habit definitions/entries (UUID-keyed for sync), pure
+    schedule/consistency rules in `core/habit_schedule.dart`, notebook bootstrap,
+    reflection notes and daily habit reminder scheduling (sharing the local
+    notification scheduler with note reminders without cancelling each other).
   - `services/search` — FTS index, PDF text extraction, OCR, attachment text.
   - `services/security` — per-snippet encryption independent of the vault.
   - `services/*_service.dart` — import, export, sharing, web clipper.

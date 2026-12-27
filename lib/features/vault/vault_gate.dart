@@ -8,6 +8,7 @@ import '../../data/database_maintenance.dart';
 import '../../providers.dart';
 import '../../widgets/app_logo.dart';
 import '../../widgets/dialogs.dart';
+import '../habits/habit_reminder_scope.dart';
 import '../reminders/reminder_scope.dart';
 import '../notes/quick_capture_scope.dart';
 import 'create_vault_screen.dart';
@@ -40,7 +41,9 @@ class VaultGate extends ConsumerWidget {
           error: error,
           onRetry: () => ref.invalidate(databaseReadyProvider),
         ),
-        _ => QuickCaptureScope(child: ReminderScope(child: child)),
+        _ => QuickCaptureScope(
+          child: ReminderScope(child: HabitReminderScope(child: child)),
+        ),
       },
     };
     final keyed = KeyedSubtree(key: ValueKey(vault.status), child: content);

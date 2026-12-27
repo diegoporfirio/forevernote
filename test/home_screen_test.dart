@@ -114,7 +114,8 @@ void main() {
   ) async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
-    final lastBackup = DateTime(2026, 12, 24, 8, 15);
+    final now = DateTime.now();
+    final lastBackup = DateTime(now.year, now.month, now.day, 8, 15);
     await _pumpHome(
       tester,
       database: database,

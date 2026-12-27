@@ -4,7 +4,7 @@
 
 ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.22.42` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.23.0` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, habits, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -18,7 +18,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Markdown and HTML** import/export (with embedded images) and **PDF export**.
 - Encrypted local `.fnec` backups, backups to a chosen folder (for example, a Google Drive desktop folder), and **Google Drive** backups; every byte is sealed before leaving the device.
 - Restore on a new device using the password or the recovery key.
-- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, reminders, and attachments. A full encrypted snapshot is kept for new-device bootstrap, shared across devices (one per 24h), and skipped on devices that already applied every delta it covers. Attachments, embedded images and note-version contents are stored once as encrypted content-addressed blobs in `ForeverNote/blobs/` and downloaded **on demand** when opened/restored, with a configurable local LRU cache (`Settings → Data → Local attachment cache`); extracted attachment/image search text syncs separately so full-text search still works without downloading the original files. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
+- **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, reminders, habits, and attachments. A full encrypted snapshot is kept for new-device bootstrap, shared across devices (one per 24h), and skipped on devices that already applied every delta it covers. Attachments, embedded images and note-version contents are stored once as encrypted content-addressed blobs in `ForeverNote/blobs/` and downloaded **on demand** when opened/restored, with a configurable local LRU cache (`Settings → Data → Local attachment cache`); extracted attachment/image search text syncs separately so full-text search still works without downloading the original files. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
 - **Conflict review:** when two devices edit the same note, both versions are kept. A banner in the note opens a colored side-by-side comparison with restore actions.
 - **In-app media:** open PDFs, images, and text attachments without leaving the app, and embed YouTube videos that play inside the note.
 - **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot (an explicit attachment deletion propagates as a tombstone).
@@ -29,6 +29,7 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - **Automatic sync** when the app opens/resumes, periodically while the app is open, and after local changes.
 - **Web clipper:** paste a URL and turn the readable page into a note.
 - **Reminders** with local notifications, including while the app is closed, synchronized across devices.
+- **Habits** (optional, enabled in Settings): creates a “Hábitos” notebook automatically, tracks build/quit habits on the home page with weekday schedules, anchors, minimum versions, if-then plans, daily reminders, 7-day dots, streaks and 30-day consistency, plus reflection and weekly review notes inside the notebook. Every habit check-in syncs across devices with encrypted backups.
 - **Delete all data** with an uppercase `DELETE` confirmation; removes local data and, when connected, the entire Drive folder.
 - **Rollback detection** through an authenticated sync manifest.
 - Configurable retention for full snapshots and sync deltas.

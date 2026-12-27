@@ -59,6 +59,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.scrollUntilVisible(find.text('Block screenshots'), 300);
+      await tester.ensureVisible(find.text('Block screenshots'));
+      await tester.pumpAndSettle();
       expect(find.text('Block screenshots'), findsOneWidget);
 
       final tileRow = find

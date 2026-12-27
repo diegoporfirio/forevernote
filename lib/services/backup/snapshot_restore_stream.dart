@@ -62,6 +62,8 @@ restoreSnapshotFromPlaintextStream(
     await database.delete(database.syncIdAliases).go();
     await database.delete(database.appliedDeltas).go();
     await database.delete(database.syncedBlobs).go();
+    await database.delete(database.habitEntries).go();
+    await database.delete(database.habits).go();
     await database.delete(database.noteTemplates).go();
     await database.delete(database.noteVersions).go();
     await database.delete(database.mediaBlobs).go();
@@ -446,6 +448,60 @@ restoreSnapshotFromPlaintextStream(
                             ? _date(row['updatedAt'])
                             : createdAt,
                       ),
+                    ),
+                  );
+            case 'habits':
+              final id = row['id'] as String?;
+              if (id == null || id.isEmpty) {
+                continue;
+              }
+              await database
+                  .into(database.habits)
+                  .insertOnConflictUpdate(
+                    HabitsCompanion.insert(
+                      id: id,
+                      title: row['title'] as String? ?? '',
+                      kind: Value(row['kind'] as String? ?? 'build'),
+                      anchor: Value(row['anchor'] as String? ?? ''),
+                      minimumAction: Value(
+                        row['minimumAction'] as String? ?? '',
+                      ),
+                      motivation: Value(row['motivation'] as String? ?? ''),
+                      ifThenPlan: Value(row['ifThenPlan'] as String? ?? ''),
+                      reminderMinutes: Value(row['reminderMinutes'] as int?),
+                      weekdays: Value(row['weekdays'] as int? ?? 127),
+                      sortOrder: Value(row['sortOrder'] as int? ?? 0),
+                      createdAt: Value(_date(row['createdAt'])),
+                      updatedAt: Value(_date(row['updatedAt'])),
+                      archivedAt: Value(
+                        row['archivedAt'] is String
+                            ? _date(row['archivedAt'])
+                            : null,
+                      ),
+                    ),
+                  );
+            case 'habitEntries':
+              final habitId = row['habitId'] as String?;
+              final day = row['day'] as String?;
+              if (habitId == null || day == null || day.isEmpty) {
+                continue;
+              }
+              final habitExists =
+                  await (database.select(database.habits)
+                        ..where((item) => item.id.equals(habitId)))
+                      .getSingleOrNull() !=
+                  null;
+              if (!habitExists) {
+                continue;
+              }
+              await database
+                  .into(database.habitEntries)
+                  .insertOnConflictUpdate(
+                    HabitEntriesCompanion.insert(
+                      habitId: habitId,
+                      day: day,
+                      done: Value(row['done'] as bool? ?? false),
+                      updatedAt: Value(_date(row['updatedAt'])),
                     ),
                   );
             case 'media':

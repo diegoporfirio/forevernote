@@ -32,7 +32,12 @@ class ReminderService {
   }
 
   Future<void> rescheduleAll() async {
-    await scheduler.cancelAll();
+    final current = scheduler;
+    if (current is NoteReminderCanceler) {
+      await (current as NoteReminderCanceler).cancelAllNoteReminders();
+    } else {
+      await current.cancelAll();
+    }
     final showContent = await _showReminderContent();
     final pending = await database.pendingReminders();
     final currentTime = now();

@@ -36,6 +36,10 @@ class SnapshotMergeResult {
   int remindersAdded = 0;
   int remindersUpdated = 0;
   int remindersDeleted = 0;
+  int habitsAdded = 0;
+  int habitsUpdated = 0;
+  int habitEntriesAdded = 0;
+  int habitEntriesUpdated = 0;
 
   int get totalChanges =>
       notesAdded +
@@ -51,7 +55,11 @@ class SnapshotMergeResult {
       templatesDeleted +
       remindersAdded +
       remindersUpdated +
-      remindersDeleted;
+      remindersDeleted +
+      habitsAdded +
+      habitsUpdated +
+      habitEntriesAdded +
+      habitEntriesUpdated;
 
   bool get changedSomething => totalChanges > 0;
 
@@ -71,6 +79,10 @@ class SnapshotMergeResult {
     remindersAdded += other.remindersAdded;
     remindersUpdated += other.remindersUpdated;
     remindersDeleted += other.remindersDeleted;
+    habitsAdded += other.habitsAdded;
+    habitsUpdated += other.habitsUpdated;
+    habitEntriesAdded += other.habitEntriesAdded;
+    habitEntriesUpdated += other.habitEntriesUpdated;
   }
 }
 
@@ -940,6 +952,71 @@ class SnapshotMergeService {
             _db.reminders,
           )..where((row) => row.id.equals(existingId))).getSingle());
           result.remindersUpdated++;
+        }
+      }
+
+      // 7. Merge habits (last write wins by updatedAt). IDs are UUIDs shared
+      // across devices, so no sync ID mapping is needed.
+      final habitIds = {for (final row in await _db.allHabits()) row.id};
+      for (final remoteHabit in remoteData.habits) {
+        final localHabit = await _db.getHabit(remoteHabit.id);
+        final companion = HabitsCompanion.insert(
+          id: remoteHabit.id,
+          title: remoteHabit.title,
+          kind: Value(remoteHabit.kind),
+          anchor: Value(remoteHabit.anchor),
+          minimumAction: Value(remoteHabit.minimumAction),
+          motivation: Value(remoteHabit.motivation),
+          ifThenPlan: Value(remoteHabit.ifThenPlan),
+          reminderMinutes: Value(remoteHabit.reminderMinutes),
+          weekdays: Value(remoteHabit.weekdays),
+          sortOrder: Value(remoteHabit.sortOrder),
+          createdAt: Value(remoteHabit.createdAt),
+          updatedAt: Value(remoteHabit.updatedAt),
+          archivedAt: Value(remoteHabit.archivedAt),
+        );
+        if (localHabit == null) {
+          await _db.into(_db.habits).insert(companion);
+          habitIds.add(remoteHabit.id);
+          result.habitsAdded++;
+        } else if (remoteHabit.updatedAt.isAfter(localHabit.updatedAt)) {
+          await _db.into(_db.habits).insertOnConflictUpdate(companion);
+          result.habitsUpdated++;
+        }
+      }
+
+      // 8. Merge habit entries (last write wins per habit/day).
+      final entryByKey = <String, HabitEntry>{
+        for (final row in await _db.allHabitEntries())
+          '${row.habitId}|${row.day}': row,
+      };
+      for (final remoteEntry in remoteData.habitEntries) {
+        if (!habitIds.contains(remoteEntry.habitId)) {
+          continue;
+        }
+        final key = '${remoteEntry.habitId}|${remoteEntry.day}';
+        final existing = entryByKey[key];
+        if (existing != null &&
+            !remoteEntry.updatedAt.isAfter(existing.updatedAt)) {
+          continue;
+        }
+        final companion = HabitEntriesCompanion.insert(
+          habitId: remoteEntry.habitId,
+          day: remoteEntry.day,
+          done: Value(remoteEntry.done),
+          updatedAt: Value(remoteEntry.updatedAt),
+        );
+        await _db.into(_db.habitEntries).insertOnConflictUpdate(companion);
+        entryByKey[key] = HabitEntry(
+          habitId: remoteEntry.habitId,
+          day: remoteEntry.day,
+          done: remoteEntry.done,
+          updatedAt: remoteEntry.updatedAt,
+        );
+        if (existing == null) {
+          result.habitEntriesAdded++;
+        } else {
+          result.habitEntriesUpdated++;
         }
       }
 
@@ -2068,6 +2145,8 @@ class ParsedSnapshotData {
     required this.externalBlobs,
     required this.documentKind,
     required this.hasSyncIds,
+    this.habits = const [],
+    this.habitEntries = const [],
   });
 
   final List<RemoteNotebook> notebooks;
@@ -2075,6 +2154,8 @@ class ParsedSnapshotData {
   final List<RemoteNote> notes;
   final List<RemoteTombstone> tombstones;
   final List<RemoteReminder> reminders;
+  final List<RemoteHabit> habits;
+  final List<RemoteHabitEntry> habitEntries;
   final List<Map<String, dynamic>> templateRows;
   final List<Map<String, dynamic>> mediaRows;
   final List<Map<String, dynamic>> attachmentTextRows;
@@ -2129,6 +2210,8 @@ class ParsedSnapshotData {
       tombstonesRows: remote.tombstones,
       templatesRows: remote.templates,
       remindersRows: remote.reminders,
+      habitsRows: remote.habits,
+      habitEntriesRows: remote.habitEntries,
       mediaRows: remote.media,
       attachmentTextRows: remote.attachmentTexts,
       noteImageTextRows: remote.noteImageTexts,
@@ -2156,6 +2239,8 @@ class ParsedSnapshotData {
     required List<Map<String, dynamic>> tombstonesRows,
     required List<Map<String, dynamic>> templatesRows,
     required List<Map<String, dynamic>> remindersRows,
+    List<Map<String, dynamic>> habitsRows = const [],
+    List<Map<String, dynamic>> habitEntriesRows = const [],
     required List<Map<String, dynamic>> mediaRows,
     List<Map<String, dynamic>> attachmentTextRows = const [],
     List<Map<String, dynamic>> noteImageTextRows = const [],
@@ -2333,6 +2418,53 @@ class ParsedSnapshotData {
       );
     }
 
+    final habits = <RemoteHabit>[];
+    for (final row in habitsRows) {
+      final id = row['id'] as String?;
+      if (id == null || id.isEmpty) {
+        continue;
+      }
+      final createdAt = SnapshotMergeService._date(row['createdAt']);
+      habits.add(
+        RemoteHabit(
+          id: id,
+          title: row['title'] as String? ?? '',
+          kind: row['kind'] as String? ?? 'build',
+          anchor: row['anchor'] as String? ?? '',
+          minimumAction: row['minimumAction'] as String? ?? '',
+          motivation: row['motivation'] as String? ?? '',
+          ifThenPlan: row['ifThenPlan'] as String? ?? '',
+          reminderMinutes: row['reminderMinutes'] as int?,
+          weekdays: row['weekdays'] as int? ?? 127,
+          sortOrder: row['sortOrder'] as int? ?? 0,
+          createdAt: createdAt,
+          updatedAt: row['updatedAt'] is String
+              ? SnapshotMergeService._date(row['updatedAt'])
+              : createdAt,
+          archivedAt: row['archivedAt'] is String
+              ? SnapshotMergeService._date(row['archivedAt'])
+              : null,
+        ),
+      );
+    }
+
+    final habitEntries = <RemoteHabitEntry>[];
+    for (final row in habitEntriesRows) {
+      final habitId = row['habitId'] as String?;
+      final day = row['day'] as String?;
+      if (habitId == null || day == null || day.isEmpty) {
+        continue;
+      }
+      habitEntries.add(
+        RemoteHabitEntry(
+          habitId: habitId,
+          day: day,
+          done: row['done'] as bool? ?? false,
+          updatedAt: SnapshotMergeService._date(row['updatedAt']),
+        ),
+      );
+    }
+
     final tombstones = <RemoteTombstone>[];
     for (final row in tombstonesRows) {
       final entity = row['entity'] as String?;
@@ -2355,6 +2487,8 @@ class ParsedSnapshotData {
       notes: notes,
       tombstones: tombstones,
       reminders: reminders,
+      habits: habits,
+      habitEntries: habitEntries,
       templateRows: templatesRows,
       mediaRows: mediaRows,
       attachmentTextRows: attachmentTextRows,
@@ -2389,6 +2523,8 @@ class ParsedSnapshotData {
     final tombstonesRows = <Map<String, dynamic>>[];
     final templatesRows = <Map<String, dynamic>>[];
     final remindersRows = <Map<String, dynamic>>[];
+    final habitsRows = <Map<String, dynamic>>[];
+    final habitEntriesRows = <Map<String, dynamic>>[];
     final mediaRows = <Map<String, dynamic>>[];
     final attachmentTextRows = <Map<String, dynamic>>[];
     final noteImageTextRows = <Map<String, dynamic>>[];
@@ -2405,6 +2541,8 @@ class ParsedSnapshotData {
       'tombstones' => tombstonesRows,
       'templates' => templatesRows,
       'reminders' => remindersRows,
+      'habits' => habitsRows,
+      'habitEntries' => habitEntriesRows,
       'media' => mediaRows,
       'attachmentTexts' => attachmentTextRows,
       'noteImageTexts' => noteImageTextRows,
@@ -2482,6 +2620,8 @@ class ParsedSnapshotData {
       tombstonesRows: tombstonesRows,
       templatesRows: templatesRows,
       remindersRows: remindersRows,
+      habitsRows: habitsRows,
+      habitEntriesRows: habitEntriesRows,
       mediaRows: mediaRows,
       attachmentTextRows: attachmentTextRows,
       noteImageTextRows: noteImageTextRows,
@@ -2590,5 +2730,51 @@ class RemoteReminder {
   final bool done;
   final String recurrence;
   final DateTime createdAt;
+  final DateTime updatedAt;
+}
+
+class RemoteHabit {
+  const RemoteHabit({
+    required this.id,
+    required this.title,
+    required this.kind,
+    required this.anchor,
+    required this.minimumAction,
+    required this.motivation,
+    required this.ifThenPlan,
+    required this.reminderMinutes,
+    required this.weekdays,
+    required this.sortOrder,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.archivedAt,
+  });
+
+  final String id;
+  final String title;
+  final String kind;
+  final String anchor;
+  final String minimumAction;
+  final String motivation;
+  final String ifThenPlan;
+  final int? reminderMinutes;
+  final int weekdays;
+  final int sortOrder;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? archivedAt;
+}
+
+class RemoteHabitEntry {
+  const RemoteHabitEntry({
+    required this.habitId,
+    required this.day,
+    required this.done,
+    required this.updatedAt,
+  });
+
+  final String habitId;
+  final String day;
+  final bool done;
   final DateTime updatedAt;
 }
