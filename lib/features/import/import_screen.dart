@@ -7,6 +7,7 @@ import '../../core/app_theme.dart';
 import '../../core/formatting.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers.dart';
+import '../../services/docx_service.dart';
 import '../../services/enex_importer.dart';
 import '../../widgets/dialogs.dart';
 
@@ -26,12 +27,14 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
   bool _importingEnex = false;
   bool _importingMarkdown = false;
   bool _importingHtml = false;
+  bool _importingWord = false;
   int _progress = 0;
   int _total = 0;
   String? _error;
   EnexImportResult? _result;
   int _markdownNotebookId = -1;
   int _htmlNotebookId = -1;
+  int _wordNotebookId = -1;
 
   @override
   void initState() {
@@ -251,11 +254,68 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     }
   }
 
+  Future<void> _importWord() async {
+    final group = XTypeGroup(
+      label: AppStrings.tr('Word'),
+      extensions: ['docx'],
+      mimeTypes: [DocxService.docxMimeType],
+    );
+    final file = await openFile(acceptedTypeGroups: [group]);
+    if (file == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _importingWord = true;
+      _error = null;
+    });
+    try {
+      final length = await file.length();
+      if (length > DocxService.defaultMaxFileBytes) {
+        throw FormatException(
+          AppStrings.tr(
+            'Arquivo muito grande (limite de {size} bytes).',
+            args: {'size': DocxService.defaultMaxFileBytes},
+          ),
+        );
+      }
+      final bytes = await file.readAsBytes();
+      final delta = ref.read(docxServiceProvider).importDocx(bytes);
+      final database = ref.read(databaseProvider);
+      final title = fileStem(file.name).trim();
+      final id = await database.createNote(
+        notebookId: _wordNotebookId == -1 ? null : _wordNotebookId,
+        title: title.isEmpty ? AppStrings.tr('Nota importada') : title,
+        content: delta,
+      );
+      if (mounted) {
+        ref.read(selectedNoteIdProvider.notifier).select(id);
+        showAppSnack(context, context.tr('Word importado.'));
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = AppStrings.tr(
+            'Não foi possível importar o Word: {error}',
+            args: {'error': error},
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _importingWord = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final notebooks = ref.watch(notebooksProvider).value ?? const [];
-    final busy = _importingEnex || _importingMarkdown || _importingHtml;
+    final busy =
+        _importingEnex ||
+        _importingMarkdown ||
+        _importingHtml ||
+        _importingWord;
 
     return Scaffold(
       appBar: AppBar(
@@ -494,6 +554,53 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                             _importingHtml
                                 ? context.tr('Importando…')
                                 : context.tr('Escolher .html'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                _ImportCard(
+                  title: context.tr('Word (.docx)'),
+                  icon: Icons.article_outlined,
+                  description: context.tr(
+                    'Importa um documento do Word como nota rica. Títulos, negrito, itálico, listas, tabelas, links e imagens são convertidos.',
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DropdownButtonFormField<int>(
+                        initialValue: _wordNotebookId,
+                        decoration: InputDecoration(
+                          labelText: context.tr('Caderno de destino'),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: -1,
+                            child: Text(context.tr('Sem caderno')),
+                          ),
+                          for (final notebook in notebooks)
+                            DropdownMenuItem(
+                              value: notebook.id,
+                              child: Text(notebook.name),
+                            ),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (value) =>
+                                  setState(() => _wordNotebookId = value ?? -1),
+                      ),
+                      const SizedBox(height: 14),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: busy ? null : _importWord,
+                          icon: const Icon(Icons.file_open_outlined, size: 18),
+                          label: Text(
+                            _importingWord
+                                ? context.tr('Importando…')
+                                : context.tr('Escolher .docx'),
                           ),
                         ),
                       ),

@@ -3,10 +3,13 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
+import 'package:forevernote/services/docx_service.dart';
 import 'package:forevernote/services/search/attachment_text_extractor.dart';
 import 'package:forevernote/services/search/ocr_service.dart';
 import 'package:forevernote/services/search/page_start.dart';
 import 'package:forevernote/services/search/pdf_text_extractor.dart';
+
+import 'support/docx_fixture.dart';
 
 class _FakePdf extends PdfTextExtractor {
   _FakePdf(this.result) : super(ocr: const NoopOcrService());
@@ -39,6 +42,54 @@ Attachment _attachment(String name, String mime) => Attachment(
 );
 
 void main() {
+  test(
+    'extracts text from Word attachments and marks broken ones failed',
+    () async {
+      final extractor = AttachmentTextExtractor(
+        pdf: _FakePdf(
+          const PdfExtractionResult(text: '', pageCount: 0, usedOcr: false),
+        ),
+        ocr: const NoopOcrService(),
+      );
+      final docx = Attachment(
+        id: 'docx-1',
+        noteId: 1,
+        name: 'contrato.docx',
+        mimeType: DocxService.docxMimeType,
+        size: 100,
+        sha256: 'd',
+        bytes: buildDocx(
+          body:
+              '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Cláusula</w:t></w:r></w:p>'
+              '<w:p><w:r><w:t>Texto pesquisável do Word</w:t></w:r></w:p>',
+        ),
+        cached: true,
+        createdAt: DateTime.now(),
+      );
+      final result = await extractor.extract(docx);
+      expect(result.status, 'done');
+      expect(result.source, 'docx');
+      expect(result.text, contains('Cláusula'));
+      expect(result.text, contains('Texto pesquisável do Word'));
+
+      final broken = Attachment(
+        id: 'docx-2',
+        noteId: 1,
+        name: 'quebrado.docx',
+        mimeType: DocxService.docxMimeType,
+        size: 4,
+        sha256: 'b',
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+        cached: true,
+        createdAt: DateTime.now(),
+      );
+      final brokenResult = await extractor.extract(broken);
+      expect(brokenResult.status, 'failed');
+      expect(brokenResult.source, 'docx');
+      expect(brokenResult.text, isEmpty);
+    },
+  );
+
   test('extracts text from PDFs and images', () async {
     final pdf = AttachmentTextExtractor(
       pdf: _FakePdf(

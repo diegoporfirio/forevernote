@@ -717,9 +717,6 @@ const Map<String, String> englishStrings = <String, String>{
 
   'Último backup: {date}': 'Last backup: {date}',
 
-  'Evernote (.enex), Markdown (.md) e HTML (.html).':
-      'Evernote (.enex), Markdown (.md), and HTML (.html).',
-
   'Como a criptografia funciona': 'How encryption works',
 
   'A chave mestra nasce aleatória no seu aparelho e é embrulhada com Argon2id + AES-256-GCM. Os backups saem daqui selados e o Google vê apenas bytes ilegíveis. No Android, iOS, macOS e Windows o banco local usa SQLCipher com uma chave guardada pelo sistema. No web, o banco usa SQLite3MultipleCiphers com chave derivada da senha do cofre e mantida só em memória. O bloqueio automático remove a chave mestra da memória.': 'The master key is generated randomly on your device and wrapped with Argon2id + AES-256-GCM. Backups leave the device sealed, so Google only sees unreadable bytes. On Android, iOS, macOS, and Windows the local database uses SQLCipher with a key stored by the system. On the web, the database uses SQLite3MultipleCiphers with a key derived from the vault password and kept only in memory. Auto-lock removes the master key from memory.',
@@ -1888,4 +1885,27 @@ const Map<String, String> englishStrings = <String, String>{
   'Âncora, versão mínima, consistência e revisão.':
       'Anchor, minimum version, consistency and review.',
   'Últimos 30 dias': 'Last 30 days',
+  'Não foi possível abrir o documento Word. O arquivo está corrompido ou não é um .docx válido.': 'Could not open the Word document. The file is corrupted or not a valid .docx.',
+  'O documento Word é grande demais para abrir neste aparelho.':
+      'The Word document is too large to open on this device.',
+  'Não foi possível abrir o documento Word.':
+      'Could not open the Word document.',
+  'Documento do Word — toque para visualizar.':
+      'Word document — tap to preview.',
+  'Documento vazio.': 'Empty document.',
+  'Pré-visualização truncada.': 'Preview truncated.',
+  '[conteúdo não suportado]': '[unsupported content]',
+  'Word': 'Word',
+  'Word (.docx)': 'Word (.docx)',
+  'Importa um documento do Word como nota rica. Títulos, negrito, itálico, listas, tabelas, links e imagens são convertidos.': 'Imports a Word document as a rich note. Headings, bold, italic, lists, tables, links and images are converted.',
+  'Escolher .docx': 'Choose .docx',
+  'Word importado.': 'Word imported.',
+  'Não foi possível importar o Word: {error}':
+      'Could not import the Word document: {error}',
+  'Exportar como Word (.docx)': 'Export as Word (.docx)',
+  'Nota exportada em Word.': 'Note exported as Word.',
+  'Não foi possível exportar o Word: {error}':
+      'Could not export the Word document: {error}',
+  'Evernote (.enex), Markdown (.md), HTML (.html) e Word (.docx).':
+      'Evernote (.enex), Markdown (.md), HTML (.html), and Word (.docx).',
 };

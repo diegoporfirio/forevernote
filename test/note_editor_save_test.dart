@@ -303,6 +303,7 @@ void main() {
     await tester.tap(find.byTooltip('Mais ações'));
     await tester.pumpAndSettle();
     expect(find.text('Duplicar nota'), findsOneWidget);
+    expect(find.text('Exportar como Word (.docx)'), findsOneWidget);
     await tester.tap(find.text('Duplicar nota'));
     await tester.pump();
 

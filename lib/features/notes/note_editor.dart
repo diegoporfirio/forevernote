@@ -25,6 +25,7 @@ import '../../l10n/app_strings.dart';
 import '../../data/app_database.dart';
 import '../../data/database_lifecycle.dart';
 import '../../providers.dart';
+import '../../services/docx_service.dart';
 import '../../services/share_service.dart';
 import '../../widgets/empty_state.dart';
 import 'notes_actions.dart';
@@ -993,6 +994,50 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
     }
   }
 
+  Future<void> _exportWord() async {
+    final controller = _quill;
+    if (controller == null) {
+      return;
+    }
+    final delta = jsonEncode(controller.document.toDelta().toJson());
+    final title = _titleController.text.trim();
+    setState(() => _busyMedia = true);
+    try {
+      final bytes = ref
+          .read(docxServiceProvider)
+          .exportDelta(
+            delta,
+            title: title.isEmpty ? AppStrings.tr('Nota') : title,
+          );
+      final name = _safeFileName(title.isEmpty ? AppStrings.tr('nota') : title);
+      final saved = await FileSaver.instance.saveAs(
+        name: name,
+        bytes: bytes,
+        fileExtension: 'docx',
+        mimeType: MimeType.custom,
+        customMimeType: DocxService.docxMimeType,
+      );
+      if (mounted && saved != null && saved.isNotEmpty) {
+        showAppSnack(context, context.tr('Nota exportada em Word.'));
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          context.tr(
+            'Não foi possível exportar o Word: {error}',
+            args: {'error': error},
+          ),
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busyMedia = false);
+      }
+    }
+  }
+
   Future<void> _exportHtml() async {
     final controller = _quill;
     if (controller == null) {
@@ -1294,6 +1339,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor> {
                     onExport: _exportMarkdown,
                     onExportHtml: _exportHtml,
                     onExportPdf: _exportPdf,
+                    onExportWord: _exportWord,
                     onSaveTemplate: _saveAsTemplate,
                     onHistory: () => _showHistory(note),
                     onReminder: () => showReminderDialog(context, ref, note),

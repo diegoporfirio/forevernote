@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../data/app_database.dart';
 import '../providers.dart';
 import 'attachment_service.dart';
+import 'docx_service.dart';
 import 'enex_importer.dart';
 import 'html_service.dart';
 import 'pdf_service.dart';
@@ -86,6 +87,10 @@ final markdownServiceProvider = Provider<MarkdownService>((ref) {
 
 final htmlServiceProvider = Provider<HtmlService>((ref) {
   return const HtmlService();
+});
+
+final docxServiceProvider = Provider<DocxService>((ref) {
+  return const DocxService();
 });
 
 final pdfServiceProvider = Provider<PdfService>((ref) {

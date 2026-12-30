@@ -2,6 +2,38 @@ part of 'app_database.dart';
 
 // Habit definitions and per-day completion rows.
 extension AppDatabaseHabits on AppDatabase {
+  /// Whether the optional habits feature is active for this vault.
+  ///
+  /// An explicit setting ([settingKey]) always wins (`'true'`/`'false'`).
+  /// When the device never toggled the feature, existing habits count as
+  /// enabled so habits received through sync or restore stay visible without
+  /// asking the user to enable the feature again on every device.
+  Stream<bool> watchHabitsEnabled(String settingKey) {
+    return customSelect(
+      'SELECT '
+      '(SELECT value FROM settings WHERE key = ?) AS setting_value, '
+      'EXISTS(SELECT 1 FROM habits) AS has_habits',
+      variables: [Variable<String>(settingKey)],
+      readsFrom: {settings, habits},
+    ).watchSingle().map((row) {
+      final settingValue = row.readNullable<String>('setting_value');
+      if (settingValue != null) {
+        return settingValue == 'true';
+      }
+      return row.read<int>('has_habits') != 0;
+    });
+  }
+
+  /// One-shot counterpart of [watchHabitsEnabled].
+  Future<bool> isHabitsEnabled(String settingKey) async {
+    final settingValue = await getSetting(settingKey);
+    if (settingValue != null) {
+      return settingValue == 'true';
+    }
+    final rows = await (select(habits)..limit(1)).get();
+    return rows.isNotEmpty;
+  }
+
   Stream<List<Habit>> watchHabits({bool includeArchived = true}) {
     final query = select(habits);
     if (!includeArchived) {

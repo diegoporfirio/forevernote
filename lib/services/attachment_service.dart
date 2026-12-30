@@ -11,6 +11,7 @@ import 'package:image/image.dart' as img;
 import 'package:uuid/uuid.dart';
 
 import '../core/safe_file_name.dart';
+import 'docx_service.dart';
 import 'search/search_index_service.dart';
 
 import '../core/delta_utils.dart';
@@ -58,7 +59,10 @@ class AttachmentService {
       );
     }
     final name = safeAttachmentFileName(file.name, fallback: 'anexo');
-    final mime = file.mimeType ?? _mimeFromName(name);
+    final suppliedMime = file.mimeType?.trim().toLowerCase();
+    final mime = suppliedMime == null || suppliedMime.isEmpty
+        ? _mimeFromName(name)
+        : suppliedMime;
     final attachment = await _insertAttachment(
       noteId: noteId,
       name: name,
@@ -305,14 +309,35 @@ class AttachmentService {
     if (lower.endsWith('.pdf')) {
       return 'application/pdf';
     }
+    if (lower.endsWith('.docx')) {
+      return DocxService.docxMimeType;
+    }
+    if (lower.endsWith('.doc')) {
+      return 'application/msword';
+    }
     if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
       return 'text/markdown';
     }
-    if (lower.endsWith('.txt')) {
+    if (lower.endsWith('.txt') || lower.endsWith('.log')) {
       return 'text/plain';
+    }
+    if (lower.endsWith('.csv')) {
+      return 'text/csv';
+    }
+    if (lower.endsWith('.tsv')) {
+      return 'text/tab-separated-values';
     }
     if (lower.endsWith('.json')) {
       return 'application/json';
+    }
+    if (lower.endsWith('.xml')) {
+      return 'application/xml';
+    }
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+      return 'text/html';
+    }
+    if (lower.endsWith('.yaml') || lower.endsWith('.yml')) {
+      return 'application/yaml';
     }
     return 'application/octet-stream';
   }

@@ -93,6 +93,26 @@ void main() {
     },
   );
 
+  test('habits synced without a local preference count as enabled until '
+      'explicitly disabled', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeHabitScheduler();
+    final service = HabitService(database, reminderScheduler: scheduler);
+    await database.createHabit(title: 'Ler', now: DateTime(2026, 12, 27, 8));
+
+    expect(await service.isEnabled(), isTrue);
+    expect(await service.watchEnabled().first, isTrue);
+
+    await service.setEnabled(false);
+    expect(await service.isEnabled(), isFalse);
+    expect(await service.watchEnabled().first, isFalse);
+
+    await service.setEnabled(true);
+    expect(await service.isEnabled(), isTrue);
+    expect(await service.watchEnabled().first, isTrue);
+  });
+
   test('enabling adopts an existing notebook named Hábitos', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

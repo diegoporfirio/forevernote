@@ -17,6 +17,9 @@ import 'package:forevernote/features/notes/note_editor.dart';
 import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 import 'package:forevernote/services/attachment_service.dart';
+import 'package:forevernote/services/docx_service.dart';
+
+import 'support/docx_fixture.dart';
 
 class _OversizedXFile extends XFile {
   _OversizedXFile() : super('grande.bin');
@@ -548,6 +551,52 @@ void main() {
     expect(
       RegExp('"$attachmentEmbedType":"img-1"').allMatches(after).length,
       1,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('renders a Word attachment card and opens the document viewer', (
+    tester,
+  ) async {
+    final word = _attachment(
+      id: 'docx-1',
+      name: 'contrato.docx',
+      mimeType: DocxService.docxMimeType,
+      bytes: buildDocx(
+        body: '<w:p><w:r><w:t>Conteúdo do contrato</w:t></w:r></w:p>',
+      ),
+    );
+    await tester.pumpWidget(
+      _localizedApp(
+        Scaffold(
+          body: AttachmentEmbed(
+            attachmentId: word.id,
+            loadAttachment: (id) async => id == word.id ? word : null,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('attachment-embed-word')), findsOneWidget);
+    expect(
+      find.text('Documento do Word — toque para visualizar.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('attachment-embed-word-docx-1')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('word-viewer')), findsOneWidget);
+    final editor = tester.widget<QuillEditor>(find.byType(QuillEditor));
+    expect(editor.controller.readOnly, isTrue);
+    expect(
+      editor.controller.document.toPlainText(),
+      contains('Conteúdo do contrato'),
     );
 
     await tester.pumpWidget(const SizedBox.shrink());

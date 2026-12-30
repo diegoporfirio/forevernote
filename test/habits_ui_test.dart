@@ -181,6 +181,36 @@ void main() {
     await _finish(tester);
   });
 
+  testWidgets('home card appears for synced habits without a local '
+      'preference and hides after explicit disable', (tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final scheduler = _FakeHabitScheduler();
+    await database.createHabit(
+      title: 'Beber água',
+      kind: 'build',
+      anchor: 'depois do café',
+      now: DateTime.now(),
+    );
+    await _pump(
+      tester,
+      database: database,
+      scheduler: scheduler,
+      home: () => const Scaffold(body: HomeScreen()),
+    );
+    expect(find.byKey(const ValueKey('home-habits-card')), findsOneWidget);
+    expect(find.text('Beber água'), findsOneWidget);
+
+    await database.setSetting('habitsEnabled', 'false');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-habits-card')), findsNothing);
+
+    await database.setSetting('habitsEnabled', 'true');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-habits-card')), findsOneWidget);
+    await _finish(tester);
+  });
+
   testWidgets('home card lists today habits, toggles them and shows '
       'consistency', (tester) async {
     final database = AppDatabase(NativeDatabase.memory());

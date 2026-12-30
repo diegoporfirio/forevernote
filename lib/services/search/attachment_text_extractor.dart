@@ -1,8 +1,9 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../core/text_decoding.dart';
 import '../../core/text_truncation.dart';
 import '../../data/app_database.dart';
+import '../docx_service.dart';
 import 'ocr_service.dart';
 import 'page_start.dart';
 import 'pdf_text_extractor.dart';
@@ -81,6 +82,23 @@ class AttachmentTextExtractor implements AttachmentExtractor {
       return _extractText(attachment.bytes);
     }
 
+    if (DocxService.isDocx(mimeType: mime, name: name)) {
+      try {
+        final text = _limit(const DocxService().extractText(attachment.bytes));
+        return AttachmentExtraction(
+          text: text,
+          status: text.trim().isEmpty ? 'unsupported' : 'done',
+          source: 'docx',
+        );
+      } on Object {
+        return const AttachmentExtraction(
+          text: '',
+          status: 'failed',
+          source: 'docx',
+        );
+      }
+    }
+
     return const AttachmentExtraction(
       text: '',
       status: 'unsupported',
@@ -96,7 +114,7 @@ class AttachmentTextExtractor implements AttachmentExtractor {
         source: 'text',
       );
     }
-    final decoded = utf8.decode(bytes, allowMalformed: true);
+    final decoded = decodeTextBytes(bytes);
     final text = _limit(decoded);
     if (text.trim().isEmpty) {
       return const AttachmentExtraction(

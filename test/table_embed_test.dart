@@ -643,6 +643,52 @@ void main() {
     expect(maxed.addColumn().columnCount, maxTableColumns);
   });
 
+  testWidgets('renders a table read-only without editable cells', (
+    tester,
+  ) async {
+    final table = _sampleTable();
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'Antes\n'},
+        {
+          'insert': {tableEmbedType: table.encode()},
+        },
+        {'insert': '\n'},
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+      readOnly: true,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR'), Locale('en', 'US')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          FlutterQuillLocalizations.delegate,
+        ],
+        home: Scaffold(
+          body: QuillEditor.basic(
+            controller: controller,
+            focusNode: FocusNode(),
+            config: const QuillEditorConfig(
+              embedBuilders: [ReadOnlyTableEmbedBuilder()],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(ReadOnlyTableView), findsOneWidget);
+    expect(find.text('Nome'), findsOneWidget);
+    expect(find.text('Valor'), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+  });
+
   testWidgets('shows a warning when a table was truncated at insertion', (
     tester,
   ) async {

@@ -28,6 +28,7 @@ class EditorHeader extends StatelessWidget {
     required this.onExport,
     required this.onExportHtml,
     required this.onExportPdf,
+    required this.onExportWord,
     required this.onSaveTemplate,
     required this.onHistory,
     required this.onReminder,
@@ -59,6 +60,7 @@ class EditorHeader extends StatelessWidget {
   final VoidCallback onExport;
   final VoidCallback onExportHtml;
   final VoidCallback onExportPdf;
+  final VoidCallback onExportWord;
   final VoidCallback onSaveTemplate;
   final VoidCallback onHistory;
   final VoidCallback onReminder;
@@ -320,6 +322,8 @@ class EditorHeader extends StatelessWidget {
         onExportHtml();
       case 'export-pdf':
         onExportPdf();
+      case 'export-word':
+        onExportWord();
       case 'save-template':
         onSaveTemplate();
       case 'history':
@@ -371,6 +375,10 @@ class EditorHeader extends StatelessWidget {
       PopupMenuItem(
         value: 'export-pdf',
         child: Text(context.tr('Exportar como PDF')),
+      ),
+      PopupMenuItem(
+        value: 'export-word',
+        child: Text(context.tr('Exportar como Word (.docx)')),
       ),
       if (!note.isTrashed)
         PopupMenuItem(

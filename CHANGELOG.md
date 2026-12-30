@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.3] - 2026-12-30
+
+### Added
+
+- Word `.docx` attachments open in a read-only rich viewer (headings, inline
+  formatting, links, lists, quotes, code blocks, tables and images) and their
+  text is indexed for full-text search.
+- Word `.docx` import on the Import screen, creating a rich note in the chosen
+  notebook.
+- "Exportar como Word (.docx)" in the note menu, with headings, inline
+  formatting, safe links, lists, quotes, code blocks, tables and embedded
+  images (other image formats are converted to PNG). Invalid or oversized
+  files fail with a clear message.
+
+### Changed
+
+- Version bumped to `0.23.3+72`.
+
+### Fixed
+
+- Attachment MIME detection now recognizes `.docx`, `.doc`, `.csv`, `.tsv`,
+  `.xml`, `.html`, `.yaml`/`.yml` and `.log`, and treats an empty picker MIME
+  as unknown instead of storing an empty string.
+- Text attachment previews and search indexing now decode UTF-16 with BOM,
+  fall back to Latin-1 instead of rendering replacement characters, and cap
+  the rendered preview of very large files.
+
+## [0.23.2] - 2026-12-28
+
+### Changed
+
+- Version bumped to `0.23.2+71`.
+
+### Fixed
+
+- Habits synced or restored from another device now show on the home page (and
+  in Settings) even when this device never toggled the optional habits
+  feature; an explicit local “off” choice still hides the card.
+
 ## [0.23.1] - 2026-12-27
 
 ### Added

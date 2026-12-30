@@ -27,11 +27,11 @@ class HabitService {
   final DateTime Function() now;
 
   Stream<bool> watchEnabled() {
-    return _database.watchSetting(enabledKey).map((value) => value == 'true');
+    return _database.watchHabitsEnabled(enabledKey);
   }
 
-  Future<bool> isEnabled() async {
-    return await _database.getSetting(enabledKey) == 'true';
+  Future<bool> isEnabled() {
+    return _database.isHabitsEnabled(enabledKey);
   }
 
   Future<void> _writeSetting(String key, String value) {

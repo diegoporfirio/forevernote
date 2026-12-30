@@ -8,6 +8,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forevernote/data/app_database.dart';
 import 'package:forevernote/services/attachment_service.dart';
+import 'package:forevernote/services/docx_service.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
@@ -108,6 +109,30 @@ void main() {
       final file = tempFile('imagem.png', [1, 2, 3]);
       final attachment = await service.addFile(noteId: noteId, file: file);
       expect(attachment?.mimeType, 'image/png');
+    },
+  );
+
+  test(
+    'maps Word and text document mime types and ignores an empty mime',
+    () async {
+      final docx = tempFile('contrato.docx', [1, 2, 3]);
+      final fromPath = await service.addFile(noteId: noteId, file: docx);
+      expect(fromPath?.mimeType, DocxService.docxMimeType);
+
+      final emptyMime = XFile(
+        tempFile('CONTRATO.DOCX', [1, 2, 3]).path,
+        mimeType: '',
+      );
+      final fromEmpty = await service.addFile(noteId: noteId, file: emptyMime);
+      expect(fromEmpty?.mimeType, DocxService.docxMimeType);
+
+      final csv = tempFile('dados.csv', [65, 66]);
+      final csvAttachment = await service.addFile(noteId: noteId, file: csv);
+      expect(csvAttachment?.mimeType, 'text/csv');
+
+      final html = tempFile('pagina.html', [65]);
+      final htmlAttachment = await service.addFile(noteId: noteId, file: html);
+      expect(htmlAttachment?.mimeType, 'text/html');
     },
   );
 

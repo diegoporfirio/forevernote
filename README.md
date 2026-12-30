@@ -2,9 +2,9 @@
 
 > Your notes, forever.
 
-ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown import, and **end-to-end encrypted backups on Google Drive**.
+ForeverNote is a local-first note-taking app built with Flutter for **Android, iOS, web, macOS, and Windows**. It combines a rich text editor, notebooks and tags, full-text search, Evernote/Markdown/HTML/Word import, and **end-to-end encrypted backups on Google Drive**.
 
-**Status:** MVP `0.23.1` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, habits, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment and YouTube viewers, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
+**Status:** MVP `0.23.3` under active development. Local storage, encryption (including the web database), backup/restore, import, note history, recovery points, incremental multi-device sync with visible sync status and conflict review, web clipper, reminders, habits, delta retention, rollback detection, full-text search with highlighted PDF/image OCR matches and PDF page deep-links, in-app attachment, Word (`.docx`) and YouTube viewers, Word (`.docx`) import/export, Windows OCR, formal crypto vectors, and per-snippet encryption are implemented. An external security audit is next.
 
 ## Features
 
@@ -12,15 +12,15 @@ ForeverNote is a local-first note-taking app built with Flutter for **Android, i
 - Automatic lock after inactivity or when the app goes to the background, with a configurable timeout.
 - **Encrypted local database:** SQLCipher on Android, iOS, macOS, and Windows; SQLite3MultipleCiphers (WASM) on the web, with a key derived from the vault and kept only in memory.
 - Rich text editor powered by Quill (headings, bold, lists, checklists, quotes, code, tables, links, and images).
-- Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, and OCR of images embedded in notes or attached files, with highlighted match snippets, the source (note, PDF, or image), and the PDF page.
+- Notebooks, tags, pinned notes, trash, and **full-text search** by title, note content, PDF text layers, Word (`.docx`) documents, and OCR of images embedded in notes or attached files, with highlighted match snippets, the source (note, PDF, image, or Word), and the PDF page.
 - File attachments and images (images are optimized before being stored). Select several files at once when attaching, or drag and drop files onto the open note in the browser.
 - **Evernote (`.enex`) import** with notebooks, tags, dates, images, and attachments.
-- **Markdown and HTML** import/export (with embedded images) and **PDF export**.
+- **Markdown and HTML** import/export (with embedded images), **Word (`.docx`) import/export**, and **PDF export**.
 - Encrypted local `.fnec` backups, backups to a chosen folder (for example, a Google Drive desktop folder), and **Google Drive** backups; every byte is sealed before leaving the device.
 - Restore on a new device using the password or the recovery key.
 - **Incremental sync between devices:** each device uploads only its changes as encrypted delta files; the others merge notebooks, tags, notes, reminders, habits, and attachments. A full encrypted snapshot is kept for new-device bootstrap, shared across devices (one per 24h), and skipped on devices that already applied every delta it covers. Attachments, embedded images and note-version contents are stored once as encrypted content-addressed blobs in `ForeverNote/blobs/` and downloaded **on demand** when opened/restored, with a configurable local LRU cache (`Settings → Data → Local attachment cache`); extracted attachment/image search text syncs separately so full-text search still works without downloading the original files. The sidebar shows whether the vault is synced, pending, or offline, and each note shows its own sync state.
 - **Conflict review:** when two devices edit the same note, both versions are kept. A banner in the note opens a colored side-by-side comparison with restore actions.
-- **In-app media:** open PDFs, images, and text attachments without leaving the app, and embed YouTube videos that play inside the note.
+- **In-app media:** open PDFs, images, text attachments, and Word (`.docx`) documents in a read-only rich viewer without leaving the app, and embed YouTube videos that play inside the note.
 - **Data-loss safeguards:** automatic recovery points before sync/restore, remote deletions move notes to the local trash, conflict copies preserve both sides, and attachments are never deleted by an incomplete remote snapshot (an explicit attachment deletion propagates as a tombstone).
 - **Note version history** with restore.
 - **Per-snippet encryption:** select any text, protect it with its own password, and decrypt it later on Android, iOS, web, macOS, or Windows. While encrypted, snippets are never indexed or shown without the password; decrypting inserts the original text back into the note.
@@ -177,6 +177,7 @@ Unsigned development builds use a `SharedPreferences` fallback for public vault 
 - Attachments, inline images and historical note versions are lazy after sync/restore: opening an evicted attachment/image/version requires a Google Drive connection and downloads that blob again. The sync manifest format is now v3 (lazy blobs), so every device sharing a vault must be updated before syncing again; older devices stop with a clear unsupported-manifest error instead of corrupting data. Local `.fnec` backups remain self-contained and unaffected.
 - Renaming a tag locally is not propagated to other devices yet.
 - Evernote `<en-crypt>` blocks are not decrypted during import.
+- Word support covers `.docx` only; legacy binary `.doc` files are not supported. The `.docx` converter preserves paragraphs, headings, bold/italic/underline/strike, colors, links (safe schemes), lists, quotes, code blocks, tables, and embedded images, while macros, headers/footers, footnotes, comments, tracked deletions, text boxes, and complex page layout are ignored. The generated `.docx` export was validated on macOS (textutil) and through round-trip tests; opening exported files in desktop Word/LibreOffice/Pages is a manual check.
 - The web security model is limited by the browser (XSS and updates), although the database and Drive backups are encrypted. The web build enforces a Content Security Policy and Trusted Types allowlist for script sinks, blocks inline scripts, and self-hosts the Tesseract.js runtime under `web/tesseract/` with an SRI-pinned loader.
 - Quick unlock is available on Android, iOS, and macOS (bound to Android Keystore/Apple Keychain biometric access control). Windows unlocks with the vault password.
 - Reminder notifications may show the note title or message on the lock screen; control previews in the operating system if this matters.

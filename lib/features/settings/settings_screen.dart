@@ -635,7 +635,7 @@ class SettingsScreen extends ConsumerWidget {
                       icon: Icons.file_download_outlined,
                       title: context.tr('Importar notas'),
                       subtitle: context.tr(
-                        'Evernote (.enex), Markdown (.md) e HTML (.html).',
+                        'Evernote (.enex), Markdown (.md), HTML (.html) e Word (.docx).',
                       ),
                       onTap: () => context.push('/import'),
                     ),

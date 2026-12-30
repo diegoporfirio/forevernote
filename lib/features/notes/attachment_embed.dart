@@ -1,11 +1,10 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/delta_utils.dart';
 import '../../core/formatting.dart';
+import '../../core/text_decoding.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
 import 'attachment_viewer.dart';
@@ -159,6 +158,9 @@ class _AttachmentEmbedState extends State<AttachmentEmbed> {
           AttachmentViewerKind.text => _TextAttachmentCard(
             attachment: attachment,
           ),
+          AttachmentViewerKind.word => _WordAttachmentCard(
+            attachment: attachment,
+          ),
           AttachmentViewerKind.other => _OtherAttachmentCard(
             attachment: attachment,
           ),
@@ -304,15 +306,15 @@ class _TextAttachmentCard extends StatelessWidget {
 
   final Attachment attachment;
 
+  static const int maxPreviewChars = 2000;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    String text;
-    try {
-      text = utf8.decode(attachment.bytes, allowMalformed: true);
-    } catch (_) {
-      text = '';
-    }
+    final decoded = decodeTextBytes(attachment.bytes);
+    final text = decoded.length > maxPreviewChars
+        ? decoded.substring(0, maxPreviewChars)
+        : decoded;
     return _AttachmentCardShell(
       attachment: attachment,
       icon: Icons.description_outlined,
@@ -338,6 +340,45 @@ class _TextAttachmentCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: context.texts.bodySmall?.copyWith(height: 1.5),
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WordAttachmentCard extends StatelessWidget {
+  const _WordAttachmentCard({required this.attachment});
+
+  final Attachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return _AttachmentCardShell(
+      attachment: attachment,
+      icon: Icons.article_outlined,
+      body: InkWell(
+        key: ValueKey('attachment-embed-word-${attachment.id}'),
+        onTap: () => showAttachmentViewer(context, attachment),
+        child: Container(
+          key: const ValueKey('attachment-embed-word'),
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          color: palette.paper,
+          child: Row(
+            children: [
+              Icon(Icons.article_outlined, size: 20, color: palette.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  context.tr('Documento do Word — toque para visualizar.'),
+                  style: context.texts.bodySmall?.copyWith(
+                    color: palette.inkMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -29,6 +29,82 @@ class TableEmbedBuilder extends EmbedBuilder {
   }
 }
 
+/// Renders a table embed as read-only content (used by document previews).
+class ReadOnlyTableEmbedBuilder extends EmbedBuilder {
+  const ReadOnlyTableEmbedBuilder();
+
+  @override
+  String get key => tableEmbedType;
+
+  @override
+  bool get expanded => true;
+
+  @override
+  String toPlainText(dynamic node) {
+    final table = NoteTable.tryDecode(node.value.data);
+    return table?.toPlainText() ?? AppStrings.tr('[tabela inválida]');
+  }
+
+  @override
+  Widget build(BuildContext context, EmbedContext embedContext) {
+    final table = NoteTable.tryDecode(embedContext.node.value.data);
+    if (table == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(
+          AppStrings.tr('[tabela inválida]'),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+    }
+    return ReadOnlyTableView(table: table);
+  }
+}
+
+class ReadOnlyTableView extends StatelessWidget {
+  const ReadOnlyTableView({super.key, required this.table});
+
+  final NoteTable table;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Table(
+        border: TableBorder.all(color: palette.divider),
+        defaultVerticalAlignment: TableCellVerticalAlignment.top,
+        children: [
+          for (var rowIndex = 0; rowIndex < table.rowCount; rowIndex++)
+            TableRow(
+              decoration: table.headerRow && rowIndex == 0
+                  ? BoxDecoration(color: palette.surfaceMuted)
+                  : null,
+              children: [
+                for (final cell in table.rows[rowIndex])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      cell,
+                      style: context.texts.bodySmall?.copyWith(
+                        fontWeight: table.headerRow && rowIndex == 0
+                            ? FontWeight.w600
+                            : null,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class TableEmbedWidget extends StatefulWidget {
   const TableEmbedWidget({super.key, required this.embedContext});
 

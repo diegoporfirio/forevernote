@@ -14,6 +14,8 @@ import 'package:forevernote/features/import/import_screen.dart';
 import 'package:forevernote/l10n/app_strings.dart';
 import 'package:forevernote/providers.dart';
 
+import 'support/docx_fixture.dart';
+
 class _FakeFileSelector extends FileSelectorPlatform {
   XFile? next;
 
@@ -45,6 +47,9 @@ void _setOpenFileResult(XFile? result) {
 
 XFile _file(String name, String contents) =>
     XFile.fromData(Uint8List.fromList(utf8.encode(contents)), path: name);
+
+XFile _bytesFile(String name, List<int> bytes) =>
+    XFile.fromData(Uint8List.fromList(bytes), path: name, name: name);
 
 Future<void> _pumpImport(WidgetTester tester, AppDatabase database) async {
   tester.view.physicalSize = const Size(900, 1400);
@@ -106,6 +111,56 @@ void main() {
     notes = await database.allNotes();
     final html = notes.singleWhere((note) => note.title == 'pagina');
     expect(html.plainText, contains('Texto HTML'));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(database.close);
+  });
+
+  testWidgets('imports a Word document as a rich note and reports errors', (
+    tester,
+  ) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    await _pumpImport(tester, database);
+
+    _setOpenFileResult(
+      _bytesFile(
+        'contrato.docx',
+        buildDocx(
+          body:
+              '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Cláusula</w:t></w:r></w:p>'
+              '<w:p><w:r><w:t>Texto importado do Word</w:t></w:r></w:p>',
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('Escolher .docx'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Escolher .docx'));
+    await tester.pumpAndSettle();
+
+    final notes = await database.allNotes();
+    final word = notes.singleWhere((note) => note.title == 'contrato');
+    expect(word.plainText, contains('Cláusula'));
+    expect(word.plainText, contains('Texto importado do Word'));
+    expect(word.content, contains('"bold":true'));
+    expect(find.text('Word importado.'), findsOneWidget);
+    final countAfterValid = notes.length;
+
+    _setOpenFileResult(_bytesFile('quebrado.docx', [1, 2, 3, 4]));
+    await tester.ensureVisible(find.text('Escolher .docx'));
+    await tester.tap(find.text('Escolher .docx'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Não foi possível importar o Word:'),
+      findsOneWidget,
+    );
+    expect((await database.allNotes()).length, countAfterValid);
+
+    // Cancelling the picker leaves the screen unchanged.
+    _setOpenFileResult(null);
+    await tester.tap(find.text('Escolher .docx'));
+    await tester.pumpAndSettle();
+    expect((await database.allNotes()).length, countAfterValid);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));

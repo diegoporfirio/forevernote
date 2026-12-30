@@ -2,14 +2,21 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_theme.dart';
+import '../../core/delta_utils.dart';
 import '../../core/formatting.dart';
+import '../../core/text_decoding.dart';
 import '../../data/app_database.dart';
 import '../../l10n/app_strings.dart';
+import '../../services/docx_service.dart';
 import 'pdf_attachment_view.dart';
+import 'safe_image_embed.dart';
+import 'table_embed.dart';
 
-enum AttachmentViewerKind { pdf, image, text, other }
+enum AttachmentViewerKind { pdf, image, text, word, other }
 
 bool isPdfAttachment(String mimeType, String name) {
   final mime = mimeType.toLowerCase();
@@ -22,6 +29,12 @@ AttachmentViewerKind attachmentViewerKind(Attachment attachment) {
   final name = attachment.name.toLowerCase();
   if (isPdfAttachment(attachment.mimeType, attachment.name)) {
     return AttachmentViewerKind.pdf;
+  }
+  if (DocxService.isDocx(
+    mimeType: attachment.mimeType,
+    name: attachment.name,
+  )) {
+    return AttachmentViewerKind.word;
   }
   if (mime.startsWith('image/') ||
       RegExp(r'\.(png|jpe?g|gif|webp|bmp|heic|heif|tiff?)$').hasMatch(name)) {
@@ -198,6 +211,9 @@ class _AttachmentViewerDialog extends StatelessWidget {
                   AttachmentViewerKind.text => _TextViewer(
                     bytes: attachment.bytes,
                   ),
+                  AttachmentViewerKind.word => _WordAttachmentView(
+                    attachment: attachment,
+                  ),
                   AttachmentViewerKind.other => _UnsupportedViewer(
                     attachment: attachment,
                   ),
@@ -215,6 +231,7 @@ class _AttachmentViewerDialog extends StatelessWidget {
       AttachmentViewerKind.pdf => Icons.picture_as_pdf_outlined,
       AttachmentViewerKind.image => Icons.image_outlined,
       AttachmentViewerKind.text => Icons.description_outlined,
+      AttachmentViewerKind.word => Icons.article_outlined,
       AttachmentViewerKind.other => Icons.attach_file,
     };
   }
@@ -255,21 +272,179 @@ class _ImageViewer extends StatelessWidget {
 class _TextViewer extends StatelessWidget {
   const _TextViewer({required this.bytes});
 
+  static const int maxPreviewChars = 200000;
+
   final Uint8List bytes;
 
   @override
   Widget build(BuildContext context) {
-    String text;
-    try {
-      text = utf8.decode(bytes, allowMalformed: true);
-    } catch (_) {
-      text = '';
-    }
+    final decoded = decodeTextBytes(bytes);
+    final truncated = decoded.length > maxPreviewChars;
+    final text = truncated
+        ? '${decoded.substring(0, maxPreviewChars)}\n\n${context.tr('Pré-visualização truncada.')}'
+        : decoded;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: SelectableText(
-        text.isEmpty ? context.tr('Arquivo de texto vazio.') : text,
+        text.trim().isEmpty ? context.tr('Arquivo de texto vazio.') : text,
         style: context.texts.bodyMedium?.copyWith(height: 1.5),
+      ),
+    );
+  }
+}
+
+class _WordAttachmentView extends StatefulWidget {
+  const _WordAttachmentView({required this.attachment});
+
+  final Attachment attachment;
+
+  @override
+  State<_WordAttachmentView> createState() => _WordAttachmentViewState();
+}
+
+class _WordAttachmentViewState extends State<_WordAttachmentView> {
+  late Future<DocxParseResult> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _parse();
+  }
+
+  @override
+  void didUpdateWidget(covariant _WordAttachmentView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.attachment.id != widget.attachment.id) {
+      _future = _parse();
+    }
+  }
+
+  Future<DocxParseResult> _parse() {
+    return Future<DocxParseResult>.sync(
+      () => const DocxService().parse(widget.attachment.bytes),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return FutureBuilder<DocxParseResult>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          final error = snapshot.error;
+          final message = error is DocxException
+              ? error.message
+              : context.tr('Não foi possível abrir o documento Word.');
+          return Center(
+            key: const ValueKey('word-viewer-error'),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.article_outlined,
+                    size: 42,
+                    color: palette.inkMuted,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: context.texts.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        final result = snapshot.data;
+        if (result == null) {
+          return const SizedBox.shrink();
+        }
+        return _ReadOnlyDocxDocument(deltaJson: result.deltaJson);
+      },
+    );
+  }
+}
+
+class _ReadOnlyDocxDocument extends StatefulWidget {
+  const _ReadOnlyDocxDocument({required this.deltaJson});
+
+  final String deltaJson;
+
+  @override
+  State<_ReadOnlyDocxDocument> createState() => _ReadOnlyDocxDocumentState();
+}
+
+class _ReadOnlyDocxDocumentState extends State<_ReadOnlyDocxDocument> {
+  late QuillController _controller;
+  final FocusNode _focusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = _buildController();
+  }
+
+  QuillController _buildController() {
+    final decoded = jsonDecode(widget.deltaJson);
+    final document = decoded is List ? Document.fromJson(decoded) : Document();
+    return QuillController(
+      document: document,
+      selection: const TextSelection.collapsed(offset: 0),
+      readOnly: true,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReadOnlyDocxDocument oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deltaJson != widget.deltaJson) {
+      _controller.dispose();
+      _controller = _buildController();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return QuillEditor.basic(
+      key: const ValueKey('word-viewer'),
+      controller: _controller,
+      focusNode: _focusNode,
+      scrollController: _scrollController,
+      config: QuillEditorConfig(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+        expands: true,
+        maxContentWidth: 760,
+        placeholder: context.tr('Documento vazio.'),
+        embedBuilders: const [
+          SafeImageEmbedBuilder(),
+          ReadOnlyTableEmbedBuilder(),
+        ],
+        onLaunchUrl: (url) async {
+          if (!isAllowedLinkUrl(url)) {
+            return;
+          }
+          final uri = Uri.tryParse(url);
+          if (uri == null) {
+            return;
+          }
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        },
       ),
     );
   }

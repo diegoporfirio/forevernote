@@ -62,7 +62,8 @@ lib/
     notification scheduler with note reminders without cancelling each other).
   - `services/search` — FTS index, PDF text extraction, OCR, attachment text.
   - `services/security` — per-snippet encryption independent of the vault.
-  - `services/*_service.dart` — import, export, sharing, web clipper.
+  - `services/*_service.dart` — import, export, sharing, web clipper and local
+    Word `.docx` reading/writing (ZIP + WordprocessingML via `archive`/`xml`).
 - Services receive dependencies through constructors, which keeps them testable
   with fakes and in-memory databases.
 
